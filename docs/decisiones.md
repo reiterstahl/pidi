@@ -41,6 +41,8 @@ Antes de buscar la primera fuente que un PDF no trae, PDFium enumera todas las i
 - **Quién decide.** PDFium solo entrega los datos. La criptografía y la confianza las pone Windows (`crypt32`, que se carga recién cuando hay una firma).
 - **El resumen lo compara Windows, y en Wine, Pidi.** En Wine, `CryptMsgControl` da por buena una firma aunque el documento haya cambiado, y `CMSG_COMPUTED_HASH_PARAM` da el resumen del documento. En Windows es al revés: ya lo comparó, y ese dato es el resumen de los atributos firmados. La 0.1.0 los comparaba siempre, y todas las firmas buenas salían en rojo. Por eso las firmas se prueban en un Windows real, con el flujo «Windows» de Actions.
 - **Qué se puede agregar después de firmar** (`anexos.rs`): datos de comprobación en `/DSS`, los datos del documento y campos sin tamaño con un sello de tiempo. Todo lo demás tiene que seguir igual, objeto por objeto, y ningún objeto nuevo puede ocupar un número que lo firmado ya nombraba. Lo que no se entiende cuenta como cambio.
+- **También puede crecer el árbol de accesibilidad**, porque Word e iText anotan ahí cada campo. Solo puede sumar ramas que apunten a un sello, sin ningún texto, y su tabla tiene que conservar cada entrada anterior. Los metadatos (`/Metadata`) pueden cambiar si nada más los usa.
+- **Las referencias comprimidas** (`XRef` y `ObjStm`) y los archivos con las dos tablas se revisan con las mismas reglas, y se miran todos los objetos agregados aunque ninguna tabla los nombre. `miniz_oxide` los descomprime, con un máximo de 64 MB por flujo.
 - **Los certificados de `/DSS`** ayudan a llegar hasta la autoridad, pero no hacen confiable a nadie.
 - **El hueco del `ByteRange`** tiene que contener solo la firma. Si no, podría esconder un cambio.
 - **Verde exige que la última firma de una persona llegue al final del archivo.** Un sello de tiempo no alcanza: cualquiera puede alterar un documento y pedir uno.
@@ -53,7 +55,7 @@ Antes de buscar la primera fuente que un PDF no trae, PDFium enumera todas las i
 - **No valen** los certificados de sitio web, ni los resúmenes MD5 o SHA-1.
 - **Un certificado vencido** vale si un sello de tiempo confiable prueba que se usó antes.
 
-Pendiente: las tablas de referencias comprimidas en `anexos.rs`, y las firmas en campos anidados, que PDFium no informa.
+Pendiente: las firmas en campos anidados, que PDFium no informa.
 
 ## Un hilo y sin cola
 

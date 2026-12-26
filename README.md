@@ -68,12 +68,12 @@ Not there yet: passwords, continuous scrolling, and searching or selecting text.
 
 ## Status
 
-**Prototype:** version 0.1.2, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
+**Prototype:** version 0.1.3, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
 
 There is no published download yet. [Build it](#build) and you get two:
 
-- **Installer**, `Instalar-Pidi-0.1.2.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
-- **Portable version**, `Pidi-portable-0.1.2.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
+- **Installer**, `Instalar-Pidi-0.1.3.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
+- **Portable version**, `Pidi-portable-0.1.3.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
 
 ## Controls
 
@@ -106,7 +106,7 @@ A document with no signature shows nothing. If it has one, Pidi checks it after 
 - **What is shared:** whoever issued the certificate can see your IP address and which certificate was looked up. Never the document.
 - **Who is not contacted:** if Windows doesn't recognize the issuer, Pidi only asks Microsoft for its list of authorities. The addresses inside that certificate are not visited: a PDF can't use its signature to report that you opened it.
 - **A revoked or expired certificate** doesn't invalidate what was signed earlier, if a trusted timestamp proves it.
-- **Long-term signatures** carry certificates, revocation lists and a timestamp after the signature. Pidi recognizes them and the strip stays green. If anything else was added, or the file uses compressed references, which Pidi can't read yet, it shows in amber.
+- **Long-term signatures** carry certificates, revocation lists and a timestamp after the signature. Pidi recognizes them and the strip stays green. If anything else was added, it shows in amber.
 - Only digital signatures count. A picture of a signature proves nothing, and Pidi doesn't point it out.
 
 ## How it is built to be fast

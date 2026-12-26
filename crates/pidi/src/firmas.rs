@@ -784,4 +784,18 @@ mod pruebas {
         let d = motor.abrir(&raiz().join("muestras/factura.pdf")).unwrap();
         assert!(!d.firmado());
     }
+
+    /// Dice qué piensa este Windows de un documento cualquiera, sin abrir ventanas. No imprime
+    /// nombres. `PIDI_PDF=C:\ruta.pdf PIDI_DLL=C:\pdfium.dll pruebas.exe mirar --ignored --nocapture`
+    #[test]
+    #[ignore = "es para mirar un documento, no una prueba"]
+    fn mirar() {
+        let ver = |v| PathBuf::from(std::env::var_os(v).unwrap());
+        let motor = Motor::cargar(&ver("PIDI_DLL")).unwrap();
+        let (firmas, archivo) = motor.abrir(&ver("PIDI_PDF")).unwrap().firmas();
+        println!("firmas: {}", firmas.len());
+        super::revisar(&firmas, archivo, |d, falta, f| {
+            println!("{:?} {:?} consultando={falta} firmantes={}", d.estado, d.vigencia, f.len());
+        });
+    }
 }
