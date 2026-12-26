@@ -95,22 +95,21 @@ tools/en-docker.sh cargo run --release -p pidi-nucleo --example dibujar -- \
   terceros/pdfium/linux-x64/lib/libpdfium.so muestras/escaneo.pdf 1 1900 2000 144
 ```
 
-## Primera medición en Windows real
+## Medición en Windows real
 
-Ryzen 9 9900X, 4K a 240 Hz: [informe](resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.md). Pidi tardó 80 ms con la factura y 115 con el escaneo. Se repite con `tools/en-windows.sh <equipo> "--corridas 8 --detalle"`; `--cuadros` guarda lo que vio el detector.
+Ryzen 9 9900X, 4K a 240 Hz: [informe de la 0.1.1](resultados/2026-12-26-pidi-0.1.1-ryzen-9900x.md). Pidi tarda 56 ms con la factura y 67 con el escaneo; la [0.1.0](resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.md) tardaba 80 y 115. Se repite con `tools/en-windows.sh <equipo> "--corridas 16"`, que toma unos cinco minutos; `--detalle` agrega memoria y página definitiva, y `--cuadros` guarda lo que vio el detector.
 
 Dónde se va el tiempo de la factura, según sus marcas:
 
-| Tramo | ms |
-|---|---:|
-| Antes de la primera línea de Pidi | 17,5 |
-| De documento abierto a página interpretada | 37,5 |
-| Dibujo | 4 |
-| De recibir el mapa a entregarlo a GDI | 17 |
+| Tramo | 0.1.0 (ms) | 0.1.1 (ms) |
+|---|---:|---:|
+| Antes de la primera línea de Pidi | 17,5 | 15,4 |
+| De documento abierto a página interpretada | 37,5 | 1,4 |
+| Dibujo | 4 | 4,3 |
+| De ventana creada a preparada | — | 22,2 |
+| De recibir el mapa a entregarlo a GDI | 17 | 0,7 |
 
-En el escaneo se suman 37,5 ms de dibujo.
-
-Después de esa medición se atacaron los tres tramos: PDFium ya no enumera las fuentes, la ventana se muestra tapada mientras él trabaja, y `pidi.exe` dejó de cargar `oleaut32` (`windows_slim_errors`). **Falta medir cuánto se ganó.**
+Ahora la página está lista a los 23 ms y **espera a la ventana hasta los 50**. Lo próximo por mirar es qué hace Windows en esos 22 ms de preparación. En el escaneo manda el dibujo: unos 40 ms.
 
 ## Primera tarea: completar y validar el medidor
 

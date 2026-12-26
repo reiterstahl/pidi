@@ -16,6 +16,7 @@ use std::fs::File;
 use std::io;
 use std::ptr::{null, null_mut};
 use windows::Win32::Foundation::*;
+use windows::Win32::Security::Cryptography::UI::*;
 use windows::Win32::Security::Cryptography::*;
 use windows::core::{BOOL, HRESULT, PCSTR, PSTR, PWSTR, Result, s, w};
 
@@ -51,6 +52,7 @@ cripto! {
     CertOpenStore: fn(PCSTR, u32, usize, u32, *const c_void) -> HCERTSTORE;
     CertAddEncodedCertificateToStore: fn(HCERTSTORE, u32, *const u8, u32, u32,
         *mut Certificado) -> BOOL;
+    CertEnumCertificatesInStore: fn(HCERTSTORE, Certificado) -> Certificado;
     CertCloseStore: fn(HCERTSTORE, u32) -> BOOL;
     CertGetSubjectCertificateFromStore: fn(HCERTSTORE, u32, *const CERT_INFO) -> Certificado;
     CertFreeCertificateContext: fn(Certificado) -> BOOL;
@@ -106,9 +108,23 @@ struct Medios<'a> {
     consultar: bool,
 }
 
+/// El certificado de quien firmó, para mostrarlo.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Firmante {
+    pub quien: String,
+    /// Todo en DER.
+    certificado: Vec<u8>,
+    /// Los que venían con él y ayudan a llegar hasta la autoridad.
+    otros: Vec<Vec<u8>>,
+}
+
 /// Resume las firmas de un documento. Lee el archivo entero y puede esperar a la red: va en su propio
-/// hilo. `avisar` recibe lo que se sabe y si todavía falta consultar en línea.
-pub fn revisar(firmas: &[Firma], archivo: io::Result<File>, avisar: impl FnMut(Dictamen, bool)) {
+/// hilo. `avisar` recibe lo que se sabe, si todavía falta consultar en línea y quiénes firmaron.
+pub fn revisar(
+    firmas: &[Firma],
+    archivo: io::Result<File>,
+    avisar: impl FnMut(Dictamen, bool, Vec<Firmante>),
+) {
     revisar_con(firmas, archivo, HCERTCHAINENGINE::default(), avisar);
 }
 
@@ -116,25 +132,72 @@ fn revisar_con(
     firmas: &[Firma],
     archivo: io::Result<File>,
     autoridades: HCERTCHAINENGINE,
-    mut avisar: impl FnMut(Dictamen, bool),
+    mut avisar: impl FnMut(Dictamen, bool, Vec<Firmante>),
 ) {
     let (Ok(archivo), Ok(cripto)) = (archivo, Cripto::cargar()) else {
-        return avisar(Dictamen::imposible(), false);
+        return avisar(Dictamen::imposible(), false, vec![]);
     };
     let otros = certificados(&archivo);
     let pasada = |consultar| {
         let medios = Medios { autoridades, otros: &otros, consultar };
-        dictaminar(firmas, &archivo, |f| unsafe { cripto.comprobar(f, &archivo, medios) })
+        let mut firmantes = vec![];
+        let d = dictaminar(firmas, &archivo, |f| {
+            let mut quien = Firmante::default();
+            let c = unsafe { cripto.comprobar(f, &archivo, medios, &mut quien) };
+            let nuevo = |f: &Firmante| f.certificado != quien.certificado;
+            if !quien.certificado.is_empty() && firmantes.iter().all(nuevo) {
+                firmantes.push(quien);
+            }
+            c
+        });
+        (d, firmantes)
     };
-    let local = pasada(false);
+    let (local, firmantes) = pasada(false);
     match local.estado {
         // La red no lo va a mejorar.
-        Estado::Alterada | Estado::NoComprobable => return avisar(local, false),
+        Estado::Alterada | Estado::NoComprobable => return avisar(local, false, firmantes),
         // Puede que solo falte la autoridad: mejor no alarmar antes de tiempo.
         Estado::SinConfianza => {}
-        _ => avisar(local, true),
+        _ => avisar(local, true, firmantes),
     }
-    avisar(pasada(true), false);
+    let (final_, firmantes) = pasada(true);
+    avisar(final_, false, firmantes);
+}
+
+/// Abre la ventana de certificados de Windows. Vuelve cuando se cierra.
+pub fn mostrar(padre: HWND, f: &Firmante) {
+    // SAFETY: es la firma que publica Microsoft.
+    type Ver = unsafe extern "system" fn(*const CRYPTUI_VIEWCERTIFICATE_STRUCTW, *mut BOOL) -> BOOL;
+    let ver = funcion(w!("cryptui.dll"), s!("CryptUIDlgViewCertificateW"));
+    let (Ok(ver), Ok(cripto)) = (ver, Cripto::cargar()) else { return };
+    unsafe {
+        let ver = std::mem::transmute::<Funcion, Ver>(ver);
+        let almacen = (cripto.CertOpenStore)(CERT_STORE_PROV_MEMORY, 0, 0, 0, null());
+        if almacen.is_invalid() {
+            return;
+        }
+        let _a = AlSalir(|| _ = (cripto.CertCloseStore)(almacen, 0));
+        cripto.sumar(almacen, &f.otros);
+        let cert = cripto.agregar(almacen, &f.certificado);
+        if cert.is_null() {
+            return;
+        }
+        let _c = AlSalir(|| _ = (cripto.CertFreeCertificateContext)(cert));
+        let mut almacenes = [almacen];
+        let que = CRYPTUI_VIEWCERTIFICATE_STRUCTW {
+            dwSize: size_of::<CRYPTUI_VIEWCERTIFICATE_STRUCTW>() as u32,
+            hwndParent: padre,
+            // Solo informa: ni sale a buscar nada ni ofrece instalar lo que trae un PDF.
+            dwFlags: CRYPTUI_CACHE_ONLY_URL_RETRIEVAL
+                | CRYPTUI_DISABLE_ADDTOSTORE
+                | CRYPTUI_DISABLE_EDITPROPERTIES,
+            pCertContext: cert,
+            cStores: 1,
+            rghStores: almacenes.as_mut_ptr(),
+            ..Default::default()
+        };
+        _ = ver(&que, &mut BOOL::default());
+    }
 }
 
 /// `STATUS_INVALID_SIGNATURE`: lo que dice Windows si la firma no la hizo la clave del certificado.
@@ -234,9 +297,16 @@ unsafe fn primera_anulacion(c: &CERT_CHAIN_CONTEXT) -> Option<u64> {
 }
 
 impl Cripto {
-    unsafe fn comprobar(&self, f: &Firma, archivo: &File, medios: Medios) -> Comprobada {
-        let mut quien = String::new();
-        match unsafe { self.estado(f, archivo, medios, &mut quien) } {
+    unsafe fn comprobar(
+        &self,
+        f: &Firma,
+        archivo: &File,
+        medios: Medios,
+        firmante: &mut Firmante,
+    ) -> Comprobada {
+        let r = unsafe { self.estado(f, archivo, medios, firmante) };
+        let quien = firmante.quien.clone();
+        match r {
             Some((estado, vigencia)) => Comprobada { estado, vigencia, quien },
             None => Comprobada::imposible(quien),
         }
@@ -248,7 +318,7 @@ impl Cripto {
         f: &Firma,
         archivo: &File,
         medios: Medios,
-        quien: &mut String,
+        quien: &mut Firmante,
     ) -> Option<(Estado, Vigencia)> {
         let sin_mas = |e| Some((e, Vigencia::SinConfirmar));
         if !matches!(f.formato.as_str(), "adbe.pkcs7.detached" | "ETSI.CAdES.detached") {
@@ -294,7 +364,17 @@ impl Cripto {
                 return None;
             }
             let _c = AlSalir(|| _ = (self.CertFreeCertificateContext)(cert));
-            *quien = self.nombre(cert);
+            let mut otros = vec![];
+            let mut c = null_mut();
+            loop {
+                c = (self.CertEnumCertificatesInStore)(almacen, c);
+                if c.is_null() {
+                    break;
+                }
+                otros.push(lista((*c).pbCertEncoded, (*c).cbCertEncoded).to_vec());
+            }
+            let certificado = lista((*cert).pbCertEncoded, (*cert).cbCertEncoded).to_vec();
+            *quien = Firmante { quien: self.nombre(cert), certificado, otros };
 
             let p = CMSG_CTRL_VERIFY_SIGNATURE_EX_PARA {
                 cbSize: size_of::<CMSG_CTRL_VERIFY_SIGNATURE_EX_PARA>() as u32,
@@ -372,18 +452,24 @@ impl Cripto {
     /// Si alguno no se puede agregar, la cadena queda incompleta y la firma sale en ámbar.
     unsafe fn sumar(&self, almacen: HCERTSTORE, otros: &[Vec<u8>]) {
         for c in otros {
-            let como = CERT_STORE_ADD_USE_EXISTING;
             unsafe {
-                _ = (self.CertAddEncodedCertificateToStore)(
-                    almacen,
-                    TIPO.0,
-                    c.as_ptr(),
-                    c.len() as u32,
-                    como,
-                    null_mut(),
-                )
-            };
+                let c = self.agregar(almacen, c);
+                if !c.is_null() {
+                    _ = (self.CertFreeCertificateContext)(c);
+                }
+            }
         }
+    }
+
+    /// Lo que devuelve hay que liberarlo. Nulo si no se pudo.
+    unsafe fn agregar(&self, almacen: HCERTSTORE, der: &[u8]) -> Certificado {
+        let mut c = null_mut();
+        let (p, n) = (der.as_ptr(), der.len() as u32);
+        let como = CERT_STORE_ADD_USE_EXISTING;
+        unsafe {
+            _ = (self.CertAddEncodedCertificateToStore)(almacen, TIPO.0, p, n, como, &mut c);
+        }
+        c
     }
 
     unsafe fn nombre(&self, cert: Certificado) -> String {
@@ -622,17 +708,22 @@ mod pruebas {
             let d = motor.abrir(&raiz().join(format!("muestras/firmas/{n}.pdf"))).unwrap();
             assert!(d.firmado(), "{n}");
             let (firmas, archivo) = d.firmas();
-            let mut avisos = vec![];
-            revisar_con(&firmas, archivo, a, |d, falta| avisos.push((d, falta)));
+            let (mut avisos, mut firmantes) = (vec![], vec![]);
+            revisar_con(&firmas, archivo, a, |d, falta, f| {
+                let nombres: Vec<_> = f.iter().map(|f| f.quien.clone()).collect();
+                assert!(d.quienes.iter().all(|q| nombres.contains(q)), "{n}: {nombres:?}");
+                avisos.push((d, falta));
+                firmantes = f;
+            });
             assert!(!avisos.last().unwrap().1, "{n}: quedó consultando");
             println!("{n}: {avisos:?}");
-            avisos
+            (avisos, firmantes)
         };
         use Estado::*;
         use Vigencia::*;
         let pedidos = emisor();
         // Sin nadie que responda, vale lo que se sabe sin conexión.
-        let avisos = revisar("sin-respuesta", autoridades);
+        let (avisos, _) = revisar("sin-respuesta", autoridades);
         assert_eq!(avisos.len(), 2);
         assert_eq!((avisos[1].0.estado, avisos[1].0.vigencia), (Valida, SinConfirmar));
         pedidos.lock().unwrap().clear();
@@ -664,21 +755,31 @@ mod pruebas {
             if nombre == "valida" {
                 assert_eq!(*pedidos.lock().unwrap(), Vec::<String>::new());
             }
-            let r = revisar(nombre, autoridades).pop().unwrap().0;
+            let r = revisar(nombre, autoridades).0.pop().unwrap().0;
             let vigencia_bien = r.vigencia == vigencia || estado != Valida;
             if r.estado != estado || !vigencia_bien || r.quienes.join(", ") != quienes {
                 fallas.push(nombre);
             }
         }
-        let pedidos = pedidos.lock().unwrap();
+        let emitidos = pedidos;
+        let pedidos = emitidos.lock().unwrap();
         println!("pedidos: {pedidos:?}");
         assert!(fallas.is_empty(), "{fallas:?}");
         assert!(pedidos.iter().any(|p| p == "emisor.crl"));
         assert!(pedidos.iter().all(|p| !p.starts_with("otra")), "visitó a un desconocido");
         // La autoridad de prueba no vale fuera de las pruebas.
         if !en_wine() {
-            let r = revisar("valida", HCERTCHAINENGINE::default());
+            let (r, _) = revisar("valida", HCERTCHAINENGINE::default());
             assert_eq!(r[0].0.estado, SinConfianza);
+            // La ventana del certificado es de Windows, y tampoco puede visitar a un desconocido.
+            drop(pedidos);
+            let (_, firmantes) = revisar("desconocida", autoridades);
+            let ventana = std::thread::spawn(move || mostrar(HWND::default(), &firmantes[0]));
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            assert!(!ventana.is_finished(), "la ventana no se quedó abierta");
+            let pedidos = emitidos.lock().unwrap();
+            println!("pedidos: {pedidos:?}");
+            assert!(pedidos.iter().all(|p| !p.starts_with("otra")), "la ventana visitó a otro");
         }
         let d = motor.abrir(&raiz().join("muestras/factura.pdf")).unwrap();
         assert!(!d.firmado());

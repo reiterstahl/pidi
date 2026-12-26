@@ -27,21 +27,21 @@ Es una meta, no una afirmación. Solo lo diremos cuando lo demuestre una [medici
 
 ## Resultados
 
-**Exploratorios.** Son de la primera corrida del prototipo, en una sola PC. Todavía no es la comparación que queremos publicar.
+**Exploratorios.** Son de un prototipo temprano, en una sola PC. Todavía no es la comparación que queremos publicar.
 
 Milisegundos desde que se lanza el lector hasta que la página se puede leer. Menos es mejor.
 
 | Lector | Factura | Escaneo |
 |---|---:|---:|
-| **Pidi 0.1.0** | **80** | **115** |
-| SumatraPDF 3.6.1 portable | 372 | 455 |
-| Adobe Acrobat 26.1 | 694 | 735 |
-| PDF-XChange 10.4 | 735 | 778 |
-| Edge 159 | 847 | 696 |
+| **Pidi 0.1.1** | **56** | **67** |
+| SumatraPDF 3.6.1 portable | 356 | 436 |
+| PDF-XChange 10.4 | 395 | 429 |
+| Edge 159 | 601 | 601 |
+| Adobe Acrobat 26.1 | 659 | 640 |
 
-Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana de 7 aperturas, cada una con un proceso nuevo y el archivo ya en la caché de Windows; la primera queda fuera. Ninguna falló.
+Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana de 15 aperturas, cada una con un proceso nuevo y el archivo ya en la caché de Windows; la primera queda fuera. Edge no abrió la factura una vez, y su dato sale de 14.
 
-**Hay que leerlos con cuidado:** es una sola PC y son pocas corridas, cada lector abrió con su tamaño de ventana y su zoom, y falta contrastar el detector con una grabación. Nosotros hacemos Pidi y nosotros hicimos la prueba. [Informe completo](docs/resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.md) · [Todas las aperturas](docs/resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.csv)
+**Hay que leerlos con cuidado:** es una sola PC y son pocas corridas, cada lector abrió con su tamaño de ventana y su zoom, y falta contrastar el detector con una grabación. Nosotros hacemos Pidi y nosotros hicimos la prueba. [Informe completo](docs/resultados/2026-12-26-pidi-0.1.1-ryzen-9900x.md) · [Todas las aperturas](docs/resultados/2026-12-26-pidi-0.1.1-ryzen-9900x.csv)
 
 ## La consigna
 
@@ -59,7 +59,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana
 - **Zoom:** de 5 % a 3200 %, hacia el cursor. La memoria no crece con el zoom: solo se dibuja lo que se ve.
 - **Documentos largos:** salta a cualquier página. El archivo se lee por partes, sin cargarlo entero.
 - **Cualquier página:** tamaños distintos en un mismo documento, páginas giradas y formularios llenos.
-- **Firmas digitales:** si el documento está firmado, una franja dice quién firmó y si cambió algo desde entonces. [Qué significa cada color](#firmas-digitales).
+- **Firmas digitales:** si el documento está firmado, una franja dice quién firmó y si cambió algo desde entonces, y un clic abre el certificado. [Qué significa cada color](#firmas-digitales).
 - **Errores claros:** si un archivo no existe, está dañado o tiene contraseña, lo explica y permite abrir otro enseguida.
 - **Claro u oscuro**, según Windows.
 - **Teclado y lectores de pantalla:** la barra usa controles nativos de Windows.
@@ -68,12 +68,12 @@ Todavía no hay: contraseñas, scroll continuo, ni buscar o seleccionar texto.
 
 ## Estado
 
-**Prototipo:** versión 0.1.1, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
+**Prototipo:** versión 0.1.2, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
 
 Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 
-- **Instalador**, `Instalar-Pidi-0.1.1.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
-- **Versión portable**, `Pidi-portable-0.1.1.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
+- **Instalador**, `Instalar-Pidi-0.1.2.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
+- **Versión portable**, `Pidi-portable-0.1.2.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
 
 ## Controles
 
@@ -101,6 +101,7 @@ Un documento sin firma no muestra nada. Si trae una, Pidi la comprueba después 
 | **Ámbar** | Hay una firma, pero algo no se pudo confirmar: la identidad, si el certificado estaba vigente, o qué se agregó después de firmar |
 | **Rojo** | El documento cambió después de la firma, o el certificado fue anulado |
 
+- **Un clic en la franja** muestra el certificado en la ventana de Windows: quién lo emitió, su vigencia y la cadena que lo respalda. Si firmaron varios, eliges de quién.
 - **Se confirma en línea.** Pidi le pide a Windows que averigüe si el certificado fue anulado. Sin conexión, la franja sigue en verde y aclara que no se pudo confirmar.
 - **Qué se comparte:** quien emitió el certificado puede ver tu dirección IP y qué certificado se consultó. Nunca el documento.
 - **A quién no se consulta:** si Windows no reconoce a quien emitió el certificado, solo se le pide a Microsoft su lista de autoridades. Las direcciones que trae ese certificado no se visitan: un PDF no puede usar su firma para avisar que lo abriste.

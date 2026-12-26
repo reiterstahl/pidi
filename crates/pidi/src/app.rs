@@ -1,6 +1,7 @@
 //! Lo que se está viendo y cómo responde a cada acción. No espera nunca a PDFium.
 
 use crate::barra::{self, Barra, Estado};
+use crate::firmas::Firmante;
 use crate::tema::{self, PAPEL, Tono};
 use crate::textos;
 use crate::ventana::T_ESPERA;
@@ -8,6 +9,7 @@ use pidi_nucleo::firmas::{Dictamen, Estado as Firma};
 use pidi_nucleo::vista::{self, Ajuste, Area, Encuadre, Posicion, encuadrar};
 use pidi_nucleo::{Fallo, Mapa, Pedido, Respuesta, Trabajador};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -27,6 +29,7 @@ pub enum Accion {
     Abrir,
     Cerrar,
     IrAPagina,
+    Certificado,
     Anterior,
     Siguiente,
     Primera,
@@ -176,7 +179,13 @@ impl App {
 
     /// Lo que se sabe de las firmas del documento que se abrió en ese turno. Si falta consultar en
     /// línea, llega otra vez.
-    pub fn firma_comprobada(&mut self, turno: u64, d: &Dictamen, consultando: bool) {
+    pub fn firma_comprobada(
+        &mut self,
+        turno: u64,
+        d: &Dictamen,
+        consultando: bool,
+        firmantes: Vec<Firmante>,
+    ) {
         if turno < self.apertura || self.firma.is_none() {
             return;
         }
@@ -187,7 +196,12 @@ impl App {
             _ => Tono::Ambar,
         };
         let (texto, detalle) = textos::firma(d, consultando);
-        self.decir_firma(Some(barra::Firma { tono, texto, detalle }));
+        let firmantes = firmantes.into();
+        self.decir_firma(Some(barra::Firma { tono, texto, detalle, firmantes }));
+    }
+
+    pub fn firmantes(&self) -> Option<Rc<[Firmante]>> {
+        self.firma.as_ref().map(|f| f.firmantes.clone())
     }
 
     pub fn dar_bienvenida(&mut self) {
@@ -292,6 +306,7 @@ impl App {
                     tono: Tono::Neutro,
                     texto: textos::COMPROBANDO.into(),
                     detalle: String::new(),
+                    firmantes: Rc::default(),
                 }));
                 if let Some(d) = &mut self.doc {
                     d.paginas = paginas;
@@ -393,7 +408,7 @@ impl App {
             Accion::TamanoReal => self.ampliar(1.0, None),
             Accion::Ancho => self.ajustar(Ajuste::Ancho),
             Accion::Pagina => self.ajustar(Ajuste::Pagina),
-            Accion::Abrir | Accion::Cerrar | Accion::IrAPagina => {}
+            Accion::Abrir | Accion::Cerrar | Accion::IrAPagina | Accion::Certificado => {}
         }
     }
 

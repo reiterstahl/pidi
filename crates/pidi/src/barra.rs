@@ -1,8 +1,11 @@
 //! La barra de arriba. Son controles comunes de Windows, así que los lectores de pantalla y el
 //! teclado los conocen; Pidi solo les pone los colores.
 
+use crate::firmas::Firmante;
 use crate::tema::{self, ACENTO, Tono};
+use crate::textos;
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -34,7 +37,6 @@ pub const FRANJA: u16 = 13;
 const SS_CENTER: i32 = 0x1;
 const SS_NOPREFIX: i32 = 0x80;
 const SS_CENTERIMAGE: i32 = 0x200;
-const SS_OWNERDRAW: i32 = 0xD;
 
 /// Número, lo que leen los lectores de pantalla y lo que se ve.
 const BOTONES: [(u16, &str, &str); 7] = [
@@ -103,25 +105,57 @@ pub struct Firma {
     pub tono: Tono,
     pub texto: String,
     pub detalle: String,
+    pub firmantes: Rc<[Firmante]>,
 }
 
-/// Escribe la franja, o la quita. Es un control de Windows con su texto, aunque Pidi lo dibuje: los
-/// lectores de pantalla lo leen.
+/// Escribe la franja, o la quita. Es un botón de Windows con su texto, aunque Pidi lo dibuje: los
+/// lectores de pantalla lo leen. Apretarlo muestra el certificado.
 pub fn mostrar_franja(padre: HWND, firma: Option<Firma>) {
     let c = control(padre, FRANJA);
     let texto = firma.as_ref().map(|f| match f.detalle.as_str() {
         "" => f.texto.clone(),
         d => format!("{}. {d}", f.texto),
     });
+    let hay_certificado = firma.as_ref().is_some_and(|f| !f.firmantes.is_empty());
     FIRMA.set(firma);
+    if !hay_certificado && !c.is_invalid() && unsafe { GetFocus() } == c {
+        unsafe { _ = SetFocus(Some(padre)) };
+    }
     match texto {
         None if c.is_invalid() => {}
         None => unsafe { _ = DestroyWindow(c) },
-        Some(t) if c.is_invalid() => _ = crear(padre, w!("STATIC"), &t, SS_OWNERDRAW, FRANJA),
+        Some(t) if c.is_invalid() => crear_boton(padre, &t, FRANJA),
         Some(t) => unsafe {
             _ = SetWindowTextW(c, &HSTRING::from(t));
             _ = InvalidateRect(Some(c), None, false);
         },
+    }
+    let c = control(padre, FRANJA);
+    if !c.is_invalid() {
+        unsafe { _ = EnableWindow(c, hay_certificado) };
+    }
+}
+
+/// Si firmaron varios, pregunta de quién se quiere ver el certificado.
+pub fn elegir_firmante(padre: HWND, nombres: &[&str]) -> Option<usize> {
+    if nombres.len() < 2 {
+        return (nombres.len() == 1).then_some(0);
+    }
+    unsafe {
+        let menu = CreatePopupMenu().ok()?;
+        for (i, n) in nombres.iter().enumerate() {
+            // Un solo `&` subrayaría la letra que sigue.
+            let texto = HSTRING::from(textos::certificado_de(n).replace('&', "&&"));
+            _ = AppendMenuW(menu, MF_STRING, i + 1, &texto);
+        }
+        let (mut r, mut p) = (RECT::default(), POINT::default());
+        _ = GetWindowRect(control(padre, FRANJA), &mut r);
+        _ = GetCursorPos(&mut p);
+        // Con el teclado, el ratón puede estar en cualquier lado.
+        let x = if PtInRect(&r, p).as_bool() { p.x } else { (r.left + r.right) / 2 };
+        let elegido = TrackPopupMenu(menu, TPM_RETURNCMD, x, r.bottom, None, padre, None);
+        _ = DestroyMenu(menu);
+        (elegido.0 as usize).checked_sub(1)
     }
 }
 
@@ -173,6 +207,13 @@ fn pintar_franja(d: &DRAWITEMSTRUCT) {
             x += ancho;
         }
         SelectObject(dc, antes);
+        // Con el ratón o el teclado encima, se nota que se puede apretar.
+        let foco = d.itemState.0 & ODS_FOCUS.0 != 0 && d.itemState.0 & ODS_NOFOCUSRECT.0 == 0;
+        if ENCIMA.get() == d.hwndItem || foco {
+            SetDCBrushColor(dc, t.icono);
+            let alto = k(2).max(1);
+            FillRect(dc, &RECT { top: r.bottom - alto, ..r }, HBRUSH(GetStockObject(DC_BRUSH).0));
+        }
     }
 }
 
@@ -295,17 +336,20 @@ fn crear(padre: HWND, clase: PCWSTR, texto: &str, estilo: i32, id: u16) -> HWND 
     }
 }
 
+fn crear_boton(padre: HWND, nombre: &str, id: u16) {
+    let b = crear(padre, w!("BUTTON"), nombre, BS_OWNERDRAW, id);
+    unsafe {
+        let p = SetWindowLongPtrW(b, GWLP_WNDPROC, procedimiento_boton as *const () as isize);
+        // SAFETY: es el procedimiento que la clase BUTTON tenía puesto.
+        ORIGINAL.set(std::mem::transmute::<isize, WNDPROC>(p));
+    }
+}
+
 impl Barra {
     pub fn nueva(padre: HWND) -> Self {
         let centro = SS_CENTER | SS_CENTERIMAGE;
         for (id, nombre, _) in BOTONES {
-            let b = crear(padre, w!("BUTTON"), nombre, BS_OWNERDRAW, id);
-            unsafe {
-                let p =
-                    SetWindowLongPtrW(b, GWLP_WNDPROC, procedimiento_boton as *const () as isize);
-                // SAFETY: es el procedimiento que la clase BUTTON tenía puesto.
-                ORIGINAL.set(std::mem::transmute::<isize, WNDPROC>(p));
-            }
+            crear_boton(padre, nombre, id);
         }
         let campo = crear(padre, w!("EDIT"), "", ES_CENTER | ES_NUMBER, CAMPO);
         unsafe { SendMessageW(campo, EM_SETLIMITTEXT, Some(WPARAM(7)), None) };
@@ -413,7 +457,8 @@ pub fn numero(padre: HWND) -> Option<usize> {
 
 /// Pasa el foco al control siguiente, o de vuelta a la página.
 pub fn tabular(padre: HWND, atras: bool) {
-    const ORDEN: [u16; 8] = [ABRIR, ANTERIOR, CAMPO, SIGUIENTE, ALEJAR, ACERCAR, ANCHO, PAGINA];
+    const ORDEN: [u16; 9] =
+        [ABRIR, ANTERIOR, CAMPO, SIGUIENTE, ALEJAR, ACERCAR, ANCHO, PAGINA, FRANJA];
     unsafe {
         let foco = GetFocus();
         let paradas: Vec<HWND> = std::iter::once(padre)
@@ -537,6 +582,10 @@ extern "system" fn procedimiento_boton(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             ENCIMA.set(HWND::default());
             pintar(h);
         }
+        WM_SETCURSOR if unsafe { GetDlgCtrlID(h) } == FRANJA as i32 => unsafe {
+            SetCursor(LoadCursorW(None, IDC_HAND).ok());
+            return LRESULT(1);
+        },
         _ => {}
     }
     let r = unsafe { CallWindowProcW(ORIGINAL.get(), h, msg, wp, lp) };

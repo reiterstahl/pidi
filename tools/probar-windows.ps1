@@ -1,6 +1,6 @@
 ﻿# Prueba en un Windows real, con la sesión iniciada: usa Pidi como una persona y luego mide.
 # Lo lanza tools/en-windows.sh. Solo captura la ventana de Pidi, nunca el resto del escritorio.
-param([string]$Carpeta, [string]$Medidor = '')
+param([string]$Carpeta, [string]$Version, [string]$Medidor = '')
 $ErrorActionPreference = 'Stop'
 $salida = "$Carpeta\salida"; New-Item -ItemType Directory -Force $salida | Out-Null
 $registro = "$salida\registro.txt"; Set-Content $registro '' -Encoding utf8
@@ -18,6 +18,11 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
+  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
   [DllImport("user32.dll")] public static extern int GetDpiForWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
@@ -27,7 +32,7 @@ public static class W {
 }
 '@
 [void][W]::SetProcessDpiAwarenessContext([IntPtr]-4)
-$pidi = "$Carpeta\Pidi-0.1.1\pidi.exe"; $muestras = "$Carpeta\Pidi-0.1.0\muestras"
+$pidi = "$Carpeta\Pidi-$Version\pidi.exe"; $muestras = "$Carpeta\Pidi-$Version\muestras"
 $script:fallas = 0
 function Exige($cond, $t) { if ($cond) { Anota "ok: $t" } else { Anota "FALLA: $t"; $script:fallas++ } }
 function Ventana { [W]::FindWindow('Pidi', [NullString]::Value) }
@@ -44,6 +49,22 @@ function Tecla([byte]$k, [switch]$Ctrl) {
   [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0)
   if ($Ctrl) { [W]::keybd_event(0x11, 0, 2, 0) }
   Start-Sleep -Milliseconds 250 }
+# Un clic de verdad en la franja (control 13), y solo si Pidi está adelante.
+function ClicFranja {
+  $f = [W]::GetDlgItem($script:h, 13); if ($f -eq 0) { throw 'no hay franja' }
+  if ([W]::GetForegroundWindow() -ne $script:h) { [void][W]::SetForegroundWindow($script:h); Start-Sleep -Milliseconds 150 }
+  if ([W]::GetForegroundWindow() -ne $script:h) { throw 'Pidi no está adelante: se detiene la prueba' }
+  $r = New-Object W+R; [void][W]::GetWindowRect($f, [ref]$r)
+  [void][W]::SetCursorPos(($r.L + $r.Rr) / 2, ($r.T + $r.B) / 2); Start-Sleep -Milliseconds 200
+  [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0) }
+# La ventana del certificado es de Pidi: GW_ENABLEDPOPUP la encuentra sin mirar las de otros programas.
+function Certificado($n) {
+  foreach ($i in 1..60) { $c = [W]::GetWindow($script:h, 6); if ($c -ne 0 -and $c -ne $script:h -and [W]::IsWindowVisible($c)) { break }; Start-Sleep -Milliseconds 50 }
+  $hay = $c -ne 0 -and $c -ne $script:h
+  Exige $hay "$n abre el certificado ($([W]::Titulo($c)))"; if (-not $hay) { return }
+  Start-Sleep -Milliseconds 700; $b = [W]::Captura($c); $b.Save("$salida\$n.png"); $b.Dispose()
+  [void][W]::PostMessage($c, 0x10, 0, 0); Start-Sleep -Milliseconds 400
+  Exige ([W]::IsWindowEnabled($script:h) -and [W]::GetForegroundWindow() -eq $script:h) 'al cerrarlo se vuelve a Pidi' }
 function Foto($n) { $b = [W]::Captura($script:h); $b.Save("$salida\$n.png"); $b.Dispose() }
 function Magenta { $b = [W]::Captura($script:h); $n = 0
   for ($y = 4; $y -lt $b.Height; $y += 12) { for ($x = 4; $x -lt $b.Width; $x += 12) {
@@ -71,9 +92,14 @@ try {
   Abre "$muestras\factura-sin-fuentes.pdf"; Foto 5-sin-fuentes; Exige ((Magenta) -gt 50) 'fuentes del sistema'; Cierra
   Abre "$muestras\protegido.pdf"; Foto 6-protegido; Cierra
   Abre "$muestras\formulario.pdf"; Foto 7-formulario; Cierra
+  Abre "$Carpeta\firmas\valida.pdf"; ClicFranja; Foto 8-franja; Certificado 9-certificado
+  Tecla 0x32; Foto 10-despues; Cierra
+  Abre "$Carpeta\firmas\dos-firmas.pdf"; ClicFranja; Start-Sleep -Milliseconds 300; Foto 11-menu
+  foreach ($k in 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
+  Certificado 12-segundo; Cierra
   Anota "Fallas: $script:fallas"
   if ($Medidor) {
-    $m = Start-Process "$Carpeta\Pidi-0.1.1\medidor.exe" -ArgumentList $Medidor -WindowStyle Hidden -PassThru `
+    $m = Start-Process "$Carpeta\Pidi-$Version\medidor.exe" -ArgumentList $Medidor -WindowStyle Hidden -PassThru `
       -RedirectStandardOutput "$salida\medidor.txt" -RedirectStandardError "$salida\medidor-errores.txt"
     if (-not $m.WaitForExit(420000)) { $m.Kill(); Anota 'FALLA: el medidor no terminó a tiempo' }
   }

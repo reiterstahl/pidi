@@ -27,21 +27,21 @@ It is a goal, not a claim. We will only say it once a [public benchmark that any
 
 ## Results
 
-**Exploratory.** First run of the prototype, on one PC. It is not the comparison we want to publish yet.
+**Exploratory.** An early prototype, on one PC. It is not the comparison we want to publish yet.
 
 Milliseconds from launching the reader until the page can be read. Lower is better.
 
 | Reader | Invoice | Scan |
 |---|---:|---:|
-| **Pidi 0.1.0** | **80** | **115** |
-| SumatraPDF 3.6.1 portable | 372 | 455 |
-| Adobe Acrobat 26.1 | 694 | 735 |
-| PDF-XChange 10.4 | 735 | 778 |
-| Edge 159 | 847 | 696 |
+| **Pidi 0.1.1** | **56** | **67** |
+| SumatraPDF 3.6.1 portable | 356 | 436 |
+| PDF-XChange 10.4 | 395 | 429 |
+| Edge 159 | 601 | 601 |
+| Adobe Acrobat 26.1 | 659 | 640 |
 
-Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 7 openings, each one a new process with the file already in the Windows cache; the first opening is left out. None failed.
+Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 15 openings, each one a new process with the file already in the Windows cache; the first opening is left out. Edge failed to open the invoice once, so its figure comes from 14.
 
-**Read them with care:** it is a single PC and few runs, each reader opened at its own window size and zoom, and the detector still has to be checked against a recording. We make Pidi and we ran the test. [Full report](docs/resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.md) · [Every opening](docs/resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.csv)
+**Read them with care:** it is a single PC and few runs, each reader opened at its own window size and zoom, and the detector still has to be checked against a recording. We make Pidi and we ran the test. [Full report](docs/resultados/2026-12-26-pidi-0.1.1-ryzen-9900x.md) · [Every opening](docs/resultados/2026-12-26-pidi-0.1.1-ryzen-9900x.csv)
 
 ## The rule
 
@@ -59,7 +59,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 7 
 - **Zoom:** from 5% to 3200%, towards the cursor. Memory use does not grow with zoom: only what you see is drawn.
 - **Long documents:** jump to any page. The file is read in parts instead of being loaded whole.
 - **Any page:** different sizes in the same document, rotated pages and filled-in forms.
-- **Digital signatures:** if the document is signed, a strip tells you who signed it and whether anything changed since. [What each color means](#digital-signatures).
+- **Digital signatures:** if the document is signed, a strip tells you who signed it and whether anything changed since, and a click opens the certificate. [What each color means](#digital-signatures).
 - **Clear errors:** a missing, damaged or password-protected file gets an explanation, and you can open another one right away.
 - **Light or dark**, following Windows.
 - **Keyboard and screen readers:** the toolbar uses native Windows controls.
@@ -68,12 +68,12 @@ Not there yet: passwords, continuous scrolling, and searching or selecting text.
 
 ## Status
 
-**Prototype:** version 0.1.1, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
+**Prototype:** version 0.1.2, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
 
 There is no published download yet. [Build it](#build) and you get two:
 
-- **Installer**, `Instalar-Pidi-0.1.1.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
-- **Portable version**, `Pidi-portable-0.1.1.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
+- **Installer**, `Instalar-Pidi-0.1.2.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
+- **Portable version**, `Pidi-portable-0.1.2.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
 
 ## Controls
 
@@ -101,6 +101,7 @@ A document with no signature shows nothing. If it has one, Pidi checks it after 
 | **Amber** | There is a signature, but something could not be confirmed: the identity, whether the certificate was valid, or what was added after signing |
 | **Red** | The document changed after it was signed, or the certificate was revoked |
 
+- **Click the strip** to see the certificate in the Windows viewer: who issued it, its dates and the chain behind it. If several people signed, you choose whose.
 - **It is confirmed online.** Pidi has Windows find out whether the certificate was revoked. Without a connection, the strip stays green and says it could not be confirmed.
 - **What is shared:** whoever issued the certificate can see your IP address and which certificate was looked up. Never the document.
 - **Who is not contacted:** if Windows doesn't recognize the issuer, Pidi only asks Microsoft for its list of authorities. The addresses inside that certificate are not visited: a PDF can't use its signature to report that you opened it.

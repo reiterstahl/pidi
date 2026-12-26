@@ -9,6 +9,11 @@ pub const SIN_VENTANA: &str = "Windows no pudo crear la ventana de Pidi.";
 
 pub const COMPROBANDO: &str = "Comprobando la firma…";
 
+/// En el menú, cuando firmaron varios.
+pub fn certificado_de(quien: &str) -> String {
+    format!("Certificado de {}", if quien.is_empty() { "alguien sin nombre" } else { quien })
+}
+
 /// Lo que dice la franja: lo principal y un detalle. Solo afirma lo que Pidi comprobó.
 pub fn firma(d: &Dictamen, consultando: bool) -> (String, String) {
     let quienes = match d.quienes.as_slice() {

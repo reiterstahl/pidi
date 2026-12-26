@@ -1,6 +1,7 @@
 //! La ventana de Windows: la crea, traduce mensajes en acciones y decide cuándo aparece.
 
 use crate::app::{Accion, App, area_de, primer_pedido};
+use crate::firmas::Firmante;
 use crate::{barra, dinamico, firmas, informe, tema, textos};
 use pidi_nucleo::firmas::Dictamen;
 use pidi_nucleo::tiempos::{self, marcar};
@@ -30,8 +31,9 @@ static VENTANA: AtomicIsize = AtomicIsize::new(0);
 /// Lo que llega de otros hilos.
 enum Aviso {
     Motor(Respuesta),
-    /// Con el turno en que se abrió el documento, y si todavía falta consultar en línea.
-    Firma(u64, Dictamen, bool),
+    /// Con el turno en que se abrió el documento, si todavía falta consultar en línea y quiénes
+    /// firmaron.
+    Firma(u64, Dictamen, bool, Vec<Firmante>),
 }
 
 #[derive(Default)]
@@ -103,8 +105,8 @@ pub fn ejecutar() {
         // Leer el archivo entero puede tardar: que no frene ni a PDFium ni a la ventana.
         let tx = tx.clone();
         std::thread::spawn(move || {
-            firmas::revisar(&firmas, archivo, |d, falta| {
-                mandar(&tx, Aviso::Firma(turno, d, falta))
+            firmas::revisar(&firmas, archivo, |d, falta, quienes| {
+                mandar(&tx, Aviso::Firma(turno, d, falta, quienes))
             });
         });
     });
@@ -293,8 +295,8 @@ fn recibir(hwnd: HWND) {
     for a in nuevas {
         let r = match a {
             Aviso::Motor(r) => r,
-            Aviso::Firma(turno, d, falta) => {
-                con_app(|a| a.firma_comprobada(turno, &d, falta));
+            Aviso::Firma(turno, d, falta, quienes) => {
+                con_app(|a| a.firma_comprobada(turno, &d, falta, quienes));
                 continue;
             }
         };
@@ -404,6 +406,14 @@ fn hacer(hwnd: HWND, a: Accion) {
                 con_app(|a| a.abrir(ruta));
             }
         }
+        Accion::Certificado => {
+            let quienes = con_app(|a| a.firmantes()).flatten().unwrap_or_default();
+            let nombres: Vec<&str> = quienes.iter().map(|f| f.quien.as_str()).collect();
+            if let Some(i) = barra::elegir_firmante(hwnd, &nombres) {
+                firmas::mostrar(hwnd, &quienes[i]);
+            }
+            unsafe { _ = SetFocus(Some(hwnd)) };
+        }
         Accion::Cerrar => unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
         Accion::IrAPagina => unsafe {
             let campo = barra::campo(hwnd);
@@ -477,6 +487,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 barra::ACERCAR => Accion::Acercar,
                 barra::ANCHO => Accion::Ancho,
                 barra::PAGINA => Accion::Pagina,
+                barra::FRANJA => Accion::Certificado,
                 _ => return LRESULT(0),
             };
             hacer(h, accion);

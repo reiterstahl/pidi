@@ -131,6 +131,21 @@ h.ThreadingHTTPServer(("127.0.0.1", 47611), Lento).serve_forever()' >/dev/null 2
   foto enlinea-anulada 0.2; cierra
 }
 
+# Un clic en la franja abre la ventana de certificados de Windows; con varias firmas, pregunta cuál.
+certificado() {
+  ventana_cert() { xdotool search --name '^(Certificate|Certificado)$' 2>/dev/null | head -1; }
+  espera_cert() { for _ in $(seq 60); do [ -n "$(ventana_cert)" ] && return; sleep 0.1; done; falla "$1: no abrió el certificado"; }
+  cierra_cert() { tecla Escape; for _ in $(seq 40); do [ -z "$(ventana_cert)" ] && return; sleep 0.1; done; falla 'Escape no cierra el certificado'; }
+  abre 'Z:\firmas\valida.pdf'; espera_titulo 'valida.pdf - Pidi'; franja valida '225 243 232'
+  raton 960 114; foto certificado-encima; xdotool click 1; espera_cert clic; foto certificado-ventana 1; cierra_cert
+  # Con el teclado: de atrás para adelante, la franja es lo primero.
+  tecla shift+Tab; foto certificado-foco; tecla Return; espera_cert teclado; cierra_cert
+  tecla 2; foto certificado-despues; cierra
+  abre 'Z:\firmas\dos-firmas.pdf'; espera_titulo 'dos-firmas.pdf - Pidi'; franja dos '225 243 232'
+  raton 960 114; xdotool click 1; foto certificado-menu; tecla Down; tecla Down; tecla Return; espera_cert menu
+  foto certificado-luis 1; cierra_cert; cierra
+}
+
 mediciones() {
   abre --tiempos 'Z:\salida\mediciones-marcas.jsonl' --salir 'muestras\factura.pdf'
   for _ in $(seq 100); do [ -s /salida/mediciones-marcas.jsonl ] && break; sleep 0.1; done

@@ -49,6 +49,7 @@ Antes de buscar la primera fuente que un PDF no trae, PDFium enumera todas las i
 - **Un desconocido no recibe visitas.** Rolando aceptó la conexión con esa condición. Si falta la autoridad, solo se permite que Windows actualice su lista (`CERT_CHAIN_DISABLE_AIA`). Las direcciones del certificado se usan recién cuando la cadena es confiable.
 - **Wine ignora `CERT_CHAIN_DISABLE_AIA`:** visitaba al desconocido, y lo descubrió la prueba. Ahí se omite ese paso, que tampoco serviría porque Wine no actualiza la lista. En Windows la misma prueba confirma que no lo visita.
 - **La fecha de anulación la compara Pidi.** Windows marca el certificado como anulado sin importar cuándo se firmó. Vale si un sello confiable es anterior a la anulación; si no se sabe la fecha, no se disculpa.
+- **El certificado lo muestra Windows** (`CryptUIDlgViewCertificateW`), con un clic en la franja. Se abre sin permiso para salir a la red y sin el botón de instalarlo: mirar un certificado no debe avisarle a nadie ni terminar confiando en un desconocido. La prueba en Windows comprueba lo primero.
 - **No valen** los certificados de sitio web, ni los resúmenes MD5 o SHA-1.
 - **Un certificado vencido** vale si un sello de tiempo confiable prueba que se usó antes.
 

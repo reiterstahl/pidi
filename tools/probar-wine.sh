@@ -8,7 +8,7 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 dist=$PWD/dist/Pidi-$version; [[ -d $dist ]] || { echo "Falta compilar"; exit 1; }
 salida=$PWD/.cache/humo; mkdir -p "$salida"
 openssl x509 -inform der -in muestras/firmas/raiz.cer -out .cache/raiz.pem || exit 1
-read -ra escenas <<<"${ESCENAS:-leer zoom errores tamanos teclado firmas enlinea mediciones medidor instalador}"
+read -ra escenas <<<"${ESCENAS:-leer zoom errores tamanos teclado firmas enlinea certificado mediciones medidor instalador}"
 for e in "${escenas[@]}"; do
   rm -rf "${salida:?}/${e:?}"*
   timeout -k 5 90 docker run --rm --init --network none --memory=1500m --cpus=2 --user "$(id -u):$(id -g)" \
