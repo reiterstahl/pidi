@@ -1,7 +1,7 @@
 //! El detector contra los PDF de verdad, dibujados como los mostraría un lector.
 
 use medidor::patron::Captura;
-use pidi_nucleo::vista::{Ajuste, Area, Posicion, encuadrar};
+use pidi_nucleo::vista::{Ajuste, Area, Posicion, Puesto, encuadrar};
 use pidi_nucleo::{Mapa, Motor};
 use std::path::PathBuf;
 
@@ -13,8 +13,10 @@ fn dibujar(nombre: &str, zoom: f32) -> Mapa {
     let area = Area { ancho: 1900, alto: 1200, ppp: 96 };
     let m = Motor::cargar(&raiz().join("terceros/pdfium/linux-x64/lib/libpdfium.so")).unwrap();
     let mut d = m.abrir(&raiz().join("muestras").join(nombre)).unwrap();
-    let e = encuadrar(d.hoja(0).unwrap(), Ajuste::Zoom(zoom), Posicion::Inicio, area);
-    d.dibujar(0, &e, area, &|| false).unwrap().unwrap()
+    let lugar = encuadrar(d.hoja(0).unwrap(), Ajuste::Zoom(zoom), Posicion::Inicio, area);
+    let puesto = Puesto { pagina: 0, lugar };
+    let pieza = puesto.pieza(area, (0, 0)).unwrap();
+    d.dibujar(&puesto, &pieza, &|| false).unwrap().unwrap()
 }
 
 fn captura(m: &Mapa) -> Captura<'_> {

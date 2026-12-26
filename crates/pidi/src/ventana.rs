@@ -2,7 +2,9 @@
 
 use crate::app::{Accion, App, area_de, primer_pedido};
 use crate::firmas::Firmante;
-use crate::{barra, dinamico, firmas, informe, tema, textos};
+use crate::imprimir::EnWindows;
+use crate::lienzo::Lienzo;
+use crate::{barra, dinamico, firmas, imprimir, informe, menu, preferencias, tema, textos};
 use pidi_nucleo::firmas::Dictamen;
 use pidi_nucleo::tiempos::{self, marcar};
 use pidi_nucleo::{Respuesta, Trabajador};
@@ -10,11 +12,12 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
+use std::time::Instant;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, WM_MOUSELEAVE};
+use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -47,9 +50,14 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
     static RECIBIDOS: RefCell<Option<mpsc::Receiver<Aviso>>> = const { RefCell::new(None) };
     static OPCIONES: RefCell<Opciones> = RefCell::default();
+    static FALLO_IMPRESION: Cell<bool> = const { Cell::new(false) };
     static VISIBLE: Cell<bool> = const { Cell::new(false) };
     /// Ya está en la pantalla, pero el compositor la tiene tapada.
     static LISTA: Cell<bool> = const { Cell::new(false) };
+    /// Cómo se va a ver la ventana con el tamaño que está por tomar.
+    static ADELANTADO: RefCell<Option<Lienzo>> = const { RefCell::new(None) };
+    /// Se está arrastrando un borde de la ventana.
+    static ESTIRANDO: Cell<bool> = const { Cell::new(false) };
     /// Última posición del ratón mientras arrastra la página.
     static ARRASTRE: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
 }
@@ -121,10 +129,11 @@ pub fn ejecutar() {
         marco.bottom - marco.top - (borde.bottom - borde.top),
         ppp,
     );
+    let presentacion = preferencias::presentacion();
     let abierto = opciones
         .documento
         .clone()
-        .map(|ruta| (ruta.clone(), trabajador.abrir(ruta, primer_pedido(area))));
+        .map(|ruta| (ruta.clone(), trabajador.abrir(ruta, primer_pedido(area, presentacion))));
 
     let hwnd = match crear(&marco) {
         Ok(h) => h,
@@ -143,12 +152,20 @@ pub fn ejecutar() {
     if let Some(a) = area_real(hwnd) {
         area = a;
     }
-    APP.set(Some(App::nueva(hwnd, trabajador, supuesta, abierto)));
+    APP.set(Some(App::nueva(hwnd, trabajador, supuesta, presentacion, abierto)));
     con_app(|a| a.medir(area));
     // Mostrarla cuesta: se hace mientras PDFium trabaja, para que al llegar la página solo falte
     // pintarla.
     preparar(hwnd);
     marcar("ventana_preparada");
+    // La primera vez que se usa una letra, Windows la carga: mejor ahora, que se espera a PDFium.
+    unsafe {
+        let dc = GetDC(Some(hwnd));
+        con_app(|a| a.ensayar_barra(dc));
+        ReleaseDC(Some(hwnd), dc);
+    }
+    pintar_tapada(hwnd);
+    marcar("barra_ensayada");
     if sin_documento {
         con_app(App::dar_bienvenida);
         aparecer(hwnd);
@@ -165,7 +182,9 @@ pub fn ejecutar() {
         }
     }
     // Cerrar también es instantáneo: no espera a que PDFium termine una página ni a que libere
-    // memoria. Pidi solo lee, así que no hay nada por guardar.
+    // memoria. Pidi solo lee, así que no hay nada por guardar; lo único que se termina es lo que se
+    // mandó a imprimir.
+    con_app(|a| a.esperar_impresiones());
     unsafe { _ = TerminateProcess(GetCurrentProcess(), 0) };
 }
 
@@ -261,7 +280,40 @@ fn area_real(hwnd: HWND) -> Option<pidi_nucleo::vista::Area> {
 fn preparar(hwnd: HWND) {
     if !LISTA.get() && atributo(hwnd, DWMWA_CLOAK, true) {
         LISTA.set(true);
-        unsafe { _ = ShowWindow(hwnd, SW_SHOWDEFAULT) };
+        mostrar(hwnd);
+    }
+}
+
+/// Activarla es lo más caro de mostrar una ventana: Windows avisa a los demás programas y carga lo
+/// necesario para escribir. Por eso se activa recién cuando la página ya está a la vista.
+fn mostrar(hwnd: HWND) {
+    let mut inicio = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+    unsafe {
+        GetStartupInfoW(&mut inicio);
+        let pedido = SHOW_WINDOW_CMD(inicio.wShowWindow as i32);
+        let comun = !inicio.dwFlags.contains(STARTF_USESHOWWINDOW)
+            || matches!(pedido, SW_SHOWNORMAL | SW_SHOW | SW_SHOWDEFAULT);
+        if comun {
+            _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            let modo = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+            _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, modo);
+        } else {
+            // Un acceso directo puede pedirla maximizada o minimizada.
+            _ = ShowWindow(hwnd, SW_SHOWDEFAULT);
+        }
+    }
+}
+
+/// Al destaparla, a veces el compositor todavía no recibió lo último que se pintó. Si nunca recibió
+/// nada, por un cuadro se ve lo que hay detrás; así se ve la hoja en blanco.
+fn pintar_tapada(hwnd: HWND) {
+    if LISTA.get() && !VISIBLE.get() {
+        unsafe {
+            let dc = GetDC(Some(hwnd));
+            con_app(|a| a.pintar(dc));
+            ReleaseDC(Some(hwnd), dc);
+            _ = GdiFlush();
+        }
     }
 }
 
@@ -273,7 +325,12 @@ fn aparecer(hwnd: HWND) {
     }
     unsafe {
         if !LISTA.replace(true) {
-            _ = ShowWindow(hwnd, SW_SHOWDEFAULT);
+            mostrar(hwnd);
+        }
+        let minimizada = IsIconic(hwnd).as_bool();
+        if !minimizada {
+            // El título ya sale con el color de la ventana activa.
+            DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
         }
         _ = InvalidateRect(Some(hwnd), None, false);
         _ = UpdateWindow(hwnd);
@@ -282,9 +339,9 @@ fn aparecer(hwnd: HWND) {
             marcar("cuadro_entregado_a_gdi");
         }
         atributo(hwnd, DWMWA_CLOAK, false);
-        _ = SetForegroundWindow(hwnd);
-        // Lo que falta de la ventana se arma después de este cuadro.
-        _ = PostMessageW(Some(hwnd), WM_BARRA, WPARAM(0), LPARAM(0));
+        marcar("ventana_destapada");
+        // Los controles y la activación van después de este cuadro.
+        _ = PostMessageW(Some(hwnd), WM_BARRA, WPARAM(!minimizada as usize), LPARAM(0));
     }
 }
 
@@ -293,23 +350,105 @@ fn recibir(hwnd: HWND) {
     let nuevas: Vec<Aviso> =
         RECIBIDOS.with_borrow(|r| r.as_ref().map(|r| r.try_iter().collect()).unwrap_or_default());
     for a in nuevas {
-        let r = match a {
-            Aviso::Motor(r) => r,
-            Aviso::Firma(turno, d, falta, quienes) => {
-                con_app(|a| a.firma_comprobada(turno, &d, falta, quienes));
-                continue;
-            }
-        };
-        let visible = !matches!(r, Respuesta::Abierto { .. });
-        if matches!(r, Respuesta::Pagina { .. }) {
-            marcar("respuesta_recibida");
-        }
-        con_app(|a| a.recibir(r));
-        if visible {
+        if atender(a) {
             aparecer(hwnd);
             anotar(hwnd);
         }
     }
+    if FALLO_IMPRESION.replace(false) {
+        decir(hwnd, textos::NO_SE_IMPRIMIO);
+    }
+}
+
+/// Devuelve si ya hay algo que mostrar.
+fn atender(a: Aviso) -> bool {
+    match a {
+        Aviso::Firma(turno, d, falta, quienes) => {
+            con_app(|a| a.firma_comprobada(turno, &d, falta, quienes));
+            false
+        }
+        Aviso::Motor(Respuesta::Impresa { bien }) => {
+            if !bien {
+                FALLO_IMPRESION.set(true);
+            }
+            false
+        }
+        Aviso::Motor(r) => {
+            if matches!(r, Respuesta::Pagina { .. }) {
+                marcar("respuesta_recibida");
+            }
+            let ubica = matches!(r, Respuesta::Lugar { .. });
+            let listo = con_app(|a| a.recibir(r)).unwrap_or(false);
+            if ubica && !listo {
+                pintar_tapada(HWND(VENTANA.load(Ordering::SeqCst) as _));
+            }
+            listo
+        }
+    }
+}
+
+fn decir(hwnd: HWND, texto: &str) {
+    unsafe { MessageBoxW(Some(hwnd), &HSTRING::from(texto), w!("Pidi"), MB_OK | MB_ICONWARNING) };
+}
+
+/// La ventana va a tener ese tamaño. Se dibuja la página antes de que cambie, así pasa de un cuadro
+/// nítido al siguiente sin mostrar los intermedios.
+fn anticipar(hwnd: HWND, cliente: &RECT) {
+    let ppp = unsafe { GetDpiForWindow(hwnd) };
+    let area = area_de(cliente.right - cliente.left, cliente.bottom - cliente.top, ppp);
+    let paciencia = con_app(|a| {
+        a.medir(area);
+        a.paciencia()
+    });
+    let Some(paciencia) = paciencia else { return };
+    // Mientras se arrastra el borde importa más seguir a la mano.
+    if let Some(plazo) = paciencia.filter(|_| !ESTIRANDO.get()) {
+        while con_app(|a| a.paciencia().is_some()) == Some(true) {
+            let queda = plazo.saturating_duration_since(Instant::now());
+            let aviso = RECIBIDOS.with_borrow(|r| r.as_ref()?.recv_timeout(queda).ok());
+            match aviso {
+                Some(a) => _ = atender(a),
+                None => break,
+            }
+        }
+    }
+    let r = RECT {
+        left: 0,
+        top: 0,
+        right: cliente.right - cliente.left,
+        bottom: cliente.bottom - cliente.top,
+    };
+    unsafe {
+        let dc = GetDC(Some(hwnd));
+        ADELANTADO.set(con_app(|a| Lienzo::nuevo(dc, r, |dc| a.pintar(dc))));
+        ReleaseDC(Some(hwnd), dc);
+    }
+}
+
+/// Apenas la ventana cambia de tamaño, le pone lo que ya estaba dibujado.
+fn entregar(hwnd: HWND) {
+    let Some(l) = ADELANTADO.take() else { return };
+    let mut r = RECT::default();
+    unsafe {
+        _ = GetClientRect(hwnd, &mut r);
+        if l.lugar() == r {
+            // Este contexto no esquiva los controles: también están en el dibujo.
+            let dc = GetDCEx(Some(hwnd), None, DCX_CACHE);
+            l.entregar(dc);
+            ReleaseDC(Some(hwnd), dc);
+            _ = GdiFlush();
+        }
+    }
+}
+
+/// La ventana ya tiene otro tamaño: los controles van a su lugar nuevo.
+fn cambiar_tamano(hwnd: HWND) {
+    let Some(area) = area_real(hwnd) else { return };
+    entregar(hwnd);
+    con_app(|a| {
+        a.medir(area);
+        a.reacomodar();
+    });
 }
 
 /// Con `--tiempos`, guarda las marcas de la primera página una sola vez.
@@ -321,7 +460,6 @@ fn anotar(hwnd: HWND) {
         _ = UpdateWindow(hwnd);
         _ = GdiFlush();
         marcar("cuadro_entregado_a_gdi");
-        marcar("ventana_destapada");
         // El compositor ya armó un cuadro con lo entregado. No dice cuándo lo mostró la pantalla.
         _ = DwmFlush();
         marcar("compositor_siguiente_cuadro");
@@ -378,6 +516,7 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
         (true, VK_O) => Accion::Abrir,
         (true, VK_W | VK_Q) => Accion::Cerrar,
         (true, VK_G) => Accion::IrAPagina,
+        (_, VK_P) => Accion::Imprimir,
         (_, VK_OEM_PLUS | VK_ADD) => Accion::Acercar,
         (_, VK_OEM_MINUS | VK_SUBTRACT) => Accion::Alejar,
         (_, VK_0 | VK_NUMPAD0) => Accion::Pagina,
@@ -414,6 +553,7 @@ fn hacer(hwnd: HWND, a: Accion) {
             }
             unsafe { _ = SetFocus(Some(hwnd)) };
         }
+        Accion::Imprimir => mandar_a_imprimir(hwnd),
         Accion::Cerrar => unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
         Accion::IrAPagina => unsafe {
             let campo = barra::campo(hwnd);
@@ -428,6 +568,44 @@ fn hacer(hwnd: HWND, a: Accion) {
     }
 }
 
+fn mandar_a_imprimir(hwnd: HWND) {
+    let (nombre, paginas, actual) = match con_app(|a| a.para_imprimir()).flatten() {
+        Some(Ok(que)) => que,
+        Some(Err(())) => return decir(hwnd, textos::NO_IMPRIMIBLE),
+        None => return,
+    };
+    let Some((cuales, dc)) = imprimir::elegir(hwnd, paginas, actual) else { return };
+    match EnWindows::empezar(dc, &nombre, None) {
+        Ok(impresora) => _ = con_app(|a| a.imprimir(cuales, Box::new(impresora))),
+        // Quien cancela al elegir dónde guardar ya sabe que no se imprimió.
+        Err(ERROR_CANCELLED | ERROR_PRINT_CANCELLED) => {}
+        Err(_) => decir(hwnd, textos::NO_SE_IMPRIMIO),
+    }
+}
+
+/// Qué mano corresponde en ese punto de la ventana, si hay algo para mover.
+fn mano(hwnd: HWND, y: i32) -> Option<HCURSOR> {
+    let sirve = con_app(|a| a.en_la_pagina(y) && a.se_mueve()) == Some(true);
+    let cual = if ARRASTRE.get().is_some() { 3 } else { 2 };
+    sirve.then(|| unsafe {
+        let lado = GetSystemMetricsForDpi(SM_CXCURSOR, GetDpiForWindow(hwnd));
+        let modulo = GetModuleHandleW(None).ok()?;
+        let nombre = PCWSTR(cual as _);
+        LoadImageW(Some(modulo.into()), nombre, IMAGE_CURSOR, lado, lado, LR_SHARED)
+            .ok()
+            .map(|h| HCURSOR(h.0))
+    })?
+}
+
+fn raton(hwnd: HWND) -> POINT {
+    let mut p = POINT::default();
+    unsafe {
+        _ = GetCursorPos(&mut p);
+        _ = ScreenToClient(hwnd, &mut p);
+    }
+    p
+}
+
 fn punto(lp: LPARAM) -> (i32, i32) {
     (lp.0 as i16 as i32, (lp.0 >> 16) as i16 as i32)
 }
@@ -439,10 +617,24 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
     match msg {
         WM_RESPUESTA => recibir(h),
         WM_BARRA => {
+            if wp.0 != 0 && unsafe { !SetForegroundWindow(h).as_bool() } {
+                // Windows no la dejó pasar al frente: que el título no diga lo contrario.
+                unsafe { DefWindowProcW(h, WM_NCACTIVATE, WPARAM(0), LPARAM(0)) };
+            }
             con_app(App::poner_barra);
+            // Al maximizar, la animación de Windows tapa el cuadro en que el tamaño ya cambió y el
+            // contenido todavía no.
+            atributo(h, DWMWA_TRANSITIONS_FORCEDISABLED, false);
             dinamico::aceptar_arrastre(h);
         }
-        WM_ERASEBKGND => return LRESULT(1),
+        WM_NCPAINT => {
+            entregar(h);
+            return unsafe { DefWindowProcW(h, msg, wp, lp) };
+        }
+        WM_ERASEBKGND => {
+            entregar(h);
+            return LRESULT(1);
+        }
         WM_PAINT => unsafe {
             let mut p = PAINTSTRUCT::default();
             let dc = BeginPaint(h, &mut p);
@@ -452,19 +644,25 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             }
             _ = EndPaint(h, &p);
         },
-        WM_SIZE => {
-            if let Some(area) = area_real(h) {
-                con_app(|a| a.medir(area));
+        WM_NCCALCSIZE if wp.0 != 0 && VISIBLE.get() => unsafe {
+            DefWindowProcW(h, msg, wp, lp);
+            if !IsIconic(h).as_bool() {
+                // SAFETY: con este mensaje, `lp` es un NCCALCSIZE_PARAMS, y Windows ya dejó en el
+                // primer rectángulo el lugar para el contenido.
+                anticipar(h, &(*(lp.0 as *const NCCALCSIZE_PARAMS)).rgrc[0]);
             }
-        }
+            // Lo que había no se copia: iría a parar a otro lado.
+            return LRESULT(WVR_REDRAW as isize);
+        },
+        WM_SIZE => cambiar_tamano(h),
+        WM_ENTERSIZEMOVE => ESTIRANDO.set(true),
+        WM_EXITSIZEMOVE => ESTIRANDO.set(false),
         WM_DPICHANGED => unsafe {
             // SAFETY: con este mensaje, Windows manda el rectángulo que conviene.
             let r = *(lp.0 as *const RECT);
             let (w, alto) = (r.right - r.left, r.bottom - r.top);
             _ = SetWindowPos(h, None, r.left, r.top, w, alto, SWP_NOZORDER | SWP_NOACTIVATE);
-            if let Some(area) = area_real(h) {
-                con_app(|a| a.medir(area));
-            }
+            cambiar_tamano(h);
         },
         WM_GETMINMAXINFO => unsafe {
             let k = GetDpiForWindow(h).max(96) as i32;
@@ -474,8 +672,8 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         },
         WM_TIMER if wp.0 == T_ESPERA => {
             unsafe { _ = KillTimer(Some(h), T_ESPERA) };
-            aparecer(h);
             con_app(App::espera_cumplida);
+            aparecer(h);
         }
         WM_COMMAND => {
             let accion = match wp.0 as u16 {
@@ -513,9 +711,34 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         }
         WM_LBUTTONDOWN => unsafe {
             _ = SetFocus(Some(h));
-            SetCapture(h);
-            ARRASTRE.set(Some(punto(lp)));
+            let (x, y) = punto(lp);
+            if mano(h, y).is_some() {
+                SetCapture(h);
+                ARRASTRE.set(Some((x, y)));
+                SetCursor(mano(h, y));
+            }
         },
+        WM_SETCURSOR if wp.0 == h.0 as usize && lp.0 as u16 as u32 == HTCLIENT => {
+            match mano(h, raton(h).y) {
+                Some(c) => unsafe { _ = SetCursor(Some(c)) },
+                None => return unsafe { DefWindowProcW(h, msg, wp, lp) },
+            }
+            return LRESULT(1);
+        }
+        WM_CONTEXTMENU => {
+            let (mut x, mut y) = punto(lp);
+            if (x, y) == (-1, -1) {
+                // Con el teclado: arriba a la izquierda de la página.
+                let mut p = POINT { x: 24, y: barra::alto(unsafe { GetDpiForWindow(h) }) + 24 };
+                unsafe { _ = ClientToScreen(h, &mut p) };
+                (x, y) = (p.x, p.y);
+            }
+            let hay = con_app(|a| (a.para_imprimir().is_some(), a.presentacion()));
+            let Some((hay, presentacion)) = hay else { return LRESULT(0) };
+            if let Some(a) = menu::elegir(h, POINT { x, y }, hay, presentacion) {
+                hacer(h, a);
+            }
+        }
         WM_MOUSEMOVE => {
             if let Some((x0, y0)) = ARRASTRE.get() {
                 let (x, y) = punto(lp);
@@ -524,12 +747,21 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             }
         }
         WM_LBUTTONUP => unsafe { _ = ReleaseCapture() },
-        WM_CAPTURECHANGED | WM_MOUSELEAVE => ARRASTRE.set(None),
+        WM_CAPTURECHANGED => {
+            if ARRASTRE.take().is_some() {
+                unsafe { SetCursor(mano(h, raton(h).y).or(LoadCursorW(None, IDC_ARROW).ok())) };
+            }
+        }
         WM_DROPFILES => {
             if let Some(ruta) = dinamico::archivo_soltado(wp.0 as _) {
                 con_app(|a| a.abrir(ruta));
                 unsafe { _ = SetForegroundWindow(h) };
             }
+        }
+        WM_CLOSE => {
+            // Cerrar es instantáneo.
+            atributo(h, DWMWA_TRANSITIONS_FORCEDISABLED, true);
+            return unsafe { DefWindowProcW(h, msg, wp, lp) };
         }
         WM_DESTROY => unsafe { PostQuitMessage(0) },
         _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },

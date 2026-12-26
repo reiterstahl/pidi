@@ -47,7 +47,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana
 
 **Si no ayuda a leer la página, queda afuera.**
 
-- Abrir, leer, saltar, ampliar, cerrar. Nada más.
+- Abrir, leer, saltar, ampliar, imprimir, cerrar. Nada más.
 - Sin edición, sin cuentas, sin nube.
 - Tus documentos no salen de tu computadora. Pidi solo se conecta para [confirmar una firma digital](#firmas-digitales).
 - Nada puede demorar la primera página. Ni siquiera nuestro propio logo.
@@ -57,6 +57,8 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana
 - **Directo a la lectura:** la ventana aparece con la página ya dibujada, no vacía.
 - **Legible desde el principio:** abre en la página entera o, si el texto quedaría muy chico, a todo el ancho.
 - **Zoom:** de 5 % a 3200 %, hacia el cursor. La memoria no crece con el zoom: solo se dibuja lo que se ve.
+- **A tu manera:** clic derecho para ver una hoja o dos, sueltas o continuas. Pidi lo recuerda.
+- **Imprimir** con <kbd>P</kbd>, con el diálogo de Windows. Mientras sale, puedes seguir leyendo.
 - **Documentos largos:** salta a cualquier página. El archivo se lee por partes, sin cargarlo entero.
 - **Cualquier página:** tamaños distintos en un mismo documento, páginas giradas y formularios llenos.
 - **Firmas digitales:** si el documento está firmado, una franja dice quién firmó y si cambió algo desde entonces, y un clic abre el certificado. [Qué significa cada color](#firmas-digitales).
@@ -64,16 +66,16 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana
 - **Claro u oscuro**, según Windows.
 - **Teclado y lectores de pantalla:** la barra usa controles nativos de Windows.
 
-Todavía no hay: contraseñas, scroll continuo, ni buscar o seleccionar texto.
+Todavía no hay: contraseñas, ni buscar o seleccionar texto.
 
 ## Estado
 
-**Prototipo:** versión 0.1.3, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
+**Prototipo:** versión 0.2.0, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
 
 Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 
-- **Instalador**, `Instalar-Pidi-0.1.3.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
-- **Versión portable**, `Pidi-portable-0.1.3.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
+- **Instalador**, `Instalar-Pidi-0.2.0.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
+- **Versión portable**, `Pidi-portable-0.2.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
 
 ## Controles
 
@@ -85,7 +87,9 @@ Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 | Ir a una página | <kbd>Ctrl</kbd>+<kbd>G</kbd>, número, <kbd>Enter</kbd> | Clic en el número de página |
 | Zoom | <kbd>+</kbd> <kbd>-</kbd> | <kbd>Ctrl</kbd>+rueda |
 | Página entera / tamaño real / todo el ancho | <kbd>0</kbd> / <kbd>1</kbd> / <kbd>2</kbd> | Botones Página y Ancho |
-| Moverse por una página ampliada | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Arrastrar |
+| Moverse por una página más grande que la ventana | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Arrastrar con la mano |
+| Elegir cómo se ven las hojas | <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
+| Imprimir | <kbd>P</kbd> | Clic derecho |
 | Abrir otro documento | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarlo sobre la ventana |
 | Recorrer la barra | <kbd>Tab</kbd> | |
 | Cerrar | <kbd>Ctrl</kbd>+<kbd>W</kbd> | |
@@ -117,9 +121,10 @@ Son decisiones de diseño. Falta medir cuánto aporta cada una.
 2. **El primer cuadro no espera a la tarjeta gráfica.** Se pinta con GDI.
 3. **La ventana nunca se traba.** PDFium trabaja en su propio hilo y la ventana no lo espera.
 4. **Sin cola.** Solo importa el último pedido. Una página que ya dejaste se abandona a la mitad.
-5. **La barra viene después de la página.** Se arma cuando el primer cuadro ya salió.
+5. **Lo que no es leer viene después.** El primer cuadro trae la barra dibujada, pero sus botones se crean cuando ya salió. Pasar al frente, que en Windows es lento, también espera.
 6. **No pide lo que no necesita.** PDFium pregunta por todas las fuentes instaladas antes de la primera página. Pidi lo evita, salvo que el documento nombre una poco común.
 7. **La ventana se prepara tapada.** Cuando llega la página, solo falta pintarla.
+8. **Al cambiar de tamaño, primero se dibuja.** La ventana crece cuando la página nítida ya está lista.
 
 ## Seguridad y privacidad
 
@@ -141,7 +146,9 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Firmas | Dieciséis documentos: válidos, de largo plazo, alterados, falsificados, con agregados, vencidos, anulados y de una autoridad desconocida | Pasa en Windows Server |
 | Cambios disfrazados | Más de veinte maneras de cambiar un documento firmado y hacerlo pasar por un sello: ninguna sale en verde | Pasa |
 | Consulta en línea | Con un emisor de prueba en la misma computadora: vigente, anulado, lento y sin respuesta. A una autoridad desconocida no se le pide nada | Pasa en Windows Server. Falta comprobar que se actualice la lista de autoridades |
-| Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, se recupera de errores y se usa solo con el teclado | Pasa |
+| Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, se recupera de errores, cambia la presentación, arrastra y se usa solo con el teclado | Pasa |
+| Impresión | Imprime de verdad a un PDF y lo compara con el original: factura, formulario lleno, y hojas de distinto tamaño y giradas | Pasa en Windows Server. Falta en papel |
+| Parpadeos | Graba cada cuadro de la pantalla en 18 aperturas: ninguno a medio dibujar | Pasa en Windows Server |
 | Instalador | Instala, abre un PDF por su tipo, actualiza con Pidi abierto y desinstala sin dejar rastro ni tocar a otros lectores | Pasa en Wine. Falta en Windows |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
 | Windows real | Abre, navega, amplía, maximiza y cierra en Windows 11, a 4K y con escala de 150 % | Pasa |
@@ -193,12 +200,12 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 - [x] Medidor y documentos de muestra
 - [x] Primeras pruebas en un Windows real
 - [x] Reconocer documentos firmados
+- [x] Hojas continuas, de a dos, e imprimir
 - [ ] Primera comparación completa, con ventanas alineadas
 - [ ] Contraseñas
-- [ ] Scroll continuo
 - [ ] Buscar y seleccionar texto
 - [ ] Interfaz en inglés
-- [ ] Instalador y lector predeterminado
+- [ ] Lector predeterminado, probado en Windows
 - [ ] Versión para macOS
 
 ## Licencia

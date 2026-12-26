@@ -1,4 +1,4 @@
-﻿PIDI 0.1.3 - prototipo portable para Windows 10 y 11 (x64)
+﻿PIDI 0.2.0 - prototipo portable para Windows 10 y 11 (x64)
 
 Descomprime la carpeta completa antes de usarla: pidi.exe necesita pdfium.dll al lado.
 No instala nada y nunca modifica tus documentos. Solo usa Internet para confirmar firmas
@@ -18,7 +18,9 @@ TECLAS
   Ctrl+G                 ir a una página
   Rueda                  bajar y subir      Ctrl+rueda, + y -   zoom
   0   página entera      1   tamaño real    2   todo el ancho
-  Arrastrar              mover la página ampliada
+  Arrastrar              mover la página, si es más grande que la ventana
+  Clic derecho           elegir hoja a hoja, continuas o de a dos; Pidi lo recuerda
+  P                      imprimir
   Tab                    recorrer los botones
   Ctrl+O   abrir otro    Ctrl+W   cerrar
 
@@ -26,14 +28,16 @@ QUÉ PROBAR (unos 5 minutos)
   1. Una factura tuya: ¿abre de una vez en la página, sin destello blanco?
   2. Un PDF largo: Ctrl+G y salta de página; deja apretada la flecha derecha.
   3. Zoom con Ctrl+rueda sobre un número: ¿se queda debajo del cursor?
-  4. Cambia el tamaño de la ventana, maximízala y pásala a otra pantalla.
+  4. Cambia el tamaño de la ventana, maximízala y pásala a otra pantalla: ¿algo parpadea?
   5. Compara un documento con tu lector de siempre: ¿falta texto o algo se ve distinto?
   6. muestras\danado.pdf y muestras\protegido.pdf: el mensaje debe entenderse, y Ctrl+O
      debe abrir otro enseguida.
   7. Un PDF con firma digital: arriba debe salir una franja con quién lo firmó. Verde es válida,
      ámbar es que algo no se pudo confirmar y rojo es que el documento cambió o que
      anularon el certificado. Un clic en la franja muestra el certificado.
-  Todavía no hay: pedir contraseñas, scroll continuo, buscar ni seleccionar texto.
+  8. Clic derecho, Hojas continuas, y baja con la rueda por un documento largo.
+  9. Imprime una hoja con P: ¿sale igual que en la pantalla?
+  Todavía no hay: pedir contraseñas, buscar ni seleccionar texto.
 
 MEDIR
   1. Cierra los lectores de PDF que tengas abiertos.

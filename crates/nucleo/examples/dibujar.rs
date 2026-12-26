@@ -2,7 +2,7 @@
 //!
 //! dibujar <pdfium> <pdf> [página] [ancho alto ppp] [salida.bmp]
 
-use pidi_nucleo::vista::{Ajuste, Area, Posicion, encuadrar};
+use pidi_nucleo::vista::{Ajuste, Area, Posicion, Puesto, encuadrar};
 use pidi_nucleo::{Mapa, Motor};
 use std::time::Instant;
 
@@ -23,9 +23,11 @@ fn main() {
         let t = Instant::now();
         let hoja = d.hoja(pagina).unwrap();
         let interpretar = ms(t);
-        let e = encuadrar(hoja, Ajuste::Legible, Posicion::Inicio, area);
+        let lugar = encuadrar(hoja, Ajuste::Legible, Posicion::Inicio, area);
+        let puesto = Puesto { pagina, lugar };
+        let pieza = puesto.pieza(area, (0, 0)).unwrap();
         let t = Instant::now();
-        let m = d.dibujar(pagina, &e, area, &|| false).unwrap().unwrap();
+        let m = d.dibujar(&puesto, &pieza, &|| false).unwrap().unwrap();
         println!(
             "{vuelta}: motor {cargar:.1} · abrir {abrir:.2} · interpretar {interpretar:.2} · dibujar {:.2} ms ({}×{})",
             ms(t),

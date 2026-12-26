@@ -2,6 +2,8 @@
 #define TEXTO_(x) #x
 #define TEXTO(x) TEXTO_(x)
 1 ICON "../../../arte/pidi.ico"
+2 CURSOR "mano.cur"
+3 CURSOR "puno.cur"
 1 24 "pidi.manifest"
 
 1 VERSIONINFO

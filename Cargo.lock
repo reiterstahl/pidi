@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "medidor"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "pidi-nucleo",
  "windows",
@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "pidi"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "embed-resource",
  "pidi-nucleo",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "pidi-nucleo"
-version = "0.1.3"
+version = "0.2.0"
 dependencies = [
  "libloading",
  "miniz_oxide",

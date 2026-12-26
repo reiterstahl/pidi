@@ -12,7 +12,7 @@ for l in sys.stdin:
 rm -rf .cache/pruebas-windows; mkdir -p .cache/pruebas-windows
 while read -r nombre ruta; do cp "${ruta/#\/src/.}" ".cache/pruebas-windows/$nombre.exe"; done <.cache/registro/exe-lista
 openssl x509 -inform der -in muestras/firmas/raiz.cer -out .cache/raiz.pem
-timeout -k 5 100 docker run --rm --init --network none --memory=2g --cpus=4 --user "$(id -u):$(id -g)" \
+timeout -k 5 100 docker run --rm --init --network none --memory=2g --oom-score-adj=1000 --cpus=4 --user "$(id -u):$(id -g)" \
   -e HOME=/tmp/casa -e LC_ALL=C.UTF-8 -e WINEDEBUG=-all -v "$PWD:/src:ro" \
   -v "$PWD/.cache/raiz.pem:/etc/ssl/certs/ca-certificates.crt:ro" pidi-probar bash -c '
     mkdir -p $HOME; (Xvfb :9 -screen 0 1920x1080x24 >/dev/null 2>&1 &); export DISPLAY=:9; sleep 1

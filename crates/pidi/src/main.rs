@@ -15,7 +15,15 @@ mod dinamico;
 #[cfg(windows)]
 mod firmas;
 #[cfg(windows)]
+mod imprimir;
+#[cfg(windows)]
 mod informe;
+#[cfg(windows)]
+mod lienzo;
+#[cfg(windows)]
+mod menu;
+#[cfg(windows)]
+mod preferencias;
 #[cfg(windows)]
 mod tema;
 #[cfg(windows)]

@@ -72,9 +72,17 @@ function Magenta { $b = [W]::Captura($script:h); $n = 0
   $b.Dispose(); $n }
 function Cierra { [void][W]::PostMessage($script:h, 0x10, 0, 0); Exige ($script:p.WaitForExit(3000)) 'cierra' }
 
+# La preferencia es de quien usa el equipo: se guarda y al final se devuelve.
+$clave = 'HKCU:\Software\Pidi'
+$preferida = (Get-ItemProperty $clave -Name Presentacion -ErrorAction SilentlyContinue).Presentacion
+function Prefiere($v) {
+  if ($null -ne $v) { if (-not (Test-Path $clave)) { New-Item $clave -Force | Out-Null }; Set-ItemProperty $clave Presentacion $v -Type DWord }
+  elseif (Test-Path $clave) { Remove-ItemProperty $clave Presentacion -ErrorAction SilentlyContinue } }
+
 $escritorio = New-Object -ComObject Shell.Application
 $escritorio.MinimizeAll(); Start-Sleep -Milliseconds 700
 try {
+  Prefiere 0
   $raro = "$salida\carpeta con espacios ñandú 東京"; New-Item -ItemType Directory -Force $raro | Out-Null
   Copy-Item "$muestras\factura.pdf" "$raro\Factura №1 año 2026.pdf"
   Abre "$raro\Factura №1 año 2026.pdf"; Foto 1-factura
@@ -97,6 +105,11 @@ try {
   Abre "$Carpeta\firmas\dos-firmas.pdf"; ClicFranja; Start-Sleep -Milliseconds 300; Foto 11-menu
   foreach ($k in 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
   Certificado 12-segundo; Cierra
+  # Con el teclado: menú, cuatro renglones abajo, Hojas continuas.
+  Abre "$muestras\largo.pdf"; Tecla 0x5D; foreach ($k in 0x28, 0x28, 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
+  Start-Sleep -Milliseconds 300; Exige ((Get-ItemProperty $clave).Presentacion -eq 1) 'recuerda las hojas continuas'
+  foreach ($i in 1..12) { Tecla 0x28 }; Foto 13-continuas; Cierra
+  Prefiere 0
   Anota "Fallas: $script:fallas"
   if ($Medidor) {
     $m = Start-Process "$Carpeta\Pidi-$Version\medidor.exe" -ArgumentList $Medidor -WindowStyle Hidden -PassThru `
@@ -105,6 +118,7 @@ try {
   }
 } catch { Anota "FALLA: $_" } finally {
   if ($script:p -and -not $script:p.HasExited) { $script:p.Kill() }
+  Prefiere $preferida
   $escritorio.UndoMinimizeAll()
   Set-Content "$salida\termino.txt" 'listo'
 }

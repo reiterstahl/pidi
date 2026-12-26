@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Compila Pidi para Windows y deja en dist/ la versión portable y el instalador. Con --pruebas, corre a la vez las
-# pruebas, el formato y clippy: cada tarea usa su propia carpeta de target y no se esperan.
+# Compila Pidi para Windows y deja en dist/ la versión portable y el instalador. Con --pruebas, corre además las
+# pruebas, el formato y clippy, cada uno en su contenedor y de a dos como mucho.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
+. tools/turnos.sh
 tools/pdfium.sh || exit 1
 docker build -q --target compilar -t pidi-compilar tools >/dev/null || exit 1
 mkdir -p .cache/cargo .cache/registro dist
@@ -10,7 +11,8 @@ W=x86_64-pc-windows-gnu
 declare -A tareas
 lanzar() {
   local nombre=$1; shift
-  docker run --rm --init --memory=2500m --cpus=3 --user "$(id -u):$(id -g)" \
+  turno 2 2500
+  docker run --rm --init --memory=2500m --memory-swap=2500m "${CUIDADO[@]}" --cpus=3 --user "$(id -u):$(id -g)" \
     -v "$PWD:/src" -v "$PWD/.cache:/cache" pidi-compilar "$@" >".cache/registro/$nombre" 2>&1 &
   tareas[$nombre]=$!
 }

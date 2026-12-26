@@ -28,7 +28,27 @@ Como en Zas: sin framework, para cuidar el arranque. Los botones y el campo son 
 
 1. El hilo de PDFium arranca antes que la ventana y recibe el documento con las medidas que la ventana va a tener.
 2. La ventana se crea y se muestra tapada por el compositor (`DWMWA_CLOAK`) mientras PDFium trabaja. Al llegar la página se pinta y se destapa. Si tarda más de 150 ms, se destapa sin ella.
-3. La barra se arma después del primer cuadro.
+3. **Se muestra sin activarla** (`SW_SHOWNOACTIVATE`). Activar costaba unos 20 ms: avisar a los demás programas y cargar el sistema de escritura. Ahora ocurre después del primer cuadro.
+4. **El primer cuadro ya trae la barra,** dibujada por la ventana. Los controles se crean después, encima, en el mismo lugar y con el mismo dibujo. Mientras se espera a PDFium se hace un ensayo, porque la primera vez Windows tarda en cargar la letra.
+
+En Windows Server, de 94 a 74 ms hasta el cuadro definitivo en pantalla (mediana de 18 aperturas; 0.1.3 y 0.2.0). Falta medirlo en una PC.
+
+## Sin parpadeos
+
+`medidor --parpadeo` graba cada cuadro. Lo que se encontró:
+
+- **Al abrir,** los botones nacían vacíos sobre la barra ya dibujada. Se muestran con `SWP_NOREDRAW` y no borran su fondo.
+- **Al abrir, a veces,** el compositor destapaba la ventana antes de recibir lo último que se pintó, y por un cuadro se veía lo de atrás. Por eso también se pinta mientras está tapada.
+- **Al maximizar,** Windows muestra por un cuadro lo viejo con el tamaño nuevo, aunque lo nuevo se entregue enseguida. Lo tapa la animación de Windows, que antes estaba apagada siempre y ahora solo al abrir y al cerrar. Si la persona la desactivó en Windows, ese cuadro queda.
+- **Antes de cambiar de tamaño** (`WM_NCCALCSIZE`) se espera la página nítida, hasta 250 ms, y se deja dibujada la ventana entera. Al arrastrar un borde no se espera.
+
+## Presentación e impresión
+
+- **Sin ventana de opciones.** Lo único que se elige está en el clic derecho y se guarda en `HKCU\Software\Pidi`.
+- **Una sola disposición para todo** (`vista.rs`): una hoja sola es una fila de una. El hilo de PDFium y la ventana la calculan igual, y solo se piden los pedazos que faltan.
+- **Imprime el hilo de PDFium,** página por página, y lo que se está leyendo va primero. Al cerrar, Pidi desaparece y termina de mandar lo pendiente.
+- **Los formularios se funden con la página** (`FPDFPage_Flatten`) antes de imprimir: `FPDF_RenderPage` no los dibuja y salían vacíos. Es en memoria, sobre una copia que se abre aparte.
+- **Se respeta el permiso de imprimir** que puso el autor.
 
 ## Sin la lista de fuentes de Windows
 
@@ -61,7 +81,7 @@ Pendiente: las firmas en campos anidados, que PDFium no informa.
 
 La mesa guarda una apertura y una página; lo nuevo reemplaza a lo que no empezó. Cada pedido tiene un número, y un dibujo que ya empezó se abandona cuando PDFium pregunta si debe seguir. Interpretar una página no se puede interrumpir: ese resultado se descarta.
 
-En memoria hay un documento, una página interpretada y un mapa de bits del tamaño de la ventana, con cualquier zoom. No hay caché de páginas ni precarga. La lectura del archivo guarda hasta 4 MB.
+En memoria hay un documento, hasta seis páginas interpretadas y los pedazos dibujados: lo que se ve y un margen alrededor, con cualquier zoom. Lo de alrededor se dibuja después de lo visible. La lectura del archivo guarda hasta 4 MB.
 
 ## Zoom inicial
 

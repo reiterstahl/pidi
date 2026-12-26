@@ -1,6 +1,8 @@
 //! Pruebas con PDFium de verdad y los PDF de muestras/. Antes: tools/pdfium.sh
 
-use pidi_nucleo::vista::{Ajuste, Area, Posicion, encuadrar};
+use pidi_nucleo::vista::{
+    Ajuste, Area, Encuadre, Posicion, Presentacion, Puesto, disponer, encuadrar, faltantes,
+};
 use pidi_nucleo::{Documento, Fallo, Mapa, Motor, Pedido, Respuesta, Trabajador};
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -32,7 +34,17 @@ fn motor() -> Motor {
 
 fn dibujar(d: &mut Documento, pagina: usize, ajuste: Ajuste) -> Mapa {
     let e = encuadrar(d.hoja(pagina).unwrap(), ajuste, Posicion::Inicio, AREA);
-    d.dibujar(pagina, &e, AREA, &|| false).unwrap().unwrap()
+    lo_visible(d, pagina, e, &|| false).unwrap()
+}
+
+fn lo_visible(
+    d: &mut Documento,
+    pagina: usize,
+    lugar: Encuadre,
+    p: &dyn Fn() -> bool,
+) -> Option<Mapa> {
+    let puesto = Puesto { pagina, lugar };
+    d.dibujar(&puesto, &puesto.pieza(AREA, (0, 0)).unwrap(), p).unwrap()
 }
 
 /// Color RGB en una posición relativa, de 0 a 1.
@@ -77,6 +89,7 @@ fn respeta_tamano_y_rotacion() {
         [(595, 842), (842, 595), (612, 792), (420, 595), (227, 900), (2384, 3370), (243, 153)]
     );
     for i in 0..d.paginas() {
+        assert_eq!(d.tamano(i), Some(d.hoja(i).unwrap()), "sin interpretarla mide lo mismo");
         let m = dibujar(&mut d, i, Ajuste::Pagina);
         // La esquina mide un 15 % del lado corto.
         let (w, h) = d.hoja(i).unwrap();
@@ -96,7 +109,7 @@ fn ampliar_solo_dibuja_lo_visible() {
     let hoja = d.hoja(0).unwrap();
     let k = 4.0 * AREA.natural();
     let e = encuadrar(hoja, Ajuste::Zoom(4.0), Posicion::En(-200.0 * k, -140.0 * k), AREA);
-    let m = d.dibujar(0, &e, AREA, &|| false).unwrap().unwrap();
+    let m = lo_visible(&mut d, 0, e, &|| false).unwrap();
     assert_eq!(color(&m, 0.05, 0.05), [255, 0, 255]);
 }
 
@@ -147,14 +160,23 @@ fn abre_rutas_con_espacios_y_unicode() {
 fn abandona_un_dibujo_que_ya_no_interesa() {
     let mut d = motor().abrir(&muestra("informe.pdf")).unwrap();
     let e = encuadrar(d.hoja(0).unwrap(), Ajuste::Pagina, Posicion::Inicio, AREA);
-    assert!(d.dibujar(0, &e, AREA, &|| true).unwrap().is_none());
+    assert!(lo_visible(&mut d, 0, e, &|| true).is_none());
     // Y el siguiente sale completo.
-    let m = d.dibujar(0, &e, AREA, &|| false).unwrap().unwrap();
+    let m = lo_visible(&mut d, 0, e, &|| false).unwrap();
     assert!(oscuros(&m) > 3000);
 }
 
 fn pedido(pagina: usize) -> Pedido {
-    Pedido { pagina, ajuste: Ajuste::Pagina, posicion: Posicion::Inicio, area: AREA, franja: 32 }
+    Pedido {
+        pagina,
+        presentacion: Presentacion::default(),
+        ajuste: Ajuste::Pagina,
+        posicion: Posicion::Inicio,
+        area: AREA,
+        franja: 32,
+        tengo: vec![],
+        alrededor: false,
+    }
 }
 
 const ESPERA: Duration = Duration::from_secs(20);
@@ -172,6 +194,8 @@ fn un_archivo_malo_no_impide_abrir_otro() {
         let turno = t.abrir(muestra("factura.pdf"), pedido(0));
         let r = rx.recv_timeout(ESPERA).unwrap();
         assert!(matches!(r, Respuesta::Abierto { paginas: 1, .. }) && r.turno() == turno);
+        let r = rx.recv_timeout(ESPERA).unwrap();
+        assert!(matches!(r, Respuesta::Lugar { .. }) && r.turno() == turno);
         let r = rx.recv_timeout(ESPERA).unwrap();
         assert!(matches!(r, Respuesta::Pagina { .. }) && r.turno() == turno);
     }
@@ -196,10 +220,10 @@ fn de_una_rafaga_queda_lo_ultimo() {
     loop {
         let r = rx.recv_timeout(ESPERA).expect("falta la última página");
         assert!(r.turno() <= ultimo);
-        if let Respuesta::Pagina { turno, pagina, mapa, .. } = r {
+        if let Respuesta::Pagina { turno, pieza, mapa: Some(mapa) } = r {
             dibujadas += 1;
             if turno == ultimo {
-                assert_eq!(pagina, 759);
+                assert_eq!(pieza.pagina, 759);
                 assert!(oscuros(&mapa) > 3000);
                 break;
             }
@@ -207,6 +231,77 @@ fn de_una_rafaga_queda_lo_ultimo() {
     }
     assert!(dibujadas <= 60);
     assert!(rx.recv_timeout(Duration::from_millis(100)).is_err(), "no queda nada pendiente");
+}
+
+/// Al bajar por un documento continuo no se repite lo dibujado, y todo coincide con la hoja sola.
+#[test]
+fn continuas_se_dibujan_por_piezas() {
+    let (tx, rx) = mpsc::channel();
+    let t = Trabajador::nuevo(pdfium(), move |r| _ = tx.send(r));
+    let continua = Presentacion { continua: true, doble: false };
+    let ver = |y| Pedido {
+        presentacion: continua,
+        ajuste: Ajuste::Ancho,
+        posicion: Posicion::En(0.0, y),
+        alrededor: true,
+        ..pedido(3)
+    };
+    t.abrir(muestra("informe.pdf"), ver(0.0));
+    let mut tengo = vec![];
+    let mut mapas = vec![];
+    let mut hoja = (0.0, 0.0);
+    let mut pedidos = 0;
+    for y in 0..40 {
+        let y = -40.0 * y as f32;
+        let area = AREA;
+        let lugar = |h| {
+            disponer(continua, 16, Ajuste::Ancho, 3, Posicion::En(0.0, y), area, &mut |_| Some(h))
+                .unwrap()
+        };
+        if y < 0.0 {
+            if faltantes(&lugar(hoja), area, &tengo) == (vec![], vec![]) {
+                continue;
+            }
+            t.pedir(Pedido { tengo: tengo.clone(), ..ver(y) });
+            pedidos += 1;
+        }
+        // Hasta que no falte nada.
+        while hoja == (0.0, 0.0) || faltantes(&lugar(hoja), area, &tengo) != (vec![], vec![]) {
+            match rx.recv_timeout(ESPERA).expect("faltan piezas") {
+                Respuesta::Lugar { fila, hojas, .. } => {
+                    assert_eq!(fila, 3);
+                    hoja = hojas.iter().find(|h| h.0 == 3).unwrap().1;
+                }
+                Respuesta::Pagina { pieza, mapa, .. } => {
+                    let mapa = mapa.unwrap();
+                    assert_eq!(
+                        (mapa.ancho, mapa.alto),
+                        (pieza.ancho as usize, pieza.alto as usize)
+                    );
+                    assert!(!tengo.iter().any(|t| t.cubre(&pieza)), "repetida: {pieza:?}");
+                    tengo.push(pieza);
+                    mapas.push(mapa);
+                }
+                _ => {}
+            }
+        }
+    }
+    drop(t);
+    assert!((2..12).contains(&pedidos), "{pedidos} pedidos para 40 pasos");
+    // Cada pieza es igual a esa parte de la página dibujada entera.
+    let mut d = motor().abrir(&muestra("informe.pdf")).unwrap();
+    for (z, m) in tengo.iter().zip(&mapas) {
+        let lugar = encuadrar(hoja, Ajuste::Ancho, Posicion::Inicio, AREA);
+        let puesto = Puesto { pagina: z.pagina, lugar };
+        let todo = puesto.pieza(AREA, (0, 100_000)).unwrap();
+        let entera = d.dibujar(&puesto, &todo, &|| false).unwrap().unwrap();
+        let i = (z.y as usize + m.alto / 2) * entera.ancho * 4;
+        let j = m.alto / 2 * m.ancho * 4;
+        let distintos = (0..m.ancho * 4)
+            .filter(|k| entera.pixeles[i + k].abs_diff(m.pixeles[j + k]) > 24)
+            .count();
+        assert!(distintos < 40, "{z:?}: {distintos}");
+    }
 }
 
 /// Un PDF que nombra fuentes sin traerlas, una por línea.

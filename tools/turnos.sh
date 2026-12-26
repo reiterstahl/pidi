@@ -1,0 +1,11 @@
+# Para no dejar sin memoria al equipo, que se comparte con otras cosas: el 26/12/2026, cinco compilaciones a la vez
+# lo reiniciaron. Antes de lanzar un contenedor en segundo plano, `turno <cuántos a la vez> <MB que puede usar>`
+# espera a que haya lugar y deja siempre 3 GB libres.
+libre() { awk '/^MemAvailable/ {print int($2 / 1024)}' /proc/meminfo; }
+turno() {
+  local n
+  while n=$(jobs -rp | wc -l); ((n > 0 && (n >= $1 || $(libre) < $2 + 3000))); do wait -n; done
+  (($(libre) >= $2 + 3000)) || { echo "Hay solo $(libre) MB libres: mejor no seguir."; exit 1; }
+}
+# Si igual faltara, que Linux corte el contenedor y no otra cosa.
+CUIDADO=(--oom-score-adj=1000)

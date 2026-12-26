@@ -6,13 +6,16 @@
 |---|---|---|
 | Compila | Sí, cruzado desde Linux | El núcleo pasa `cargo check`; no hay ventana |
 | Pruebas del núcleo | En Linux x64, con PDFium 8230 | Pendiente |
-| Uso con ventana | En Wine: 10 escenas | Pendiente |
+| Uso con ventana | En Wine: 14 escenas | Pendiente |
 | Windows real | Windows 11, 4K a 150 %: pasa `tools/probar-windows.ps1` | — |
 
 Pendientes y cómo comprobarlos:
 
 - **Windows real:** faltan arrastrar y soltar, «Abrir con» desde Explorer y pasar la ventana a una pantalla con otra escala.
 - **Firmas en Windows real:** lo que toque `firmas.rs` se prueba con el flujo «Windows» de Actions, a mano o subiendo una rama `prueba-windows/…`. Wine se comporta distinto y no alcanza. La prueba usa el puerto 47611 de la propia computadora.
+- **Impresión en papel:** probada solo con «Microsoft Print to PDF», en Actions. Falta una impresora de verdad y su diálogo.
+- **Parpadeos y tiempos:** el flujo «Windows» compara con `main` y deja los cuadros grabados en `cuadros`. En una PC: `medidor.exe --parpadeo --documento muestras\factura.pdf`.
+- **Memoria al compilar:** los guiones usan `tools/turnos.sh` para no lanzar demasiado a la vez.
 - **Pruebas en cada PR:** corren en Asu, la máquina de Rolando. Cómo se lanzan y qué no va ahí: [ejecutor-asu.md](ejecutor-asu.md).
 - **Núcleo en un Mac:** `tools/pdfium.sh mac-arm64 && cargo test -p pidi-nucleo`.
 - **Ventana de macOS:** falta escribirla, con `application:openURLs:` para Finder, tanto al lanzarse como estando abierta.
@@ -41,7 +44,8 @@ Milisegundos desde que Windows creó el proceso, con reloj monotónico. Están o
 | `pagina_interpretada` | Primera página cargada, con su tamaño |
 | `dibujo_inicio` / `dibujo_fin` | Rasterización, incluida la reserva del mapa |
 | `ventana_creada` | Ventana creada, todavía oculta |
-| `ventana_preparada` | Ya mostrada, pero tapada por el compositor |
+| `ventana_preparada` | Ya mostrada, pero tapada por el compositor y sin activar |
+| `barra_ensayada` | Letras cargadas, y barra y fondo pintados en la ventana tapada |
 | `lista_de_fuentes_pedida` | Solo si el documento nombra una fuente poco común |
 | `respuesta_recibida` | La ventana recibió el mapa |
 | `cuadro_entregado_a_gdi` | Página pintada y `GdiFlush` hecho |
@@ -110,7 +114,7 @@ Dónde se va el tiempo de la factura, según sus marcas:
 | De ventana creada a preparada | — | 22,2 |
 | De recibir el mapa a entregarlo a GDI | 17 | 0,7 |
 
-Ahora la página está lista a los 23 ms y **espera a la ventana hasta los 50**. Lo próximo por mirar es qué hace Windows en esos 22 ms de preparación. En el escaneo manda el dibujo: unos 40 ms.
+La página estaba lista a los 23 ms y esperaba a la ventana hasta los 50. La 0.2.0 [ya no activa la ventana antes del primer cuadro](decisiones.md#orden-de-arranque); falta medirla en esta PC. En el escaneo manda el dibujo: unos 40 ms.
 
 ## Primera tarea: completar y validar el medidor
 

@@ -1,5 +1,4 @@
-# Las pruebas del núcleo y de las firmas en un Windows real. Wine no sirve para esto: no comprueba
-# sellos de tiempo y se comporta distinto con las firmas.
+# Lo que Wine no puede decir: las firmas, la impresión, los parpadeos y cuánto tarda en abrir.
 name: Windows
 on:
   workflow_dispatch:
@@ -19,3 +18,61 @@ jobs:
       - shell: bash
         run: tools/pdfium.sh win-x64
       - run: cargo test --locked -p pidi -p pidi-nucleo --no-fail-fast -- --nocapture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: impresos
+          path: target/impresos
+
+  mirar:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compilar esta versión y la de main
+        shell: bash
+        run: |
+          tools/pdfium.sh win-x64
+          for v in nueva main; do
+            [ $v = main ] && git checkout -qf origin/main
+            cargo build --release --locked -p pidi -p medidor
+            mkdir -p p/$v; cp target/release/{pidi,medidor}.exe terceros/pdfium/win-x64/bin/pdfium.dll p/$v/
+            cp -r muestras p/$v/
+          done
+      - name: Tiempos dentro de Pidi
+        shell: bash
+        run: |
+          cd p
+          # Alternadas, para que lo que pase en la máquina les toque a las dos.
+          for i in $(seq 25); do for v in main nueva; do
+            $v/pidi.exe nueva/muestras/factura.pdf --tiempos $v.jsonl --salir; done; done
+          python - <<'P'
+          import json, statistics as s
+          V = ["main", "nueva"]
+          D = {v: [json.loads(l)["marcas_ms"] for l in open(v + ".jsonl")][5:] for v in V}
+          print(f"{'mediana en ms':32s}", *(f"{v:>7s}" for v in V))
+          for k in sorted(D["nueva"][0], key=lambda k: s.median(x.get(k, 0) for x in D["nueva"])):
+              print(f"{k:32s}", *(f"{s.median(x.get(k, 0) for x in D[v]):7.1f}" for v in V))
+          P
+      - name: Parpadeos
+        shell: bash
+        run: |
+          cat > animar.ps1 <<'P'
+          Add-Type 'using System.Runtime.InteropServices; public static class A { public struct I { public uint n; public int si; }
+            [DllImport("user32.dll", SetLastError=true)] public static extern bool SystemParametersInfo(uint a, uint b, ref I i, uint f); }'
+          $i = New-Object A+I; $i.n = 8; [A]::SystemParametersInfo(0x48, 8, [ref]$i, 0); "animaciones: $($i.si)"
+          $i.si = 1; [A]::SystemParametersInfo(0x49, 8, [ref]$i, 3)
+          P
+          powershell -File animar.ps1
+          cp p/nueva/medidor.exe p/main/
+          for v in main nueva; do
+            echo "== $v"; (cd p/$v; ./medidor.exe --parpadeo --corridas 3 --documento muestras/factura.pdf | tee parpadeo.txt)
+          done
+          grep -q 'intermedios al abrir: 0' p/nueva/parpadeo.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cuadros
+          path: p/nueva/resultados
