@@ -7,3 +7,4 @@ publish.workspace = true
 
 [dependencies]
 libloading = "0.8"
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
