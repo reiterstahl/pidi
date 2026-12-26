@@ -13,6 +13,9 @@ pub const MENU_CERRAR: &str = "Cerrar\tCtrl+W";
 pub const PRESENTACIONES: [&str; 4] =
     ["Hoja a hoja", "Hojas continuas", "Dos hojas", "Dos hojas continuas"];
 
+pub const MENU_SUAVE: &str = "Desplazamiento suave";
+pub const MENU_EFECTO: &str = "Efecto de apertura";
+
 pub const NO_IMPRIMIBLE: &str = "Quien hizo este documento no permite imprimirlo.";
 pub const NO_SE_IMPRIMIO: &str =
     "No se pudo imprimir. Revisa que la impresora esté encendida y vuelve a intentarlo.";

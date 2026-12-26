@@ -1,4 +1,4 @@
-﻿PIDI 0.2.0 - prototipo portable para Windows 10 y 11 (x64)
+﻿PIDI 0.3.0 - prototipo portable para Windows 10 y 11 (x64)
 
 Descomprime la carpeta completa antes de usarla: pidi.exe necesita pdfium.dll al lado.
 No instala nada y nunca modifica tus documentos. Solo usa Internet para confirmar firmas
@@ -20,6 +20,7 @@ TECLAS
   0   página entera      1   tamaño real    2   todo el ancho
   Arrastrar              mover la página, si es más grande que la ventana
   Clic derecho           elegir hoja a hoja, continuas o de a dos; Pidi lo recuerda
+                         También activa o apaga el desplazamiento suave y el efecto de apertura
   P                      imprimir
   Tab                    recorrer los botones
   Ctrl+O   abrir otro    Ctrl+W   cerrar
@@ -37,6 +38,8 @@ QUÉ PROBAR (unos 5 minutos)
      anularon el certificado. Un clic en la franja muestra el certificado.
   8. Clic derecho, Hojas continuas, y baja con la rueda por un documento largo.
   9. Imprime una hoja con P: ¿sale igual que en la pantalla?
+  10. Clic derecho, Efecto de apertura, y abre un PDF con doble clic: la hoja debe crecer desde
+     ahí. Viene apagado.
   Todavía no hay: pedir contraseñas, buscar ni seleccionar texto.
 
 MEDIR

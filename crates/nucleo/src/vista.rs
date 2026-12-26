@@ -26,6 +26,11 @@ impl Area {
         (MARGEN * self.ppp as f32 / 96.0).round()
     }
 
+    /// Lo que separa una fila de la siguiente en las hojas continuas.
+    pub fn entre_filas(self) -> i32 {
+        self.margen() as i32
+    }
+
     /// Sin los píxeles que ocupa algo por encima de la página.
     pub fn sin_franja(self, alto: u32) -> Self {
         Self { alto: self.alto.saturating_sub(alto), ..self }
@@ -209,7 +214,7 @@ pub fn disponer(
     let mut e = encuadrar(medir(fila), ajuste, posicion, area);
     let mut filas = Vec::new();
     if p.continua {
-        let m = area.margen() as i32;
+        let m = area.entre_filas();
         let (w, h) = (area.ancho as i32, area.alto as i32);
         let corrida = e.x + e.ancho / 2 - w / 2;
         let paso = p.paso();

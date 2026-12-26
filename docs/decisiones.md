@@ -29,9 +29,11 @@ Como en Zas: sin framework, para cuidar el arranque. Los botones y el campo son 
 1. El hilo de PDFium arranca antes que la ventana y recibe el documento con las medidas que la ventana va a tener.
 2. La ventana se crea y se muestra tapada por el compositor (`DWMWA_CLOAK`) mientras PDFium trabaja. Al llegar la página se pinta y se destapa. Si tarda más de 150 ms, se destapa sin ella.
 3. **Se muestra sin activarla** (`SW_SHOWNOACTIVATE`). Activar costaba unos 20 ms: avisar a los demás programas y cargar el sistema de escritura. Ahora ocurre después del primer cuadro.
-4. **El primer cuadro ya trae la barra,** dibujada por la ventana. Los controles se crean después, encima, en el mismo lugar y con el mismo dibujo. Mientras se espera a PDFium se hace un ensayo, porque la primera vez Windows tarda en cargar la letra.
+4. **El primer cuadro ya trae la barra,** dibujada por la ventana. Los controles se crean después, encima, en el mismo lugar y con el mismo dibujo. La primera vez Windows tarda en cargar las letras, así que un hilo aparte lo hace desde el arranque.
 
-En Windows Server, de 94 a 74 ms hasta el cuadro definitivo en pantalla (mediana de 18 aperturas; 0.1.3 y 0.2.0). Falta medirlo en una PC.
+En Windows Server, de 94 a 74 ms hasta el cuadro definitivo en pantalla (mediana de 18 aperturas; 0.1.3 y 0.2.0).
+
+**En una PC con MacType, la barra en el primer cuadro sale cara.** Ese programa se mete en los demás para dibujar sus letras, y la primera que escribe cada proceso le toma entre 20 y 30 ms. En la 0.1.1 eso pasaba después de mostrar la página; desde la 0.2.0 pasa antes. El hilo aparte recupera parte: la ventana se destapa a los 53 ms, contra 59 de la 0.2.0 y 49 de la 0.1.1 (14 aperturas por versión). En una tanda donde MacType no llegó a entrar, una versión de prueba parecida la destapó a los 33 ms. Falta medir bien sin MacType.
 
 ## Sin parpadeos
 
@@ -41,6 +43,33 @@ En Windows Server, de 94 a 74 ms hasta el cuadro definitivo en pantalla (mediana
 - **Al abrir, a veces,** el compositor destapaba la ventana antes de recibir lo último que se pintó, y por un cuadro se veía lo de atrás. Por eso también se pinta mientras está tapada.
 - **Al maximizar,** Windows muestra por un cuadro lo viejo con el tamaño nuevo, aunque lo nuevo se entregue enseguida. Lo tapa la animación de Windows, que antes estaba apagada siempre y ahora solo al abrir y al cerrar. Si la persona la desactivó en Windows, ese cuadro queda.
 - **Antes de cambiar de tamaño** (`WM_NCCALCSIZE`) se espera la página nítida, hasta 250 ms, y se deja dibujada la ventana entera. Al arrastrar un borde no se espera.
+
+- **Al abrir con otra cosa detrás,** el compositor tarda hasta un cuadro en recibir por primera vez lo que pinta una ventana. A 60 Hz, a veces se veía el marco con lo de atrás adentro. Ahora se pinta el fondo apenas existe la ventana, antes de ensayar la barra. No lo elimina del todo: en el Windows de Actions, que no tiene tarjeta gráfica, quedó en 2 de 150 aperturas (8 de 168 en la 0.2.0). En la PC con Windows 11 y 240 Hz no apareció en 54.
+- **El medidor pone una lámina lisa detrás de Pidi:** un fondo de escritorio animado no se confunde con un parpadeo, y las imágenes no guardan nada del escritorio.
+
+## Título al ras
+
+Windows 11 reserva una línea para el borde de la ventana. Hay programas que lo hacen invisible, como el módulo `invisible-borders` de Windhawk, y la barra de título, que sí la ocupa, quedaba 2 píxeles más ancha por lado que el contenido (a 150 %).
+
+- **Ensanchar el contenido no sirve:** Windows calcula el marco a partir de él, y el título crece igual.
+- **Darle color al borde tampoco:** donde no se dibuja, `DWMWA_BORDER_COLOR` no tiene efecto.
+- **Con un color de título propio** (`DWMWA_CAPTION_COLOR`) quedan al ras. Es el de la barra de herramientas.
+
+## Movimiento suave
+
+- **Viene encendido,** salvo que la persona haya desactivado los efectos de animación en Windows. Se cambia con clic derecho.
+- **Lo que falta por recorrer baja a un tercio cada 55 ms,** con un paso por cuadro de la pantalla. Los giros de rueda se suman.
+- **Un panel táctil no se suaviza:** ya manda pasos chicos y seguidos, y suavizarlos lo atrasaría.
+- **Página siguiente y anterior se deslizan en hojas continuas,** hasta seis filas. Más lejos, o si todavía no se sabe cuánto miden las hojas del medio, se salta. Hoja a hoja, el cambio es inmediato.
+- Solo se repinta de la barra para abajo.
+
+## Efecto de apertura
+
+Es el de Zas: 220 ms, desde el cursor, con la ventana apareciendo detrás.
+
+- **Viene apagado y no cuesta nada:** nada puede demorar la primera página. Encendido, la hoja empieza a verse unos 20 ms después y llega a su lugar 220 ms más tarde.
+- **Lo anima el compositor,** con miniaturas en vivo (`DwmRegisterThumbnail`) de la ventana todavía tapada y de la hoja. No carga Direct3D.
+- **Si algo falla,** o si la ventana abre maximizada, Pidi abre como siempre.
 
 ## Presentación e impresión
 

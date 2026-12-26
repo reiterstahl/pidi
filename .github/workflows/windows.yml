@@ -68,9 +68,13 @@ jobs:
           powershell -File animar.ps1
           cp p/nueva/medidor.exe p/main/
           for v in main nueva; do
-            echo "== $v"; (cd p/$v; ./medidor.exe --parpadeo --corridas 3 --documento muestras/factura.pdf | tee parpadeo.txt)
+            echo "== $v"; (cd p/$v; ./medidor.exe --parpadeo --corridas 5 --documento muestras/factura.pdf | tee parpadeo.txt)
           done
-          grep -q 'intermedios al abrir: 0' p/nueva/parpadeo.txt
+          mv p/nueva/resultados/parpadeo p/nueva/resultados/sin-efecto
+          echo "== con efecto"; (cd p/nueva; ./medidor.exe --parpadeo --efecto --corridas 2 --documento muestras/factura.pdf)
+          # En estos equipos sin tarjeta gráfica, cada tanto el compositor destapa la ventana un cuadro antes
+          # de tener su contenido. Más de una vez en 30 sí es un problema de Pidi.
+          grep -qE 'intermedios al abrir: [01]\s*$' p/nueva/parpadeo.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

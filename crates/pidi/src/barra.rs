@@ -579,6 +579,13 @@ pub fn pintar(dc: HDC, padre: HWND, ancho: i32, ppp: u32, e: &Estado) {
     }
 }
 
+/// Dibuja la barra en ningún lado. La primera vez, Windows tarda en cargar las letras.
+pub fn ensayar(dc: HDC, padre: HWND, ancho: i32, ppp: u32) {
+    let r = RECT { left: 0, top: 0, right: ancho, bottom: alto(ppp) };
+    let e = Estado { pagina: 1, paginas: 2, hay_mas: true, zoom: Some(100), elegido: PAGINA };
+    Lienzo::nuevo(dc, r, |dc| pintar(dc, padre, ancho, ppp, &e));
+}
+
 fn redondo(dc: HDC, r: RECT, radio: i32, relleno: COLORREF, borde: COLORREF) {
     unsafe {
         let (pincel, pluma) = (CreateSolidBrush(relleno), CreatePen(PS_SOLID, 1, borde));

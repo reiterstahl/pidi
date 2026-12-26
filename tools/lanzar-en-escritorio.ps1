@@ -3,6 +3,8 @@
 param([string]$Version, [string]$Medidor = '')
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 if (Get-Process LogonUI -ErrorAction SilentlyContinue) { 'La sesión está bloqueada'; exit 1 }
+# Dos a la vez se pisan las ventanas y las preferencias guardadas.
+if (Get-ScheduledTask PidiPruebas -ErrorAction SilentlyContinue) { 'Ya hay una corrida en marcha'; exit 1 }
 # Una señal aparte: leer el registro mientras se escribe lo bloquearía.
 $fin = 'C:\pidi-pruebas\salida\termino.txt'; if (Test-Path $fin) { Remove-Item $fin }
 $orden = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\pidi-pruebas\probar-windows.ps1 -Carpeta C:\pidi-pruebas -Version ' + $Version

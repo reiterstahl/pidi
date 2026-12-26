@@ -72,17 +72,17 @@ function Magenta { $b = [W]::Captura($script:h); $n = 0
   $b.Dispose(); $n }
 function Cierra { [void][W]::PostMessage($script:h, 0x10, 0, 0); Exige ($script:p.WaitForExit(3000)) 'cierra' }
 
-# La preferencia es de quien usa el equipo: se guarda y al final se devuelve.
-$clave = 'HKCU:\Software\Pidi'
-$preferida = (Get-ItemProperty $clave -Name Presentacion -ErrorAction SilentlyContinue).Presentacion
-function Prefiere($v) {
-  if ($null -ne $v) { if (-not (Test-Path $clave)) { New-Item $clave -Force | Out-Null }; Set-ItemProperty $clave Presentacion $v -Type DWord }
-  elseif (Test-Path $clave) { Remove-ItemProperty $clave Presentacion -ErrorAction SilentlyContinue } }
+# Las preferencias son de quien usa el equipo: se guardan y al final se devuelven.
+$clave = 'HKCU:\Software\Pidi'; $nombres = 'Presentacion', 'DesplazamientoSuave', 'EfectoApertura'
+$preferidas = @{}; foreach ($n in $nombres) { $preferidas[$n] = (Get-ItemProperty $clave -Name $n -ErrorAction SilentlyContinue).$n }
+function Prefiere($valores) { foreach ($n in $nombres) { $v = $valores[$n]
+  if ($null -ne $v) { if (-not (Test-Path $clave)) { New-Item $clave -Force | Out-Null }; Set-ItemProperty $clave $n $v -Type DWord }
+  elseif (Test-Path $clave) { Remove-ItemProperty $clave $n -ErrorAction SilentlyContinue } } }
 
 $escritorio = New-Object -ComObject Shell.Application
 $escritorio.MinimizeAll(); Start-Sleep -Milliseconds 700
 try {
-  Prefiere 0
+  Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
   $raro = "$salida\carpeta con espacios ñandú 東京"; New-Item -ItemType Directory -Force $raro | Out-Null
   Copy-Item "$muestras\factura.pdf" "$raro\Factura №1 año 2026.pdf"
   Abre "$raro\Factura №1 año 2026.pdf"; Foto 1-factura
@@ -109,7 +109,9 @@ try {
   Abre "$muestras\largo.pdf"; Tecla 0x5D; foreach ($k in 0x28, 0x28, 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
   Start-Sleep -Milliseconds 300; Exige ((Get-ItemProperty $clave).Presentacion -eq 1) 'recuerda las hojas continuas'
   foreach ($i in 1..12) { Tecla 0x28 }; Foto 13-continuas; Cierra
-  Prefiere 0
+  Prefiere @{ Presentacion = 1; EfectoApertura = 1 }
+  Abre "$muestras\largo.pdf"; Start-Sleep -Milliseconds 400; Foto 14-efecto; Exige ((Magenta) -gt 50) 'con el efecto de apertura'; Cierra
+  Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
   Anota "Fallas: $script:fallas"
   if ($Medidor) {
     $m = Start-Process "$Carpeta\Pidi-$Version\medidor.exe" -ArgumentList $Medidor -WindowStyle Hidden -PassThru `
@@ -118,7 +120,7 @@ try {
   }
 } catch { Anota "FALLA: $_" } finally {
   if ($script:p -and -not $script:p.HasExited) { $script:p.Kill() }
-  Prefiere $preferida
+  Prefiere $preferidas
   $escritorio.UndoMinimizeAll()
   Set-Content "$salida\termino.txt" 'listo'
 }

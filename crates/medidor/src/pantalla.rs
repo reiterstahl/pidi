@@ -2,9 +2,9 @@
 
 use medidor::patron::{Captura, Patron};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HMODULE, HWND};
+use windows::Win32::Foundation::{HMODULE, HWND, RECT};
 use windows::Win32::Graphics::{Direct3D::*, Direct3D11::*, Dxgi::Common::*, Dxgi::*, Gdi::*};
-use windows::Win32::System::Performance::QueryPerformanceCounter;
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Interface, Result};
 
@@ -210,7 +210,59 @@ pub fn grabar(rato: Duration, empezar: impl FnOnce()) -> Grabacion {
     }
 }
 
+/// Cada cuánto cambió esa parte de la pantalla, en milisegundos. Hace falta Desktop Duplication.
+pub fn ritmo(rato: Duration, parte: RECT, empezar: impl FnOnce()) -> Option<Vec<f64>> {
+    let mut d = Duplicacion::nueva().ok()?;
+    let mut frecuencia = 0;
+    unsafe { _ = QueryPerformanceFrequency(&mut frecuencia) };
+    let momentos = d.momentos(rato, parte, empezar).ok()?;
+    Some(momentos.windows(2).map(|p| (p[1] - p[0]) as f64 * 1e3 / frecuencia as f64).collect())
+}
+
 impl Duplicacion {
+    /// Si el cuadro que se tiene cambió algo en esa parte.
+    fn toca(&self, parte: &RECT) -> Result<bool> {
+        let mut cambios = [RECT::default(); 64];
+        let (mut usado, largo) = (0, size_of_val(&cambios) as u32);
+        // Si son demasiados para la lista, algo habrá tocado.
+        let r = unsafe { self.salida.GetFrameDirtyRects(largo, cambios.as_mut_ptr(), &mut usado) };
+        if r.as_ref().is_err_and(|e| e.code() == DXGI_ERROR_MORE_DATA) {
+            return Ok(true);
+        }
+        r?;
+        let suyos = &cambios[..usado as usize / size_of::<RECT>()];
+        Ok(suyos.iter().any(|c| {
+            c.left < parte.right
+                && c.right > parte.left
+                && c.top < parte.bottom
+                && c.bottom > parte.top
+        }))
+    }
+
+    fn momentos(
+        &mut self,
+        rato: Duration,
+        parte: RECT,
+        empezar: impl FnOnce(),
+    ) -> Result<Vec<i64>> {
+        let mut momentos = Vec::new();
+        let (comienzo, desde) = (reloj(), Instant::now());
+        empezar();
+        while desde.elapsed() < rato {
+            let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut recurso = None;
+            match unsafe { self.salida.AcquireNextFrame(5, &mut info, &mut recurso) } {
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => continue,
+                r => r?,
+            }
+            if info.LastPresentTime > comienzo && self.toca(&parte)? {
+                momentos.push(info.LastPresentTime);
+            }
+            unsafe { self.salida.ReleaseFrame()? };
+        }
+        Ok(momentos)
+    }
+
     fn grabar(&mut self, rato: Duration, empezar: impl FnOnce()) -> Result<Grabacion> {
         unsafe {
             let mut desc = D3D11_TEXTURE2D_DESC::default();
@@ -227,6 +279,8 @@ impl Duplicacion {
             let (mut momentos, mut perdidos) = (Vec::new(), 0);
             let mut empezar = Some(empezar);
             let (mut inicio, mut desde) = (0, Instant::now());
+            // El primer cuadro que da Windows puede ser viejo: vale el último de este rato.
+            const CALMA: Duration = Duration::from_millis(100);
             while empezar.is_some() || desde.elapsed() < rato {
                 let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
                 let mut recurso = None;
@@ -236,10 +290,11 @@ impl Duplicacion {
                         r?;
                         if info.LastPresentTime != 0 || momentos.is_empty() {
                             // Si no alcanza el lugar, el último siempre es el más nuevo.
-                            let i = momentos.len().min(MAXIMO - 1);
+                            let i = if empezar.is_some() { 0 } else { momentos.len() };
+                            let i = i.min(MAXIMO - 1);
                             let nuevo: ID3D11Texture2D = recurso.unwrap().cast()?;
                             self.contexto.CopyResource(&texturas[i], &nuevo);
-                            perdidos += (momentos.len() > i) as u32;
+                            perdidos += (empezar.is_none() && momentos.len() > i) as u32;
                             momentos.truncate(i);
                             if i > 0 {
                                 perdidos += info.AccumulatedFrames.saturating_sub(1);
@@ -250,6 +305,7 @@ impl Duplicacion {
                     }
                 }
                 if !momentos.is_empty()
+                    && desde.elapsed() >= CALMA
                     && let Some(f) = empezar.take()
                 {
                     (inicio, desde) = (reloj(), Instant::now());

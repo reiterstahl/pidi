@@ -33,15 +33,15 @@ Milisegundos desde que se lanza el lector hasta que la página se puede leer. Me
 
 | Lector | Factura | Escaneo |
 |---|---:|---:|
-| **Pidi 0.1.1** | **56** | **67** |
-| SumatraPDF 3.6.1 portable | 356 | 436 |
-| PDF-XChange 10.4 | 395 | 429 |
-| Edge 159 | 601 | 601 |
-| Adobe Acrobat 26.1 | 659 | 640 |
+| **Pidi 0.3.0** | **57** | **69** |
+| PDF-XChange 10.4 | 348 | 396 |
+| SumatraPDF 3.6.1 portable | 446 | 435 |
+| Edge 159 | 531 | 585 |
+| Adobe Acrobat 26.1 | 650 | 664 |
 
-Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana de 15 aperturas, cada una con un proceso nuevo y el archivo ya en la caché de Windows; la primera queda fuera. Edge no abrió la factura una vez, y su dato sale de 14.
+Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana de 15 aperturas, cada una con un proceso nuevo y el archivo ya en la caché de Windows; la primera queda fuera.
 
-**Hay que leerlos con cuidado:** es una sola PC y son pocas corridas, cada lector abrió con su tamaño de ventana y su zoom, y falta contrastar el detector con una grabación. Nosotros hacemos Pidi y nosotros hicimos la prueba. [Informe completo](docs/resultados/2026-12-26-pidi-0.1.1-ryzen-9900x.md) · [Todas las aperturas](docs/resultados/2026-12-26-pidi-0.1.1-ryzen-9900x.csv)
+**Hay que leerlos con cuidado:** es una sola PC, con un programa que cambia cómo se dibujan las letras, y son pocas corridas. Ahí la 0.1.1 es unos milisegundos más rápida que la 0.3.0. Además, cada lector abrió con su tamaño de ventana y su zoom, y falta contrastar el detector con una grabación. Nosotros hacemos Pidi y nosotros hicimos la prueba. [Informe completo](docs/resultados/2026-12-26-pidi-0.3.0-ryzen-9900x.md) · [Todas las aperturas](docs/resultados/2026-12-26-pidi-0.3.0-ryzen-9900x.csv)
 
 ## La consigna
 
@@ -58,6 +58,8 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana
 - **Legible desde el principio:** abre en la página entera o, si el texto quedaría muy chico, a todo el ancho.
 - **Zoom:** de 5 % a 3200 %, hacia el cursor. La memoria no crece con el zoom: solo se dibuja lo que se ve.
 - **A tu manera:** clic derecho para ver una hoja o dos, sueltas o continuas. Pidi lo recuerda.
+- **Movimiento suave:** la rueda y las flechas deslizan las hojas en lugar de saltar. Se apaga con clic derecho.
+- **Efecto de apertura, si lo quieres:** la hoja crece desde donde hiciste doble clic. Viene apagado, porque lo primero es leer.
 - **Imprimir** con <kbd>P</kbd>, con el diálogo de Windows. Mientras sale, puedes seguir leyendo.
 - **Documentos largos:** salta a cualquier página. El archivo se lee por partes, sin cargarlo entero.
 - **Cualquier página:** tamaños distintos en un mismo documento, páginas giradas y formularios llenos.
@@ -70,12 +72,12 @@ Todavía no hay: contraseñas, ni buscar o seleccionar texto.
 
 ## Estado
 
-**Prototipo:** versión 0.2.0, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
+**Prototipo:** versión 0.3.0, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
 
 Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 
-- **Instalador**, `Instalar-Pidi-0.2.0.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
-- **Versión portable**, `Pidi-portable-0.2.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
+- **Instalador**, `Instalar-Pidi-0.3.0.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
+- **Versión portable**, `Pidi-portable-0.3.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
 
 ## Controles
 
@@ -88,7 +90,7 @@ Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 | Zoom | <kbd>+</kbd> <kbd>-</kbd> | <kbd>Ctrl</kbd>+rueda |
 | Página entera / tamaño real / todo el ancho | <kbd>0</kbd> / <kbd>1</kbd> / <kbd>2</kbd> | Botones Página y Ancho |
 | Moverse por una página más grande que la ventana | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Arrastrar con la mano |
-| Elegir cómo se ven las hojas | <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
+| Elegir cómo se ven las hojas, el movimiento suave y el efecto de apertura | <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
 | Imprimir | <kbd>P</kbd> | Clic derecho |
 | Abrir otro documento | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarlo sobre la ventana |
 | Recorrer la barra | <kbd>Tab</kbd> | |
@@ -148,7 +150,8 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Consulta en línea | Con un emisor de prueba en la misma computadora: vigente, anulado, lento y sin respuesta. A una autoridad desconocida no se le pide nada | Pasa en Windows Server. Falta comprobar que se actualice la lista de autoridades |
 | Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, se recupera de errores, cambia la presentación, arrastra y se usa solo con el teclado | Pasa |
 | Impresión | Imprime de verdad a un PDF y lo compara con el original: factura, formulario lleno, y hojas de distinto tamaño y giradas | Pasa en Windows Server. Falta en papel |
-| Parpadeos | Graba cada cuadro de la pantalla en 18 aperturas: ninguno a medio dibujar | Pasa en Windows Server |
+| Parpadeos | Graba cada cuadro de la pantalla al abrir: ninguno a medio dibujar | Pasa en 54 aperturas en Windows 11. En Windows Server sin tarjeta gráfica, 2 de 150 muestran uno |
+| Movimiento suave | Mide cada cuánto sale un cuadro al girar la rueda, a 4K y 240 Hz | Mediana de 4,2 ms, uno por cada cuadro de la pantalla |
 | Instalador | Instala, abre un PDF por su tipo, actualiza con Pidi abierto y desinstala sin dejar rastro ni tocar a otros lectores | Pasa en Wine. Falta en Windows |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
 | Windows real | Abre, navega, amplía, maximiza y cierra en Windows 11, a 4K y con escala de 150 % | Pasa |

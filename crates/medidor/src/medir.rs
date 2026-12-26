@@ -25,7 +25,7 @@ const TODAS: [&str; 5] =
 
 const USO: &str = "Uso: medidor [--corridas 8] [--completo] [--detalle] [--documento archivo.pdf]... \
 [--solo Nombre] [--cuadros] [--lector \"Nombre=C:\\ruta.exe|opciones\"]...\n\
-       medidor --parpadeo [--corridas 3] [--documento archivo.pdf]";
+       medidor --parpadeo [--corridas 3] [--documento archivo.pdf] [--efecto]";
 
 #[derive(Clone, Copy, Default)]
 struct Vista {
@@ -56,7 +56,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
     let mut lista = lectores::encontrar(&carpeta);
     let (mut corridas, mut elegidas) = (None, false);
     let (mut completo, mut detalle, mut cuadros) = (false, false, false);
-    let mut parpadeo = false;
+    let (mut parpadeo, mut efecto) = (false, false);
     let mut documentos: Vec<PathBuf> = Vec::new();
     let mut args = args.iter();
     while let Some(a) = args.next() {
@@ -70,6 +70,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             "--detalle" => detalle = true,
             "--cuadros" => cuadros = true,
             "--parpadeo" => parpadeo = true,
+            "--efecto" => efecto = true,
             "--documento" => documentos.push(PathBuf::from(valor()?)),
             "--solo" => {
                 let parte = valor()?;
@@ -98,10 +99,11 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
     if parpadeo {
         unsafe {
             _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            _ = SetCursorPos(2, 2)
+            // De ahí sale la página con el efecto.
+            _ = if efecto { SetCursorPos(220, 420) } else { SetCursorPos(2, 2) }
         };
         let (pidi, salida) = (carpeta.join("pidi.exe"), carpeta.join("resultados/parpadeo"));
-        return parpadeo::ejecutar(&pidi, &documentos[0], &salida, corridas.min(5));
+        return parpadeo::ejecutar(&pidi, &documentos[0], &salida, corridas.min(5), efecto);
     }
 
     let mut avisos = Vec::new();
@@ -422,6 +424,7 @@ fn marcas_de_pidi(carpeta: &Path, documentos: &[PathBuf], salida: &Path) -> Resu
                 .arg("--tiempos")
                 .arg(&archivo)
                 .arg("--salir")
+                .arg("--de-fabrica")
                 .arg(documento)
                 .spawn()
                 .map_err(|e| e.to_string())?;

@@ -50,7 +50,8 @@ pub fn encontrar(carpeta: &Path) -> Vec<Lector> {
     let mut lista = Vec::new();
     let pidi = carpeta.join("pidi.exe");
     if pidi.exists() {
-        lista.push(nuevo("Pidi", pidi, ""));
+        // Sin mirar las preferencias de quien usa el equipo.
+        lista.push(nuevo("Pidi", pidi, "--de-fabrica"));
     }
     // Un SumatraPDF portable puesto en esta carpeta.
     let aca = std::fs::read_dir(carpeta).into_iter().flatten().flatten().map(|e| e.path());

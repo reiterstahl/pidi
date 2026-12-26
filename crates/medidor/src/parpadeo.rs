@@ -4,26 +4,37 @@
 
 use crate::lectores::Lector;
 use crate::medir::guardar_bmp;
-use crate::pantalla::{Grabacion, grabar};
+use crate::pantalla::{Grabacion, grabar, ritmo};
 use crate::proceso::Proceso;
 use std::path::Path;
 use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Gdi::{ClientToScreen, UpdateWindow};
 use windows::Win32::System::Performance::QueryPerformanceFrequency;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
+/// Un control de texto que solo se pinta de gris.
+const SS_GRAYRECT: u32 = 5;
 const ESPERA: Duration = Duration::from_millis(900);
 /// Menos píxeles distintos que estos no se ven: es la barra de título al tomar el foco, o el cursor.
 const TOLERANCIA: usize = 40;
 /// Mientras Pidi prepara el tamaño nuevo, Windows ya cambió el dibujo del botón de maximizar.
 const BOTONES: usize = 500;
 
-pub fn ejecutar(pidi: &Path, documento: &Path, salida: &Path, veces: usize) -> Result<(), String> {
+pub fn ejecutar(
+    pidi: &Path,
+    documento: &Path,
+    salida: &Path,
+    veces: usize,
+    efecto: bool,
+) -> Result<(), String> {
+    let args = if efecto { "--de-fabrica --efecto" } else { "--de-fabrica" };
     std::fs::create_dir_all(salida).map_err(|e| e.to_string())?;
     let lector =
-        Lector { nombre: "Pidi".into(), exe: pidi.into(), args: String::new(), aparte: false };
+        Lector { nombre: "Pidi".into(), exe: pidi.into(), args: args.into(), aparte: false };
+    tapar_escritorio();
     let (mut total, mut tiempos) = (0, vec![]);
     let mut abrir = |nombre: String| -> Result<_, String> {
         let mut proceso = None;
@@ -42,11 +53,13 @@ pub fn ejecutar(pidi: &Path, documento: &Path, salida: &Path, veces: usize) -> R
             });
             contar(&format!("{vez}-{nombre}"), &g, h, salida)?;
         }
+        deslizar(vez, h);
         drop(proceso);
         std::thread::sleep(Duration::from_millis(300));
     }
     // Lo que pasa pocas veces solo se nota abriendo muchas.
-    for vez in veces + 1..=veces * 6 {
+    // Con el efecto, los intermedios son los del vuelo.
+    for vez in veces + 1..=if efecto { veces } else { veces * 6 } {
         drop(abrir(format!("{vez}-abrir"))?);
         std::thread::sleep(Duration::from_millis(300));
     }
@@ -54,6 +67,75 @@ pub fn ejecutar(pidi: &Path, documento: &Path, salida: &Path, veces: usize) -> R
     println!("Mediana hasta el cuadro definitivo: {:.1} ms", tiempos[tiempos.len() / 2]);
     println!("Cuadros intermedios al abrir: {total}");
     Ok(())
+}
+
+/// Una lámina lisa detrás de Pidi: un fondo animado no cuenta como parpadeo, y lo que haya en el
+/// escritorio no queda en las imágenes.
+fn tapar_escritorio() {
+    let (avisar, lista) = std::sync::mpsc::channel();
+    std::thread::spawn(move || unsafe {
+        let mut r = RECT::default();
+        _ = SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&raw mut r).cast()),
+            Default::default(),
+        );
+        let h = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            w!("STATIC"),
+            None,
+            WS_POPUP | WINDOW_STYLE(SS_GRAYRECT),
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("no se pudo tapar el escritorio");
+        _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+        _ = UpdateWindow(h);
+        _ = avisar.send(());
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            DispatchMessageW(&m);
+        }
+    });
+    _ = lista.recv();
+    std::thread::sleep(Duration::from_millis(500));
+}
+
+/// Con la página a todo el ancho, tres pasos de la rueda: cada cuánto sale un cuadro.
+fn deslizar(vez: usize, h: HWND) {
+    let r = marco(h);
+    // Sin los bordes, que pueden tener la sombra de otra cosa.
+    let dentro =
+        RECT { left: r.left + 40, top: r.top + 200, right: r.right - 40, bottom: r.bottom - 40 };
+    let (x, y) = ((r.left + r.right) as isize / 2, (r.top + r.bottom) as isize / 2);
+    let medio = LPARAM((y << 16) | x);
+    let enviar = |msg: u32, w: usize, l: LPARAM| unsafe {
+        _ = PostMessageW(Some(h), msg, WPARAM(w), l);
+    };
+    enviar(WM_KEYDOWN, b'2' as usize, LPARAM(0));
+    std::thread::sleep(Duration::from_millis(500));
+    let abajo = (-120i16 as u16 as usize) << 16;
+    let pasos = ritmo(ESPERA, dentro, || (0..3).for_each(|_| enviar(WM_MOUSEWHEEL, abajo, medio)));
+    // Lo que pasa después de una pausa larga ya no es del deslizamiento.
+    let pasos = pasos.unwrap_or_default();
+    let mut suyos: Vec<_> = pasos.iter().copied().take_while(|p| *p < 100.0).collect();
+    let total: f64 = suyos.iter().sum();
+    suyos.sort_by(f64::total_cmp);
+    if let Some(peor) = suyos.last() {
+        let (n, medio) = (suyos.len() + 1, suyos[suyos.len() / 2]);
+        println!(
+            "{vez}-deslizar: {n} cuadros en {total:.0} ms; mediana {medio:.1} ms, peor {peor:.1} ms"
+        );
+    } else {
+        println!("{vez}-deslizar: sin cuadros");
+    }
 }
 
 fn marco(h: HWND) -> RECT {
@@ -74,6 +156,9 @@ fn contar(nombre: &str, g: &Grabacion, h: HWND, salida: &Path) -> Result<(usize,
     let r = marco(h);
     let x = r.left.clamp(0, g.ancho as i32) as usize..r.right.clamp(0, g.ancho as i32) as usize;
     let y = r.top.clamp(0, g.alto as i32) as usize..r.bottom.clamp(0, g.alto as i32) as usize;
+    let mut origen = POINT::default();
+    unsafe { _ = ClientToScreen(h, &mut origen) };
+    let titulo = origen.y.max(0) as usize;
     let fila = |y: usize| (y * g.ancho + x.start) * 4..(y * g.ancho + x.end) * 4;
     let distintos = |a: &[u8], b: &[u8]| {
         let (mut n, mut caja) = (0, [usize::MAX, usize::MAX, 0, 0]);
@@ -105,7 +190,11 @@ fn contar(nombre: &str, g: &Grabacion, h: HWND, salida: &Path) -> Result<(usize,
     print!("{nombre}: ");
     for (i, c) in utiles.iter().enumerate() {
         let (n, caja) = distintos(&c.1, &final_.1);
-        if n > TOLERANCIA {
+        if n > TOLERANCIA && caja[3] < titulo {
+            // Windows la aclara al activar la ventana, y Pidi la activa después de mostrar la página.
+            print!("[{:.1} ms: barra de título] ", ms(c.0));
+            hasta = hasta.or(Some(ms(c.0)));
+        } else if n > TOLERANCIA {
             intermedios += 1;
             print!("[{:.1} ms: {n} px en {caja:?}] ", ms(c.0));
             hasta = None;

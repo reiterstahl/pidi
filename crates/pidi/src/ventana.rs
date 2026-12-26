@@ -4,7 +4,10 @@ use crate::app::{Accion, App, area_de, primer_pedido};
 use crate::firmas::Firmante;
 use crate::imprimir::EnWindows;
 use crate::lienzo::Lienzo;
-use crate::{barra, dinamico, firmas, imprimir, informe, menu, preferencias, tema, textos};
+use crate::preferencias::Preferencias;
+use crate::{
+    apertura, barra, dinamico, firmas, imprimir, informe, menu, preferencias, tema, textos,
+};
 use pidi_nucleo::firmas::Dictamen;
 use pidi_nucleo::tiempos::{self, marcar};
 use pidi_nucleo::{Respuesta, Trabajador};
@@ -12,7 +15,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -44,12 +47,16 @@ struct Opciones {
     documento: Option<PathBuf>,
     tiempos: Option<PathBuf>,
     salir: bool,
+    de_fabrica: bool,
+    efecto: bool,
 }
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
     static RECIBIDOS: RefCell<Option<mpsc::Receiver<Aviso>>> = const { RefCell::new(None) };
     static OPCIONES: RefCell<Opciones> = RefCell::default();
+    /// De qué punto de la pantalla sale la página, si se quiere el efecto.
+    static EFECTO: Cell<Option<POINT>> = const { Cell::new(None) };
     static FALLO_IMPRESION: Cell<bool> = const { Cell::new(false) };
     static VISIBLE: Cell<bool> = const { Cell::new(false) };
     /// Ya está en la pantalla, pero el compositor la tiene tapada.
@@ -88,6 +95,8 @@ fn leer_opciones() -> Opciones {
         match a.to_str() {
             Some("--tiempos") => o.tiempos = args.next().map(PathBuf::from),
             Some("--salir") => o.salir = true,
+            Some("--de-fabrica") => o.de_fabrica = true,
+            Some("--efecto") => o.efecto = true,
             _ => o.documento = std::path::absolute(&a).ok().or(Some(a.into())),
         }
     }
@@ -101,6 +110,13 @@ pub fn ejecutar() {
     }
     marcar("inicio");
     rechazar_intrusos();
+    // Windows carga las letras de la barra mientras se hace todo lo demás.
+    std::thread::spawn(|| unsafe {
+        let dc = GetDC(None);
+        barra::ensayar(dc, HWND::default(), 800, GetDpiForSystem());
+        ReleaseDC(None, dc);
+        marcar("letras_cargadas");
+    });
     tema::leer();
 
     let (tx, rx) = mpsc::channel();
@@ -129,11 +145,15 @@ pub fn ejecutar() {
         marco.bottom - marco.top - (borde.bottom - borde.top),
         ppp,
     );
-    let presentacion = preferencias::presentacion();
-    let abierto = opciones
-        .documento
-        .clone()
-        .map(|ruta| (ruta.clone(), trabajador.abrir(ruta, primer_pedido(area, presentacion))));
+    let gustos = if opciones.de_fabrica { Preferencias::default() } else { preferencias::leer() };
+    if gustos.efecto || opciones.efecto {
+        let mut p = POINT::default();
+        unsafe { _ = GetCursorPos(&mut p) };
+        EFECTO.set(Some(p));
+    }
+    let abierto = opciones.documento.clone().map(|ruta| {
+        (ruta.clone(), trabajador.abrir(ruta, primer_pedido(area, gustos.presentacion)))
+    });
 
     let hwnd = match crear(&marco) {
         Ok(h) => h,
@@ -152,12 +172,13 @@ pub fn ejecutar() {
     if let Some(a) = area_real(hwnd) {
         area = a;
     }
-    APP.set(Some(App::nueva(hwnd, trabajador, supuesta, presentacion, abierto)));
+    APP.set(Some(App::nueva(hwnd, trabajador, supuesta, gustos, abierto)));
     con_app(|a| a.medir(area));
     // Mostrarla cuesta: se hace mientras PDFium trabaja, para que al llegar la página solo falte
     // pintarla.
     preparar(hwnd);
     marcar("ventana_preparada");
+    pintar_fondo(hwnd);
     // La primera vez que se usa una letra, Windows la carga: mejor ahora, que se espera a PDFium.
     unsafe {
         let dc = GetDC(Some(hwnd));
@@ -172,20 +193,47 @@ pub fn ejecutar() {
     }
     recibir(hwnd);
 
-    unsafe {
-        let mut m = MSG::default();
-        while GetMessageW(&mut m, None, 0, 0).as_bool() {
-            if !atajo(hwnd, &m) {
-                _ = TranslateMessage(&m);
-                DispatchMessageW(&m);
-            }
-        }
-    }
+    atender_mensajes(hwnd);
     // Cerrar también es instantáneo: no espera a que PDFium termine una página ni a que libere
     // memoria. Pidi solo lee, así que no hay nada por guardar; lo único que se termina es lo que se
     // mandó a imprimir.
     con_app(|a| a.esperar_impresiones());
     unsafe { _ = TerminateProcess(GetCurrentProcess(), 0) };
+}
+
+/// Hasta que se cierre. Mientras la página se desliza, un paso por cada cuadro de la pantalla.
+fn atender_mensajes(hwnd: HWND) {
+    let mut m = MSG::default();
+    let despachar = |m: &MSG| unsafe {
+        if !atajo(hwnd, m) {
+            _ = TranslateMessage(m);
+            DispatchMessageW(m);
+        }
+    };
+    unsafe {
+        loop {
+            if con_app(|a| a.en_movimiento()) != Some(true) {
+                if !GetMessageW(&mut m, None, 0, 0).as_bool() {
+                    return;
+                }
+                despachar(&m);
+                continue;
+            }
+            while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                if m.message == WM_QUIT {
+                    return;
+                }
+                despachar(&m);
+            }
+            con_app(App::avanzar);
+            _ = UpdateWindow(hwnd);
+            let antes = Instant::now();
+            _ = DwmFlush();
+            if antes.elapsed() < Duration::from_millis(1) {
+                std::thread::sleep(Duration::from_millis(4)); // sin compositor no hay ritmo
+            }
+        }
+    }
 }
 
 fn mandar(tx: &mpsc::Sender<Aviso>, a: Aviso) {
@@ -243,9 +291,19 @@ fn crear(r: &RECT) -> Result<HWND> {
         )?;
         // La animación de apertura de Windows retrasaría la página.
         atributo(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, true);
-        atributo(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, tema::actual().oscuro);
+        vestir(hwnd);
         Ok(hwnd)
     }
+}
+
+/// Los colores de lo que dibuja Windows. Con el suyo, la barra de título ocupa también la línea del
+/// borde. Hay programas que hacen invisible ese borde, y ahí quedaba más ancha que el contenido. Con
+/// uno propio quedan al ras.
+fn vestir(hwnd: HWND) {
+    let t = tema::actual();
+    atributo(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, t.oscuro);
+    let (color, largo) = ((&raw const t.barra).cast(), size_of::<COLORREF>() as u32);
+    unsafe { _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, color, largo) };
 }
 
 fn atributo(hwnd: HWND, cual: DWMWINDOWATTRIBUTE, valor: bool) -> bool {
@@ -304,13 +362,28 @@ fn mostrar(hwnd: HWND) {
     }
 }
 
-/// Al destaparla, a veces el compositor todavía no recibió lo último que se pintó. Si nunca recibió
-/// nada, por un cuadro se ve lo que hay detrás; así se ve la hoja en blanco.
+/// El compositor tarda hasta un cuadro en recibir por primera vez lo que pinta una ventana, y si se
+/// destapa antes se ve lo que hay detrás. Pintar algo cuanto antes le da ese tiempo.
+fn pintar_fondo(hwnd: HWND) {
+    if LISTA.get() {
+        let mut r = RECT::default();
+        unsafe {
+            _ = GetClientRect(hwnd, &mut r);
+            let dc = GetDC(Some(hwnd));
+            FillRect(dc, &r, tema::actual().pincel_fondo);
+            ReleaseDC(Some(hwnd), dc);
+            _ = GdiFlush();
+        }
+    }
+}
+
+/// Al destaparla, a veces el compositor todavía no recibió lo último que se pintó: que al menos
+/// tenga la barra y la hoja en blanco.
 fn pintar_tapada(hwnd: HWND) {
     if LISTA.get() && !VISIBLE.get() {
         unsafe {
             let dc = GetDC(Some(hwnd));
-            con_app(|a| a.pintar(dc));
+            con_app(|a| a.pintar(dc, 0));
             ReleaseDC(Some(hwnd), dc);
             _ = GdiFlush();
         }
@@ -324,7 +397,8 @@ fn aparecer(hwnd: HWND) {
         return;
     }
     unsafe {
-        if !LISTA.replace(true) {
+        let tapada = LISTA.replace(true);
+        if !tapada {
             mostrar(hwnd);
         }
         let minimizada = IsIconic(hwnd).as_bool();
@@ -332,16 +406,52 @@ fn aparecer(hwnd: HWND) {
             // El título ya sale con el color de la ventana activa.
             DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
         }
-        _ = InvalidateRect(Some(hwnd), None, false);
-        _ = UpdateWindow(hwnd);
-        _ = GdiFlush();
+        let normal = tapada && !minimizada && !IsZoomed(hwnd).as_bool();
+        let vuelo = EFECTO.take().filter(|_| normal).and_then(|desde| volar(hwnd, desde));
+        if vuelo.is_none() {
+            _ = InvalidateRect(Some(hwnd), None, false);
+            _ = UpdateWindow(hwnd);
+            _ = GdiFlush();
+        }
         if con_app(|a| a.hay_pagina()) == Some(true) {
             marcar("cuadro_entregado_a_gdi");
         }
         atributo(hwnd, DWMWA_CLOAK, false);
         marcar("ventana_destapada");
+        if vuelo.is_some() {
+            // El relevo no se nota si la ventana ya está debajo. Lo que se pinta puede llegar un
+            // cuadro después que lo demás.
+            _ = DwmFlush();
+            _ = DwmFlush();
+        }
+        drop(vuelo);
         // Los controles y la activación van después de este cuadro.
         _ = PostMessageW(Some(hwnd), WM_BARRA, WPARAM(!minimizada as usize), LPARAM(0));
+    }
+}
+
+/// Hace crecer la página desde ese punto. Al volver, la ventana está pintada pero sigue tapada.
+fn volar(hwnd: HWND, desde: POINT) -> Option<apertura::Vuelo> {
+    let hoja = con_app(|a| a.hojas_visibles()).flatten()?;
+    let mut r = RECT::default();
+    unsafe {
+        GetClientRect(hwnd, &mut r).ok()?;
+        let dc = GetDC(Some(hwnd));
+        let dibujo = con_app(|a| Lienzo::nuevo(dc, r, |dc| a.pintar(dc, 0)));
+        let vuelo = dibujo.and_then(|dibujo| {
+            // Mientras la página vuela, su lugar está vacío.
+            dibujo.entregar(dc);
+            FillRect(dc, &hoja, tema::actual().pincel_fondo);
+            _ = ValidateRect(Some(hwnd), None);
+            _ = GdiFlush();
+            marcar("inicio_efecto");
+            let vuelo = apertura::volar(hwnd, desde, &dibujo, hoja, GetDpiForWindow(hwnd)).ok();
+            dibujo.entregar(dc);
+            _ = GdiFlush();
+            vuelo
+        });
+        ReleaseDC(Some(hwnd), dc);
+        vuelo
     }
 }
 
@@ -420,7 +530,7 @@ fn anticipar(hwnd: HWND, cliente: &RECT) {
     };
     unsafe {
         let dc = GetDC(Some(hwnd));
-        ADELANTADO.set(con_app(|a| Lienzo::nuevo(dc, r, |dc| a.pintar(dc))));
+        ADELANTADO.set(con_app(|a| Lienzo::nuevo(dc, r, |dc| a.pintar(dc, 0))));
         ReleaseDC(Some(hwnd), dc);
     }
 }
@@ -640,7 +750,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             let dc = BeginPaint(h, &mut p);
             // Tapada no hace falta: se pinta entera al destaparla.
             if VISIBLE.get() {
-                con_app(|a| a.pintar(dc));
+                con_app(|a| a.pintar(dc, p.rcPaint.top));
             }
             _ = EndPaint(h, &p);
         },
@@ -697,7 +807,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         }
         WM_SETTINGCHANGE => {
             if tema::leer() {
-                atributo(h, DWMWA_USE_IMMERSIVE_DARK_MODE, tema::actual().oscuro);
+                vestir(h);
                 let todo = RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME;
                 unsafe { _ = RedrawWindow(Some(h), None, None, todo) };
             }
@@ -712,6 +822,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_LBUTTONDOWN => unsafe {
             _ = SetFocus(Some(h));
             let (x, y) = punto(lp);
+            con_app(App::frenar);
             if mano(h, y).is_some() {
                 SetCapture(h);
                 ARRASTRE.set(Some((x, y)));
@@ -733,9 +844,9 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 unsafe { _ = ClientToScreen(h, &mut p) };
                 (x, y) = (p.x, p.y);
             }
-            let hay = con_app(|a| (a.para_imprimir().is_some(), a.presentacion()));
-            let Some((hay, presentacion)) = hay else { return LRESULT(0) };
-            if let Some(a) = menu::elegir(h, POINT { x, y }, hay, presentacion) {
+            let hay = con_app(|a| (a.para_imprimir().is_some(), a.gustos()));
+            let Some((hay, gustos)) = hay else { return LRESULT(0) };
+            if let Some(a) = menu::elegir(h, POINT { x, y }, hay, &gustos) {
                 hacer(h, a);
             }
         }

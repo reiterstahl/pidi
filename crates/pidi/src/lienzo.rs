@@ -36,6 +36,14 @@ impl Lienzo {
     }
 }
 
+impl Lienzo {
+    /// Solo ese pedazo, llevado a la esquina de `dc`.
+    pub fn entregar_parte(&self, dc: HDC, r: RECT) {
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        unsafe { _ = BitBlt(dc, 0, 0, w, h, Some(self.dc), r.left, r.top, SRCCOPY) };
+    }
+}
+
 impl Drop for Lienzo {
     fn drop(&mut self) {
         unsafe {

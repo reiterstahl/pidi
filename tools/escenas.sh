@@ -165,7 +165,24 @@ presentaciones() {
   # La próxima vez, igual.
   abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_magenta 'recordada' 2000 14000; foto presentaciones-recordada
   elige 3; espera_magenta 'hoja a hoja' 8000 14000; valor 'HKCU\Software\Pidi' Presentacion 0x0
-  elige 7; for _ in $(seq 30); do [ -z "$(titulo)" ] && return; sleep 0.1; done; falla 'el menú no cierra Pidi'
+  elige 9; for _ in $(seq 30); do [ -z "$(titulo)" ] && return; sleep 0.1; done; falla 'el menú no cierra Pidi'
+}
+
+suave() {
+  local y1 y2
+  abre 'muestras\largo.pdf'; espera_titulo 'largo.pdf - Pidi'; espera_magenta 'largo' 8000 14000; sleep 0.5; elige 4
+  # A mitad de camino ya se movió, y todavía no llegó.
+  xdotool key Right; sleep 0.06; import -window root /salida/suave-camino.png; sleep 1; foto suave-llegada; espera_magenta 'en la página 2' 0 0
+  cmp -s /salida/suave-camino.png /salida/suave-llegada.png && falla 'no se deslizó'
+  # Varias seguidas se suman, y volver lleva al mismo lugar.
+  xdotool key --delay 30 Right Right Right; foto suave-5 1.2; tecla Left Left Left Left; sleep 1; espera_magenta 'de vuelta' 8000 14000
+  foto suave-inicio; raton 900 500; rueda 5 3; sleep 0.6; rueda 4 3; foto suave-rueda 0.8
+  cmp -s /salida/suave-inicio.png /salida/suave-rueda.png || falla 'la rueda no vuelve al mismo lugar'
+  elige 7; valor 'HKCU\Software\Pidi' DesplazamientoSuave 0x0
+  xdotool key Right; sleep 0.4; foto suave-directo 0; tecla Left
+  elige 7; valor 'HKCU\Software\Pidi' DesplazamientoSuave 0x1; elige 8; valor 'HKCU\Software\Pidi' EfectoApertura 0x1; cierra
+  # Wine no tiene miniaturas: con el efecto elegido, abre como siempre.
+  abre 'muestras\factura.pdf'; espera_titulo 'factura.pdf - Pidi'; espera_magenta 'con efecto' 8000 14000; foto suave-con-efecto; cierra
 }
 
 # La huella de la forma que tiene el cursor.

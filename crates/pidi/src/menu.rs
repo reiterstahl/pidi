@@ -1,6 +1,7 @@
 //! El menú del clic derecho: lo poco que se puede elegir, sin ventana de opciones.
 
 use crate::app::Accion;
+use crate::preferencias::Preferencias;
 use crate::textos;
 use pidi_nucleo::vista::Presentacion;
 use windows::Win32::Foundation::{HWND, POINT};
@@ -16,7 +17,7 @@ const PRESENTACIONES: [Presentacion; 4] = [
 ];
 
 /// Atiende mensajes hasta que se elige algo, así que debe llamarse con `App` libre.
-pub fn elegir(hwnd: HWND, donde: POINT, hay_documento: bool, p: Presentacion) -> Option<Accion> {
+pub fn elegir(hwnd: HWND, donde: POINT, hay_documento: bool, p: &Preferencias) -> Option<Accion> {
     let mut acciones = Vec::new();
     unsafe {
         let menu = CreatePopupMenu().ok()?;
@@ -30,7 +31,7 @@ pub fn elegir(hwnd: HWND, donde: POINT, hay_documento: bool, p: Presentacion) ->
 }
 
 /// El número de cada renglón es su lugar en `acciones`, contando desde 1.
-fn armar(m: HMENU, hay: bool, p: Presentacion, acciones: &mut Vec<Accion>) -> Result<()> {
+fn armar(m: HMENU, hay: bool, p: &Preferencias, acciones: &mut Vec<Accion>) -> Result<()> {
     let mut renglon = |texto: &str, activo: bool, a: Accion| {
         acciones.push(a);
         let modo = if activo { MF_ENABLED } else { MF_GRAYED };
@@ -43,9 +44,16 @@ fn armar(m: HMENU, hay: bool, p: Presentacion, acciones: &mut Vec<Accion>) -> Re
     for (texto, p) in textos::PRESENTACIONES.into_iter().zip(PRESENTACIONES) {
         renglon(texto, true, Accion::Presentar(p))?;
     }
-    if let Some(i) = PRESENTACIONES.iter().position(|o| *o == p) {
+    if let Some(i) = PRESENTACIONES.iter().position(|o| *o == p.presentacion) {
         let marcado = MF_BYCOMMAND.0;
         unsafe { CheckMenuRadioItem(m, 3, 6, 3 + i as u32, marcado)? };
+    }
+    separar()?;
+    renglon(textos::MENU_SUAVE, true, Accion::AlternarSuave)?;
+    renglon(textos::MENU_EFECTO, true, Accion::AlternarEfecto)?;
+    for (numero, si) in [(7, p.suave), (8, p.efecto)] {
+        let modo = if si { MF_CHECKED } else { MF_UNCHECKED };
+        unsafe { CheckMenuItem(m, numero, (MF_BYCOMMAND | modo).0) };
     }
     separar()?;
     renglon(textos::MENU_CERRAR, true, Accion::Cerrar)

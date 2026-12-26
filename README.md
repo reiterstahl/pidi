@@ -33,15 +33,15 @@ Milliseconds from launching the reader until the page can be read. Lower is bett
 
 | Reader | Invoice | Scan |
 |---|---:|---:|
-| **Pidi 0.1.1** | **56** | **67** |
-| SumatraPDF 3.6.1 portable | 356 | 436 |
-| PDF-XChange 10.4 | 395 | 429 |
-| Edge 159 | 601 | 601 |
-| Adobe Acrobat 26.1 | 659 | 640 |
+| **Pidi 0.3.0** | **57** | **69** |
+| PDF-XChange 10.4 | 348 | 396 |
+| SumatraPDF 3.6.1 portable | 446 | 435 |
+| Edge 159 | 531 | 585 |
+| Adobe Acrobat 26.1 | 650 | 664 |
 
-Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 15 openings, each one a new process with the file already in the Windows cache; the first opening is left out. Edge failed to open the invoice once, so its figure comes from 14.
+Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 15 openings, each one a new process with the file already in the Windows cache; the first opening is left out.
 
-**Read them with care:** it is a single PC and few runs, each reader opened at its own window size and zoom, and the detector still has to be checked against a recording. We make Pidi and we ran the test. [Full report](docs/resultados/2026-12-26-pidi-0.1.1-ryzen-9900x.md) · [Every opening](docs/resultados/2026-12-26-pidi-0.1.1-ryzen-9900x.csv)
+**Read them with care:** it is a single PC, with a program that changes how text is drawn, and few runs. On it, 0.1.1 is a few milliseconds faster than 0.3.0. Also, each reader opened at its own window size and zoom, and the detector still has to be checked against a recording. We make Pidi and we ran the test. [Full report](docs/resultados/2026-12-26-pidi-0.3.0-ryzen-9900x.md) · [Every opening](docs/resultados/2026-12-26-pidi-0.3.0-ryzen-9900x.csv)
 
 ## The rule
 
@@ -58,6 +58,8 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 15
 - **Readable from the start:** it opens on the whole page or, if the text would be too small, on its full width.
 - **Zoom:** from 5% to 3200%, towards the cursor. Memory use does not grow with zoom: only what you see is drawn.
 - **Your way:** right-click to see one page or two, one screen at a time or continuously. Pidi remembers it.
+- **Smooth movement:** the wheel and the arrow keys glide through pages instead of jumping. Right-click to turn it off.
+- **Opening effect, if you want it:** the page grows from where you double-clicked. It's off by default, because reading comes first.
 - **Print** with <kbd>P</kbd>, using the Windows dialog. You can keep reading while it prints.
 - **Long documents:** jump to any page. The file is read in parts instead of being loaded whole.
 - **Any page:** different sizes in the same document, rotated pages and filled-in forms.
@@ -70,12 +72,12 @@ Not there yet: passwords, and searching or selecting text.
 
 ## Status
 
-**Prototype:** version 0.2.0, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
+**Prototype:** version 0.3.0, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
 
 There is no published download yet. [Build it](#build) and you get two:
 
-- **Installer**, `Instalar-Pidi-0.2.0.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
-- **Portable version**, `Pidi-portable-0.2.0.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
+- **Installer**, `Instalar-Pidi-0.3.0.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
+- **Portable version**, `Pidi-portable-0.3.0.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
 
 ## Controls
 
@@ -88,7 +90,7 @@ There is no published download yet. [Build it](#build) and you get two:
 | Zoom | <kbd>+</kbd> <kbd>-</kbd> | <kbd>Ctrl</kbd>+wheel |
 | Whole page / actual size / full width | <kbd>0</kbd> / <kbd>1</kbd> / <kbd>2</kbd> | Página and Ancho buttons |
 | Move around a page larger than the window | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Drag with the hand |
-| Choose how pages are shown | <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
+| Choose how pages are shown, smooth movement and the opening effect | <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
 | Print | <kbd>P</kbd> | Right-click |
 | Open another document | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
 | Move through the toolbar | <kbd>Tab</kbd> | |
@@ -148,7 +150,8 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass on Windows Server. Updating the list of authorities still has to be tested |
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, recovers from errors, changes the page layout, drags, uses only the keyboard | Pass |
 | Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, and pages of different sizes and rotations | Pass on Windows Server. Still to be tested on paper |
-| Flicker | Records every frame on screen over 18 openings: none half drawn | Pass on Windows Server |
+| Flicker | Records every frame on screen while opening: none half drawn | Pass over 54 openings on Windows 11. On Windows Server with no graphics card, 2 of 150 show one |
+| Smooth movement | Measures how often a frame comes out while the wheel turns, at 4K and 240 Hz | Median of 4.2 ms, one for every screen frame |
 | Installer | Installs, opens a PDF by file type, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine. Still to be tested on Windows |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |
 | Real Windows | Opens, navigates, zooms, maximizes and closes on Windows 11, at 4K and 150% scaling | Passes |
