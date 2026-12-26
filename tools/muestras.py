@@ -1,0 +1,276 @@
+"""Genera los PDF de prueba, siempre idénticos, y el icono de Pidi. Corre en la imagen pidi-muestras.
+
+Uso: tools/muestras.sh. Todo el contenido es inventado: se puede redistribuir con Pidi.
+
+Los PDF que se miden llevan en la primera página el mismo patrón, que el medidor busca en pantalla
+(ver crates/medidor/src/patron.rs): un bloque magenta, barras de 2 puntos y una línea de texto.
+"""
+
+import io
+import math
+import multiprocessing
+import random
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from reportlab import rl_config
+from reportlab.lib.pagesizes import A0, A4, A5, LETTER, landscape
+from reportlab.lib.pdfencrypt import StandardEncryption
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen.canvas import Canvas
+
+rl_config.invariant = 1
+FUENTES = Path("/usr/share/fonts/truetype/dejavu")
+pdfmetrics.registerFont(TTFont("Texto", FUENTES / "DejaVuSans.ttf"))
+pdfmetrics.registerFont(TTFont("Negrita", FUENTES / "DejaVuSans-Bold.ttf"))
+salida = Path(sys.argv[1])
+W, H = A4
+# Esquina superior izquierda del patrón, en puntos desde arriba a la izquierda.
+PATRON_X, PATRON_Y = 170, 130
+TOTAL = "TOTAL 1 234 567,89"
+PALABRAS = (
+    "página lectura documento informe margen columna resultado tabla periodo valor cliente servicio "
+    "registro proyecto análisis muestra región equipo entrega cambio nivel fuente detalle resumen "
+    "que con para una los las del por según entre sobre cada también después antes durante"
+).split()
+
+
+def nuevo(nombre, tamano=A4, titulo="", **k):
+    c = Canvas(str(salida / nombre), pagesize=tamano, pageCompression=1, **k)
+    c.setTitle(titulo or nombre)
+    c.setAuthor("Pidi")
+    return c
+
+
+def patron(c, negrita="Negrita"):
+    x, y = PATRON_X, H - PATRON_Y
+    c.setFillColorRGB(1, 0, 1)
+    c.rect(x, y - 50, 150, 50, stroke=0, fill=1)
+    c.setFillColorRGB(0, 0, 0)
+    for i in range(15):
+        c.rect(x + 160 + 4 * i, y - 50, 2, 50, stroke=0, fill=1)
+    c.setFont(negrita, 18)
+    c.drawString(x, y - 78, TOTAL)
+
+
+def frase(r, n):
+    t = " ".join(r.choice(PALABRAS) for _ in range(n))
+    return t[0].upper() + t[1:] + "."
+
+
+def factura(nombre, texto, negrita):
+    r = random.Random(7)
+    c = nuevo(nombre, titulo="Factura de prueba")
+    c.setFont(negrita, 22)
+    c.drawString(50, H - 62, "FACTURA 000-123")
+    c.setFont(texto, 9)
+    c.drawString(50, H - 80, "Comercial Ejemplo S. A. · Documento ficticio para probar Pidi")
+    c.drawString(50, H - 94, "Cliente: Ñandú & Asociados · Fecha: 26/12/2026")
+    patron(c, negrita)
+    y = H - 240
+    c.setFillGray(0.9)
+    c.rect(50, y - 5, W - 100, 18, stroke=0, fill=1)
+    c.setFillGray(0)
+    c.setFont(negrita, 9)
+    for x, t in ((56, "Cant."), (100, "Descripción"), (400, "Precio"), (480, "Importe")):
+        c.drawString(x, y, t)
+    c.setFont(texto, 9)
+    for i in range(24):
+        y -= 18
+        cantidad, precio = r.randint(1, 12), r.randint(500, 40000)
+        c.drawRightString(80, y, str(cantidad))
+        c.drawString(100, y, frase(r, 5)[:52])
+        c.drawRightString(440, y, f"{precio:,}".replace(",", " ") + ",00")
+        c.drawRightString(530, y, f"{cantidad * precio:,}".replace(",", " ") + ",00")
+        c.setStrokeGray(0.8)
+        c.line(50, y - 5, W - 50, y - 5)
+    c.setFont(negrita, 12)
+    c.drawRightString(530, y - 40, TOTAL)
+    c.save()
+
+
+def escaneo():
+    """A4 a 300 ppp: una página con ruido de papel, guardada como JPEG."""
+    k = 300 / 72
+    w, h = 2480, 3508
+    r = random.Random(11)
+    img = Image.new("RGB", (w, h), (250, 249, 245))
+    d = ImageDraw.Draw(img)
+    px = lambda v: round(v * k)
+    normal = ImageFont.truetype(str(FUENTES / "DejaVuSans.ttf"), px(10))
+    negrita = ImageFont.truetype(str(FUENTES / "DejaVuSans-Bold.ttf"), px(18))
+    d.text((px(50), px(50)), "RECIBO ESCANEADO", font=negrita, fill=(30, 30, 35))
+    x, y = PATRON_X, PATRON_Y
+    d.rectangle((px(x), px(y), px(x + 150), px(y + 50)), fill=(255, 0, 255))
+    for i in range(15):
+        a = x + 160 + 4 * i
+        d.rectangle((px(a), px(y), px(a + 2) - 1, px(y + 50)), fill=(0, 0, 0))
+    d.text((px(x), px(y + 78)), TOTAL, font=negrita, fill=(0, 0, 0), anchor="ls")
+    for i in range(34):
+        d.text((px(50), px(240 + 16 * i)), frase(r, 11)[:85], font=normal, fill=(45, 45, 50))
+    azar = random.Random(5)
+    ruido = Image.frombytes("L", (w // 2, h // 2), azar.randbytes((w // 2) * (h // 2)))
+    ruido = ruido.filter(ImageFilter.GaussianBlur(1)).resize((w, h), Image.BILINEAR)
+    img = Image.blend(img, Image.merge("RGB", [ruido] * 3), 0.06)
+    b = io.BytesIO()
+    img.save(b, "JPEG", quality=88)
+    b.seek(0)
+    c = nuevo("escaneo.pdf", titulo="Escaneo de prueba")
+    c.drawImage(ImageReader(b), 0, 0, W, H)
+    c.save()
+
+
+def parrafos(c, r, y, hasta=70, texto="Texto"):
+    c.setFont(texto, 9.5)
+    while y > hasta:
+        c.drawString(50, y, frase(r, 13)[:96])
+        y -= 14
+
+
+def informe():
+    r = random.Random(3)
+    c = nuevo("informe.pdf", titulo="Informe de prueba")
+    colores = [(0.09, 0.42, 0.63), (0.88, 0.45, 0.16), (0.30, 0.60, 0.35), (0.55, 0.35, 0.65)]
+    for p in range(16):
+        c.setFillGray(0)
+        c.setFont("Negrita", 20)
+        c.drawString(50, H - 62, f"Capítulo {p + 1}: {frase(r, 3)}")
+        if p == 0:
+            patron(c)
+        base = H - 440
+        c.setStrokeGray(0.85)
+        for i in range(9):
+            c.line(50, base + 22 * i, W - 50, base + 22 * i)
+        if p % 2 == 0:
+            for s, color in enumerate(colores):
+                c.setStrokeColorRGB(*color)
+                c.setLineWidth(1.2)
+                t = c.beginPath()
+                for i in range(1500):
+                    v = 90 + 60 * math.sin(i / (90 + 40 * s) + p) + 14 * r.random() + 8 * s
+                    x = 50 + i * (W - 100) / 1500
+                    t.moveTo(x, base + v) if i == 0 else t.lineTo(x, base + v)
+                c.drawPath(t)
+        else:
+            for i in range(1800):
+                c.setFillColorRGB(*colores[i % 4], alpha=0.35)
+                x, y = 60 + r.random() * (W - 120), base + 8 + r.random() * 165
+                c.circle(x, y, 1.5 + 4 * r.random(), stroke=0, fill=1)
+            c.setFillAlpha(1)
+        c.setFillGray(0)
+        parrafos(c, r, base - 24)
+        c.drawCentredString(W / 2, 40, str(p + 1))
+        c.showPage()
+    c.save()
+
+
+def largo():
+    r = random.Random(1)
+    c = nuevo("largo.pdf", titulo="Documento largo de prueba")
+    for p in range(800):
+        c.setFont("Negrita", 16)
+        c.drawString(50, H - 62, f"Página {p + 1} de 800")
+        if p == 0:
+            patron(c)
+        parrafos(c, r, H - 240 if p == 0 else H - 90)
+        c.showPage()
+    c.save()
+
+
+def tamanos():
+    """Páginas de distinto tamaño y rotación. La esquina naranja va siempre arriba a la izquierda."""
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import NameObject, NumberObject
+
+    hojas = [("A4", A4, 0), ("A4 girada 90", A4, 90), ("Carta girada 180", LETTER, 180),
+             ("A5 apaisada girada 270", landscape(A5), 270), ("Recibo de 80 mm", (227, 900), 0),
+             ("Plano A0", A0, 0), ("Tarjeta", (243, 153), 0)]
+    b = io.BytesIO()
+    c = Canvas(b, pageCompression=1)
+    for nombre, (w, h), giro in hojas:
+        c.setPageSize((w, h))
+        # Se dibuja girado al revés, para que al aplicar /Rotate quede derecho.
+        vw, vh = (h, w) if giro % 180 else (w, h)
+        c.saveState()
+        if giro == 90:
+            c.translate(w, 0); c.rotate(90)
+        elif giro == 180:
+            c.translate(w, h); c.rotate(180)
+        elif giro == 270:
+            c.translate(0, h); c.rotate(270)
+        m = min(vw, vh)
+        c.setFillColorRGB(1, 0.31, 0.18)
+        c.rect(0, vh - m * 0.15, m * 0.15, m * 0.15, stroke=0, fill=1)
+        c.setStrokeColorRGB(0, 0, 0.8)
+        c.setLineWidth(m / 150)
+        c.rect(m / 60, m / 60, vw - m / 30, vh - m / 30)
+        c.setFillGray(0)
+        c.setFont("Negrita", m / 14)
+        c.drawCentredString(vw / 2, vh / 2, nombre)
+        c.restoreState()
+        c.showPage()
+    c.save()
+    w = PdfWriter()
+    for hoja, (_, _, giro) in zip(PdfReader(b).pages, hojas):
+        w.add_page(hoja)[NameObject("/Rotate")] = NumberObject(giro)
+    w.add_metadata({"/Producer": "Pidi", "/Title": "Tamaños y rotaciones"})
+    w.write(salida / "tamanos.pdf")
+
+
+def especiales():
+    c = nuevo("protegido.pdf", encrypt=StandardEncryption("pidi", "dueno", strength=128))
+    c.setFont("Negrita", 24)
+    c.drawString(80, 500, "Contraseña: pidi")
+    c.save()
+
+    c = nuevo("formulario.pdf", titulo="Formulario lleno")
+    c.setFont("Texto", 14)
+    c.drawString(80, 700, "Nombre:")
+    c.acroForm.textfield(name="nombre", value="VALOR ESCRITO", x=150, y=690, width=300, height=30,
+                         fontSize=16, borderWidth=1, forceBorder=True)
+    c.save()
+
+    azar = random.Random(13)
+    (salida / "danado.pdf").write_bytes(b"%PDF-1.7\n" + azar.randbytes(20_000))
+    # Cortado a la mitad: PDFium puede rescatar parte.
+    entero = (salida / "informe.pdf").read_bytes()
+    (salida / "cortado.pdf").write_bytes(entero[: len(entero) // 2])
+    (salida / "vacio.pdf").write_bytes(b"")
+
+
+def icono():
+    """La hoja naranja del logo sobre la tinta de la marca."""
+    n = 1024
+    k = n / 256
+    img = Image.new("RGBA", (n, n))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([4 * k, 4 * k, 252 * k, 252 * k], 56 * k, fill="#16181D")
+    p = lambda x, y: ((128 + (x - 321.5) * 5.4) * k, (128 + (y - 17) * 5.4) * k)
+    d.rounded_rectangle([*p(306, 0), *p(337, 34)], 4 * 5.4 * k, fill="#FF4F2E")
+    d.polygon([p(326, -1), p(338, -1), p(338, 11)], fill="#16181D")
+    d.polygon([p(326, 0), p(337, 11), p(326, 11)], fill="#FFB39E")
+    for x, y in ((329, 16), (329, 22), (322, 28)):
+        d.line([p(313, y), p(x, y)], fill="#FFF4EF", width=round(2.4 * 5.4 * k))
+    img.resize((256, 256), Image.LANCZOS).save(
+        "arte/pidi.ico", sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
+    img.resize((256, 256), Image.LANCZOS).save("arte/pidi-icono.png")
+
+
+TAREAS = [
+    (factura, "factura.pdf", "Texto", "Negrita"),
+    (factura, "factura-sin-fuentes.pdf", "Helvetica", "Helvetica-Bold"),
+    (escaneo,), (informe,), (largo,), (tamanos,), (icono,),
+]
+
+
+def correr(i):
+    TAREAS[i][0](*TAREAS[i][1:])
+
+
+if __name__ == "__main__":
+    with multiprocessing.Pool(4) as p:
+        p.map(correr, range(len(TAREAS)), chunksize=1)
+    especiales()  # corta el informe: necesita que ya exista

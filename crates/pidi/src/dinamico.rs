@@ -1,0 +1,72 @@
+//! Funciones de Windows que se cargan recién al usarlas, para no demorar la primera página.
+
+use crate::textos;
+use std::ffi::{OsString, c_void};
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::System::LibraryLoader::*;
+use windows::Win32::UI::Controls::Dialogs::*;
+use windows::core::{BOOL, Error, PCSTR, PCWSTR, PWSTR, Result, s, w};
+
+type Funcion = unsafe extern "system" fn() -> isize;
+
+fn funcion(dll: PCWSTR, nombre: PCSTR) -> Result<Funcion> {
+    unsafe {
+        // Solo desde System32: una DLL plantada junto a los documentos no se carga nunca.
+        let dll = LoadLibraryExW(dll, None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
+        GetProcAddress(dll, nombre).ok_or_else(Error::from_thread)
+    }
+}
+
+pub fn aceptar_arrastre(hwnd: HWND) {
+    type F = unsafe extern "system" fn(HWND, BOOL);
+    if let Ok(f) = funcion(w!("shell32.dll"), s!("DragAcceptFiles")) {
+        unsafe { std::mem::transmute::<Funcion, F>(f)(hwnd, true.into()) }
+    }
+}
+
+/// Primera ruta de lo que se soltó sobre la ventana.
+pub fn archivo_soltado(hdrop: *mut c_void) -> Option<PathBuf> {
+    type Consultar = unsafe extern "system" fn(*mut c_void, u32, *mut u16, u32) -> u32;
+    type Terminar = unsafe extern "system" fn(*mut c_void);
+    unsafe {
+        let consultar: Consultar =
+            std::mem::transmute(funcion(w!("shell32.dll"), s!("DragQueryFileW")).ok()?);
+        let terminar: Terminar =
+            std::mem::transmute(funcion(w!("shell32.dll"), s!("DragFinish")).ok()?);
+        let largo = consultar(hdrop, 0, std::ptr::null_mut(), 0);
+        let mut ruta = vec![0u16; largo as usize + 1];
+        let n = consultar(hdrop, 0, ruta.as_mut_ptr(), ruta.len() as u32) as usize;
+        terminar(hdrop);
+        (n > 0).then(|| OsString::from_wide(&ruta[..n]).into())
+    }
+}
+
+/// Diálogo de Windows para elegir un documento. `None` si se cancela.
+pub fn elegir_archivo(hwnd: HWND) -> Option<PathBuf> {
+    type F = unsafe extern "system" fn(*mut OPENFILENAMEW) -> BOOL;
+    let filtro: Vec<u16> = textos::FILTRO.encode_utf16().collect();
+    let mut ruta = vec![0u16; 32 * 1024];
+    let mut o = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: hwnd,
+        lpstrFilter: PCWSTR(filtro.as_ptr()),
+        lpstrFile: PWSTR(ruta.as_mut_ptr()),
+        nMaxFile: ruta.len() as u32,
+        Flags: OFN_EXPLORER
+            | OFN_HIDEREADONLY
+            | OFN_FILEMUSTEXIST
+            | OFN_PATHMUSTEXIST
+            | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    unsafe {
+        let f: F = std::mem::transmute(funcion(w!("comdlg32.dll"), s!("GetOpenFileNameW")).ok()?);
+        if !f(&mut o).as_bool() {
+            return None;
+        }
+    }
+    let n = ruta.iter().position(|&c| c == 0)?;
+    Some(OsString::from_wide(&ruta[..n]).into())
+}

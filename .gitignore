@@ -1,0 +1,6 @@
+/target
+/.cache
+/dist
+/resultados
+/terceros
+__pycache__

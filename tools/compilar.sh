@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Compila Pidi para Windows y deja la versión portable en dist/. Con --pruebas, corre a la vez las
+# pruebas, el formato y clippy: cada tarea usa su propia carpeta de target y no se esperan.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+tools/pdfium.sh || exit 1
+docker build -q --target compilar -t pidi-compilar tools >/dev/null || exit 1
+mkdir -p .cache/cargo .cache/registro dist
+W=x86_64-pc-windows-gnu
+declare -A tareas
+lanzar() {
+  local nombre=$1; shift
+  docker run --rm --init --memory=2500m --cpus=3 --user "$(id -u):$(id -g)" \
+    -v "$PWD:/src" -v "$PWD/.cache:/cache" pidi-compilar "$@" >".cache/registro/$nombre" 2>&1 &
+  tareas[$nombre]=$!
+}
+lanzar compilar cargo build --release --locked --target $W -p pidi -p medidor
+if [[ "${1:-}" == --pruebas ]]; then
+  lanzar pruebas cargo test --locked -p pidi-nucleo -p medidor
+  lanzar clippy cargo clippy --locked --target $W --workspace --all-targets -- -D warnings
+  lanzar formato cargo fmt --all --check
+  # El núcleo también tiene que valer para macOS. Sin el SDK de Apple, solo se comprueban los tipos.
+  lanzar macos cargo check --locked --target aarch64-apple-darwin -p pidi-nucleo
+fi
+fallo=0
+for nombre in "${!tareas[@]}"; do
+  if wait "${tareas[$nombre]}"; then echo "✔ $nombre"
+  else echo "✘ $nombre"; tail -n "${LINEAS:-60}" ".cache/registro/$nombre"; fallo=1; fi
+done
+[[ $fallo == 0 ]] || exit 1
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+python3 tools/empaquetar.py "$version" "target/$W/release"

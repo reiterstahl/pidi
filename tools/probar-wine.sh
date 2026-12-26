@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Prueba con Wine: usa Pidi como una persona y guarda capturas en .cache/humo.
+# Los tiempos de Wine no dicen nada sobre Windows. Uso: [ESCENAS="leer zoom"] tools/probar-wine.sh
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+docker build -q --target probar -t pidi-probar tools >/dev/null || exit 1
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+dist=$PWD/dist/Pidi-$version; [[ -d $dist ]] || { echo "Falta compilar"; exit 1; }
+salida=$PWD/.cache/humo; mkdir -p "$salida"
+read -ra escenas <<<"${ESCENAS:-leer zoom errores tamanos teclado mediciones medidor}"
+for e in "${escenas[@]}"; do
+  rm -rf "${salida:?}/${e:?}"*
+  timeout -k 5 90 docker run --rm --init --network none --memory=1500m --cpus=2 --user "$(id -u):$(id -g)" \
+    -e HOME=/tmp/casa -e LC_ALL=C.UTF-8 -e ESCENA="$e" -e WINEDEBUG=-all -v "$dist:/dist:ro" -v "$salida:/salida" \
+    -v "$PWD/tools:/tools:ro" pidi-probar bash -c '
+      mkdir -p $HOME; cp -r /dist /tmp/pidi; cd /tmp/pidi
+      (Xvfb :9 -screen 0 1920x1080x24 >/dev/null 2>&1 &); export DISPLAY=:9; sleep 1
+      wineboot -i >/dev/null 2>&1; . /tools/escenas.sh; '"$e"'; echo LISTO' >"$salida/$e.txt" 2>&1 &
+done
+wait
+fallo=0
+for e in "${escenas[@]}"; do
+  if grep -q '^LISTO$' "$salida/$e.txt" && ! grep -q '^FALLA' "$salida/$e.txt"; then echo "✔ $e"
+  else echo "✘ $e"; tail -n 8 "$salida/$e.txt"; fallo=1; fi
+done
+exit $fallo

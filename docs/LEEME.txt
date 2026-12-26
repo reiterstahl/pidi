@@ -1,0 +1,46 @@
+﻿PIDI 0.1.0 - prototipo portable para Windows 10 y 11 (x64)
+
+Descomprime la carpeta completa antes de usarla: pidi.exe necesita pdfium.dll al lado.
+No instala nada, no usa Internet y nunca modifica tus documentos.
+Como todavía no está firmado, Windows puede avisar la primera vez:
+"Más información" y luego "Ejecutar de todas formas".
+
+ABRIR UN PDF
+  - Arrástralo sobre pidi.exe, o abre pidi.exe y usa Ctrl+O.
+  - Para probar el doble clic: clic derecho en un PDF, Abrir con, Elegir otra aplicación,
+    y busca pidi.exe. No marques "Siempre" si no quieres cambiar tu lector.
+
+TECLAS
+  Espacio, Av Pág        bajar; al final, página siguiente (Mayús+Espacio, Re Pág: subir)
+  Izquierda / Derecha    página anterior / siguiente
+  Inicio / Fin           primera / última página
+  Ctrl+G                 ir a una página
+  Rueda                  bajar y subir      Ctrl+rueda, + y -   zoom
+  0   página entera      1   tamaño real    2   todo el ancho
+  Arrastrar              mover la página ampliada
+  Tab                    recorrer los botones
+  Ctrl+O   abrir otro    Ctrl+W   cerrar
+
+QUÉ PROBAR (unos 5 minutos)
+  1. Una factura tuya: ¿abre de una vez en la página, sin destello blanco?
+  2. Un PDF largo: Ctrl+G y salta de página; deja apretada la flecha derecha.
+  3. Zoom con Ctrl+rueda sobre un número: ¿se queda debajo del cursor?
+  4. Cambia el tamaño de la ventana, maximízala y pásala a otra pantalla.
+  5. Compara un documento con tu lector de siempre: ¿falta texto o algo se ve distinto?
+  6. muestras\danado.pdf y muestras\protegido.pdf: el mensaje debe entenderse, y Ctrl+O
+     debe abrir otro enseguida.
+  Todavía no hay: pedir contraseñas, scroll continuo, buscar ni seleccionar texto.
+
+MEDIR
+  1. Cierra los lectores de PDF que tengas abiertos.
+  2. Doble clic en medidor.exe y no toques nada durante más o menos un minuto.
+     Abre y cierra varias veces Pidi y los lectores que encuentre: SumatraPDF, Acrobat, Foxit,
+     PDF-XChange y Edge. Si no tienes SumatraPDF, pon su versión portable en esta carpeta.
+     Edge usa un perfil temporal aparte, así que tus pestañas no se tocan.
+  3. El resumen queda en resultados\resumen.md y cada medida en resultados\medidas.csv.
+
+  Medición completa (5 documentos, 21 corridas, unos 5 minutos por lector), desde una terminal
+  en esta carpeta:
+     medidor.exe --completo --detalle
+  Para sumar otro lector:
+     medidor.exe --lector "Nombre=C:\ruta\lector.exe"

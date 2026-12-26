@@ -1,0 +1,237 @@
+//! Copia la pantalla cada vez que cambia y anota en qué momento cambió.
+
+use medidor::patron::{Captura, Patron};
+use windows::Win32::Foundation::{HMODULE, HWND};
+use windows::Win32::Graphics::{Direct3D::*, Direct3D11::*, Dxgi::Common::*, Dxgi::*, Gdi::*};
+use windows::Win32::System::Performance::QueryPerformanceCounter;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{Interface, Result};
+
+pub struct Cuadro {
+    pub patron: Option<Patron>,
+    pub momento: i64,
+    /// La zona del patrón, para saber si después sigue cambiando.
+    pub recorte: Vec<u8>,
+}
+
+pub fn reloj() -> i64 {
+    let mut t = 0;
+    unsafe { _ = QueryPerformanceCounter(&mut t) };
+    t
+}
+
+pub enum Vigia {
+    /// Desktop Duplication: Windows informa el instante en que presentó cada cuadro.
+    Duplicacion(Option<Duplicacion>),
+    /// Respaldo si no hay duplicación: el instante es el de la copia, algo menos preciso.
+    Gdi(CopiaGdi),
+}
+
+impl Vigia {
+    pub fn nuevo() -> Self {
+        match Duplicacion::nueva() {
+            Ok(d) => Vigia::Duplicacion(Some(d)),
+            Err(_) => Vigia::Gdi(CopiaGdi::nueva()),
+        }
+    }
+
+    pub fn metodo(&self) -> &'static str {
+        match self {
+            Vigia::Duplicacion(_) => "Desktop Duplication",
+            Vigia::Gdi(_) => "copia GDI",
+        }
+    }
+
+    /// `None` si la pantalla no cambió.
+    pub fn mirar(&mut self) -> Option<Cuadro> {
+        match self {
+            Vigia::Gdi(g) => Some(g.mirar()),
+            Vigia::Duplicacion(d) => {
+                // Los cambios de modo de pantalla invalidan la duplicación: se rehace.
+                if d.is_none() {
+                    *d = Duplicacion::nueva().ok();
+                }
+                match d.as_mut()?.mirar() {
+                    Ok(c) => c,
+                    Err(_) => {
+                        *d = None;
+                        None
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn analizar(c: &Captura, momento: i64) -> Cuadro {
+    let patron = c.buscar();
+    let mut recorte = Vec::new();
+    if let Some(p) = patron {
+        let (w, h) = ((220.0 * p.escala) as usize, (80.0 * p.escala) as usize);
+        let hasta = (p.x + w).min(c.ancho);
+        for y in p.y..(p.y + h).min(c.alto) {
+            recorte.extend(&c.datos[y * c.paso + p.x * 4..y * c.paso + hasta * 4]);
+        }
+    }
+    Cuadro { patron, momento, recorte }
+}
+
+pub struct Duplicacion {
+    contexto: ID3D11DeviceContext,
+    salida: IDXGIOutputDuplication,
+    copia: ID3D11Texture2D,
+    ancho: usize,
+    alto: usize,
+    primera: bool,
+}
+
+impl Duplicacion {
+    fn nueva() -> Result<Self> {
+        unsafe {
+            let fabrica: IDXGIFactory1 = CreateDXGIFactory1()?;
+            let mut fallo = windows::core::Error::from(DXGI_ERROR_NOT_FOUND);
+            // En portátiles con dos GPU hay que dar con la que maneja la pantalla principal.
+            for i in 0.. {
+                let Ok(adaptador) = fabrica.EnumAdapters1(i) else { break };
+                for j in 0.. {
+                    let Ok(salida) = adaptador.EnumOutputs(j) else { break };
+                    let r = salida.GetDesc()?.DesktopCoordinates;
+                    if (r.left, r.top) != (0, 0) {
+                        continue;
+                    }
+                    match Self::de(&adaptador, &salida) {
+                        Ok(d) => return Ok(d),
+                        Err(e) => fallo = e,
+                    }
+                }
+            }
+            Err(fallo)
+        }
+    }
+
+    unsafe fn de(adaptador: &IDXGIAdapter1, salida: &IDXGIOutput) -> Result<Self> {
+        unsafe {
+            let (mut dispositivo, mut contexto) = (None, None);
+            D3D11CreateDevice(
+                adaptador,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut dispositivo),
+                None,
+                Some(&mut contexto),
+            )?;
+            let dispositivo: ID3D11Device = dispositivo.unwrap();
+            let dup = salida.cast::<IDXGIOutput1>()?.DuplicateOutput(&dispositivo)?;
+            let modo = dup.GetDesc().ModeDesc;
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: modo.Width,
+                Height: modo.Height,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_STAGING,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                ..Default::default()
+            };
+            let mut copia = None;
+            dispositivo.CreateTexture2D(&desc, None, Some(&mut copia))?;
+            Ok(Self {
+                contexto: contexto.unwrap(),
+                salida: dup,
+                copia: copia.unwrap(),
+                ancho: modo.Width as usize,
+                alto: modo.Height as usize,
+                primera: true,
+            })
+        }
+    }
+
+    fn mirar(&mut self) -> Result<Option<Cuadro>> {
+        unsafe {
+            let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut recurso = None;
+            match self.salida.AcquireNextFrame(5, &mut info, &mut recurso) {
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
+                r => r?,
+            }
+            // Sin hora de presentación solo se movió el cursor, salvo en el cuadro inicial.
+            let momento = match info.LastPresentTime {
+                0 if self.primera => Some(reloj()),
+                0 => None,
+                t => Some(t),
+            };
+            self.primera = false;
+            if momento.is_some() {
+                let textura: ID3D11Texture2D = recurso.unwrap().cast()?;
+                self.contexto.CopyResource(&self.copia, &textura);
+            }
+            self.salida.ReleaseFrame()?;
+            momento.map(|m| self.leer(m)).transpose()
+        }
+    }
+
+    fn leer(&self, momento: i64) -> Result<Cuadro> {
+        // SAFETY: la copia mide `paso` × `alto` bytes mientras está mapeada.
+        unsafe {
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            self.contexto.Map(&self.copia, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+            let paso = m.RowPitch as usize;
+            let datos = std::slice::from_raw_parts(m.pData as *const u8, paso * self.alto);
+            let c = analizar(&Captura { datos, paso, ancho: self.ancho, alto: self.alto }, momento);
+            self.contexto.Unmap(&self.copia, 0);
+            Ok(c)
+        }
+    }
+}
+
+pub struct CopiaGdi {
+    pantalla: HDC,
+    memoria: HDC,
+    puntos: *const u8,
+    ancho: usize,
+    alto: usize,
+}
+
+impl CopiaGdi {
+    fn nueva() -> Self {
+        unsafe {
+            let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+            let pantalla = GetDC(None::<HWND>);
+            let memoria = CreateCompatibleDC(Some(pantalla));
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut puntos = std::ptr::null_mut();
+            let mapa = CreateDIBSection(Some(memoria), &info, DIB_RGB_COLORS, &mut puntos, None, 0)
+                .expect("sin memoria para copiar la pantalla");
+            SelectObject(memoria, mapa.into());
+            Self { pantalla, memoria, puntos: puntos.cast(), ancho: w as usize, alto: h as usize }
+        }
+    }
+
+    fn mirar(&mut self) -> Cuadro {
+        let (w, h) = (self.ancho as i32, self.alto as i32);
+        // SAFETY: `puntos` es el mapa creado en `nueva`, de ancho × alto × 4 bytes.
+        unsafe {
+            _ = BitBlt(self.memoria, 0, 0, w, h, Some(self.pantalla), 0, 0, SRCCOPY);
+            _ = GdiFlush();
+            let momento = reloj();
+            let datos = std::slice::from_raw_parts(self.puntos, self.ancho * self.alto * 4);
+            let c = Captura { datos, paso: self.ancho * 4, ancho: self.ancho, alto: self.alto };
+            analizar(&c, momento)
+        }
+    }
+}

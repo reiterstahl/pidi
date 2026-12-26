@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 378 164" role="img" aria-labelledby="pidi-title-dark">
+  <title id="pidi-title-dark">Pidi</title>
+  <style>
+    .pidi-arrival {
+      transform-origin: 322px 17px;
+      animation: pidi-arrival .74s .16s linear backwards;
+    }
+    .pidi-sheet { opacity: 0; animation: pidi-sheet .74s .16s linear backwards; }
+    .pidi-dot { animation: pidi-dot .74s .16s linear backwards; }
+    .pidi-stem {
+      transform-origin: 322px 124px;
+      animation: pidi-stem .74s .16s linear backwards;
+    }
+    @keyframes pidi-arrival {
+      0%   { opacity: 0; transform: translate(-224px, 14px) rotate(-24deg) scale(.82); animation-timing-function: cubic-bezier(.2,.72,.64,1); }
+      13%  { opacity: 1; transform: translate(-185px, 1px) rotate(-16deg) scale(.94); animation-timing-function: cubic-bezier(.52,.03,.84,.68); }
+      45%  { opacity: 1; transform: translate(10px, -2px) rotate(10deg) scale(1.1,.88); animation-timing-function: ease-out; }
+      58%  { transform: translate(-5px, 3px) rotate(-4deg) scale(.86,1.12); animation-timing-function: ease-in-out; }
+      74%  { transform: translate(2px, -1px) scale(1.05,.97); animation-timing-function: ease-in-out; }
+      88%  { transform: translate(-1px, 0) scale(.99,1.02); }
+      100% { transform: none; }
+    }
+    @keyframes pidi-sheet {
+      0%, 38% { opacity: 1; }
+      53%, 100% { opacity: 0; }
+    }
+    @keyframes pidi-dot {
+      0%, 38% { opacity: 0; }
+      53%, 100% { opacity: 1; }
+    }
+    @keyframes pidi-stem {
+      0%, 45% { transform: none; animation-timing-function: ease-out; }
+      59% { transform: scale(1.04,.93); animation-timing-function: ease-in-out; }
+      78% { transform: scale(.99,1.025); animation-timing-function: ease-in-out; }
+      100% { transform: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pidi-arrival, .pidi-sheet, .pidi-dot, .pidi-stem { animation: none; }
+    }
+  </style>
+  <g class="pidi-word" fill="#FFFFFF" fill-rule="evenodd">
+    <path d="M0 0H59C86 0 104 16 104 42S86 84 59 84H28V124H0ZM28 26V58H58C69 58 76 52 76 42S69 26 58 26Z"/>
+    <circle cx="135" cy="17" r="17"/>
+    <path d="M121 43H149V124H121Z"/>
+    <path d="M260 0H288V124H260V113C251 121 239 124 224 124C191 124 168 106 168 80S191 36 224 36C239 36 251 40 260 48ZM260 80C260 68 245 62 225 62C207 62 195 69 195 80S207 98 225 98C245 98 260 92 260 80Z"/>
+    <path class="pidi-stem" d="M308 43H336V124H308Z"/>
+  </g>
+  <g class="pidi-arrival" aria-hidden="true">
+    <circle class="pidi-dot" cx="322" cy="17" r="17" fill="#FF4F2E"/>
+    <g class="pidi-sheet" opacity="0">
+      <path d="M310 0H326L337 11V30A4 4 0 0 1 333 34H310A4 4 0 0 1 306 30V4A4 4 0 0 1 310 0Z" fill="#FF4F2E"/>
+      <path d="M326 0V8A3 3 0 0 0 329 11H337Z" fill="#FFB39E"/>
+      <path d="M313 16H329M313 22H329M313 28H322" fill="none" stroke="#FFF4EF" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,105 @@
+# Escenas de probar-wine.sh; corren dentro del contenedor, en /tmp/pidi.
+
+foto() { sleep "${2:-0.5}"; import -window root "/salida/$1.png"; }
+tecla() { xdotool key --clearmodifiers "$@"; sleep 0.15; }
+titulo() { xdotool search --name 'Pidi$' getwindowname 2>/dev/null | head -1; }
+# Una falla corta la escena: lo que sigue ya no diría nada.
+falla() { echo "FALLA: $1"; import -window root "/salida/$ESCENA-falla.png"; exit 1; }
+espera_titulo() {
+  for _ in $(seq 100); do [ "$(titulo)" = "$1" ] && return; sleep 0.1; done
+  falla "se esperaba el título «$1» y hay «$(titulo)»"
+}
+# Cuántos píxeles magenta (del patrón) hay en pantalla.
+magenta() {
+  import -window root -depth 8 rgb:- | python3 -c '
+import sys; d = sys.stdin.buffer.read()
+print(sum(1 for i in range(0, len(d), 12) if d[i] > 250 and d[i + 1] < 5 and d[i + 2] > 250) * 4)'
+}
+espera_magenta() {
+  local m
+  for _ in $(seq 12); do m=$(magenta); [ "$m" -ge "$2" ] && [ "$m" -le "$3" ] && return; sleep 0.1; done
+  falla "$1: se esperaban entre $2 y $3 píxeles magenta y hay $m"
+}
+abre() { (wine pidi.exe "$@" >/dev/null 2>&1 &); }
+raton() { xdotool mousemove "$1" "$2"; sleep 0.1; }
+cierra() {
+  tecla ctrl+w; for _ in $(seq 30); do [ -z "$(titulo)" ] && return; sleep 0.1; done
+  falla 'Ctrl+W no cierra'
+}
+
+leer() {
+  mkdir -p '/tmp/carpeta con espacios/ñandú 東京'
+  cp muestras/factura.pdf '/tmp/carpeta con espacios/ñandú 東京/Factura №1 año 2026.pdf'
+  abre 'Z:\tmp\carpeta con espacios\ñandú 東京\Factura №1 año 2026.pdf'
+  espera_titulo 'Factura №1 año 2026.pdf - Pidi'; espera_magenta 'factura' 8000 14000; foto leer-factura 1
+  cierra
+  abre 'muestras\largo.pdf'; espera_titulo 'largo.pdf - Pidi'; espera_magenta 'largo' 8000 14000
+  tecla Right; espera_magenta 'página 2' 0 0; foto leer-pagina-2
+  tecla ctrl+g; xdotool type 800; tecla Return; foto leer-pagina-800
+  tecla Home; espera_magenta 'de vuelta al inicio' 8000 14000
+  # Muchos cambios seguidos: tiene que quedar el último y seguir respondiendo.
+  xdotool key --delay 8 --repeat 60 Right; foto leer-rafaga 1; tecla Home; espera_magenta 'tras la ráfaga' 8000 14000
+  cierra
+}
+
+zoom() {
+  abre 'muestras\factura.pdf'; espera_titulo 'factura.pdf - Pidi'; espera_magenta 'entera' 8000 14000; sleep 0.5
+  tecla 2; espera_magenta 'al ancho' 15000 40000; foto zoom-ancho
+  tecla 1; espera_magenta 'tamaño real' 12500 14000; foto zoom-real
+  tecla 0; espera_magenta 'página entera' 8000 12400
+  raton 860 260; for _ in 1 2 3 4 5 6; do xdotool keydown ctrl click 4 keyup ctrl; sleep 0.05; done
+  espera_magenta 'con la rueda' 50000 200000; foto zoom-rueda
+  raton 900 500; xdotool mousedown 1; for i in 1 2 3 4 5 6; do raton $((900 - 20 * i)) $((500 + 20 * i)); done; xdotool mouseup 1
+  foto zoom-arrastrada
+  xdotool key --delay 10 --repeat 14 plus; foto zoom-maximo 1; tecla 0; espera_magenta 'vuelve a entera' 8000 12400
+  cierra
+}
+
+errores() {
+  abre; espera_titulo 'Pidi'; foto errores-bienvenida 1.5; cierra
+  abre 'muestras\danado.pdf'; espera_titulo 'danado.pdf - Pidi'; foto errores-danado 1.5
+  # Desde el error, el diálogo de Windows abre otro.
+  tecla ctrl+o; sleep 1.5; foto errores-dialogo; xdotool type 'Z:\tmp\pidi\muestras\factura.pdf'; tecla Return
+  espera_titulo 'factura.pdf - Pidi'; espera_magenta 'se recupera' 8000 14000; foto errores-recuperado; cierra
+  abre 'muestras\protegido.pdf'; espera_titulo 'protegido.pdf - Pidi'; foto errores-protegido 1.5; cierra
+  abre 'muestras\no-existe.pdf'; espera_titulo 'no-existe.pdf - Pidi'; foto errores-no-existe 1.5; cierra
+  mv pdfium.dll otra.dll; abre 'muestras\factura.pdf'; espera_titulo 'factura.pdf - Pidi'; foto errores-sin-pdfium 1.5; cierra
+}
+
+tamanos() {
+  abre 'muestras\tamanos.pdf'; espera_titulo 'tamanos.pdf - Pidi'; foto tamanos-1 1.5
+  for i in 2 3 4 5 6 7; do tecla Right; foto tamanos-$i 0.4; done
+  cierra
+  abre 'muestras\formulario.pdf'; espera_titulo 'formulario.pdf - Pidi'; foto tamanos-formulario 1.5; cierra
+}
+
+teclado() {
+  wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
+  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_magenta 'informe' 8000 14000; sleep 0.7
+  # Abrir, (Anterior está apagado), campo, Siguiente.
+  tecla Tab; foto teclado-foco; tecla Tab; tecla Tab; tecla space; espera_magenta 'botón Siguiente con la barra espaciadora' 0 0
+  foto teclado-oscuro
+  tecla Return; tecla Tab Tab Tab Tab Tab; tecla Home; espera_magenta 'inicio' 8000 14000
+  tecla ctrl+g; xdotool type 99; tecla Return; foto teclado-ultima; tecla Escape
+  tecla Home; tecla 2; tecla Page_Down; foto teclado-ancho-abajo
+  cierra
+}
+
+mediciones() {
+  abre --tiempos 'Z:\salida\mediciones-marcas.jsonl' --salir 'muestras\factura.pdf'
+  for _ in $(seq 100); do [ -s /salida/mediciones-marcas.jsonl ] && break; sleep 0.1; done
+  cat /salida/mediciones-marcas.jsonl || echo 'FALLA: no escribió las marcas'
+  python3 -c 'import json; m=json.load(open("/salida/mediciones-marcas.jsonl"))["marcas_ms"]; assert "cuadro_entregado_a_gdi" in m and "dibujo_fin" in m' || echo 'FALLA: faltan marcas'
+  grep -qi factura /salida/mediciones-marcas.jsonl && echo 'FALLA: las marcas nombran al documento'
+  sleep 1; [ -z "$(titulo)" ] || echo 'FALLA: --salir no cierra'
+}
+
+medidor() {
+  # Wine no tiene Desktop Duplication: usa la copia GDI. El segundo lector no existe a propósito.
+  wine medidor.exe --corridas 3 --solo Pidi --detalle --documento 'muestras\factura.pdf' --documento 'muestras\escaneo.pdf' \
+    --lector 'Falso=C:\no\existe.exe' 2>&1 | tr -d '\r' | tail -45
+  cp -r resultados /salida/medidor-resultados
+  grep -q '^| Pidi | [0-9]' resultados/resumen.md || falla 'el resumen no tiene tiempos de Pidi'
+  grep -q 'Falso;1;;;;;;no se pudo abrir' resultados/medidas.csv || falla 'no quedó anotado el fallo'
+  grep -q 'dibujo_fin' resultados/resumen.md || falla 'faltan las marcas internas'
+}

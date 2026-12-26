@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/nucleo", "crates/pidi", "crates/medidor"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true

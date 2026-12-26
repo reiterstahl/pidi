@@ -1,0 +1,210 @@
+//! Pruebas con PDFium de verdad y los PDF de muestras/. Antes: tools/pdfium.sh
+
+use pidi_nucleo::vista::{Ajuste, Area, Posicion, encuadrar};
+use pidi_nucleo::{Documento, Fallo, Mapa, Motor, Pedido, Respuesta, Trabajador};
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Duration;
+
+const AREA: Area = Area { ancho: 1000, alto: 1000, ppp: 96 };
+
+fn raiz() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn muestra(nombre: &str) -> PathBuf {
+    raiz().join("muestras").join(nombre)
+}
+
+fn pdfium() -> PathBuf {
+    raiz().join(if cfg!(windows) {
+        "terceros/pdfium/win-x64/bin/pdfium.dll"
+    } else if cfg!(target_os = "macos") {
+        "terceros/pdfium/mac-arm64/lib/libpdfium.dylib"
+    } else {
+        "terceros/pdfium/linux-x64/lib/libpdfium.so"
+    })
+}
+
+fn motor() -> Motor {
+    Motor::cargar(&pdfium()).unwrap()
+}
+
+fn dibujar(d: &mut Documento, pagina: usize, ajuste: Ajuste) -> Mapa {
+    let e = encuadrar(d.hoja(pagina).unwrap(), ajuste, Posicion::Inicio, AREA);
+    d.dibujar(pagina, &e, AREA, &|| false).unwrap().unwrap()
+}
+
+/// Color RGB en una posición relativa, de 0 a 1.
+fn color(m: &Mapa, x: f32, y: f32) -> [u8; 3] {
+    let i = (y * m.alto as f32) as usize * m.ancho + (x * m.ancho as f32) as usize;
+    [m.pixeles[i * 4 + 2], m.pixeles[i * 4 + 1], m.pixeles[i * 4]]
+}
+
+fn oscuros(m: &Mapa) -> usize {
+    m.pixeles.chunks(4).filter(|p| p[0] < 128 && p[1] < 128 && p[2] < 128).count()
+}
+
+#[test]
+fn muestra_el_contenido_de_todos_los_documentos() {
+    let m = motor();
+    for (nombre, paginas) in [
+        ("factura.pdf", 1),
+        ("factura-sin-fuentes.pdf", 1),
+        ("escaneo.pdf", 1),
+        ("informe.pdf", 16),
+        ("largo.pdf", 800),
+    ] {
+        let mut d = m.abrir(&muestra(nombre)).unwrap();
+        assert_eq!(d.paginas(), paginas, "{nombre}");
+        let mapa = dibujar(&mut d, 0, Ajuste::Pagina);
+        // El centro del bloque magenta del patrón, y texto alrededor.
+        let c = color(&mapa, 245.0 / 595.3, 155.0 / 841.9);
+        assert!(c[0] > 230 && c[1] < 40 && c[2] > 230, "{nombre}: {c:?}");
+        assert!(oscuros(&mapa) > 3000, "{nombre}: {}", oscuros(&mapa));
+        assert!(color(&mapa, 0.01, 0.99)[0] > 225, "{nombre}: el papel es claro");
+    }
+}
+
+#[test]
+fn respeta_tamano_y_rotacion() {
+    let mut d = motor().abrir(&muestra("tamanos.pdf")).unwrap();
+    let hojas: Vec<(i32, i32)> = (0..d.paginas())
+        .map(|i| d.hoja(i).map(|(w, h)| (w.round() as i32, h.round() as i32)).unwrap())
+        .collect();
+    assert_eq!(
+        hojas,
+        [(595, 842), (842, 595), (612, 792), (420, 595), (227, 900), (2384, 3370), (243, 153)]
+    );
+    for i in 0..d.paginas() {
+        let m = dibujar(&mut d, i, Ajuste::Pagina);
+        // La esquina mide un 15 % del lado corto.
+        let (w, h) = d.hoja(i).unwrap();
+        let (x, y) = (0.05 * w.min(h) / w, 0.05 * w.min(h) / h);
+        let ([r, g, b], [r2, ..]) = (color(&m, x, y), color(&m, 1.0 - x, 1.0 - y));
+        assert!(r > 240 && (60..100).contains(&g) && b < 70, "página {i}: {r} {g} {b}");
+        assert!(r2 == 255, "página {i}: la esquina opuesta es blanca");
+    }
+}
+
+#[test]
+fn ampliar_solo_dibuja_lo_visible() {
+    let mut d = motor().abrir(&muestra("factura.pdf")).unwrap();
+    let m = dibujar(&mut d, 0, Ajuste::Zoom(32.0));
+    assert!(m.ancho <= 1000 && m.alto <= 1000);
+    // La parte ampliada coincide con la misma zona de la página entera: el bloque magenta.
+    let hoja = d.hoja(0).unwrap();
+    let k = 4.0 * AREA.natural();
+    let e = encuadrar(hoja, Ajuste::Zoom(4.0), Posicion::En(-200.0 * k, -140.0 * k), AREA);
+    let m = d.dibujar(0, &e, AREA, &|| false).unwrap().unwrap();
+    assert_eq!(color(&m, 0.05, 0.05), [255, 0, 255]);
+}
+
+#[test]
+fn los_campos_de_un_formulario_se_ven() {
+    let mut d = motor().abrir(&muestra("formulario.pdf")).unwrap();
+    let m = dibujar(&mut d, 0, Ajuste::Pagina);
+    // Dentro del campo: x de 155 a 300 y y de 125 a 148 puntos desde arriba.
+    let mut tinta = 0;
+    for i in 0..200 {
+        for j in 0..30 {
+            let c = color(&m, (155.0 + i as f32 * 0.7) / 595.3, (126.0 + j as f32 * 0.7) / 841.9);
+            tinta += (c[0] < 110) as u32;
+        }
+    }
+    assert!(tinta > 100, "{tinta}");
+}
+
+#[test]
+fn cada_problema_tiene_su_nombre() {
+    let m = motor();
+    let falla = |n: &str| m.abrir(&muestra(n)).err();
+    assert_eq!(falla("no-existe.pdf"), Some(Fallo::NoExiste));
+    assert_eq!(falla("vacio.pdf"), Some(Fallo::Vacio));
+    assert_eq!(falla("danado.pdf"), Some(Fallo::Danado));
+    assert_eq!(falla("protegido.pdf"), Some(Fallo::Protegido));
+    assert!(falla("").is_some(), "una carpeta no es un PDF");
+    let mut d = m.abrir(&muestra("factura.pdf")).unwrap();
+    assert_eq!(d.hoja(7).err(), Some(Fallo::Pagina(7)));
+    assert!(d.hoja(0).is_ok(), "una página que falla no arruina el documento");
+    drop((d, m));
+    let ajena = Motor::cargar(&muestra("factura.pdf")).err();
+    assert!(matches!(ajena, Some(Fallo::Motor(_))));
+}
+
+#[test]
+fn abre_rutas_con_espacios_y_unicode() {
+    let carpeta =
+        std::env::temp_dir().join(format!("pidi prueba ñandú 東京 {}", std::process::id()));
+    std::fs::create_dir_all(&carpeta).unwrap();
+    let ruta = carpeta.join("Factura № 1 – año 2026 😀.pdf");
+    std::fs::copy(muestra("factura.pdf"), &ruta).unwrap();
+    assert_eq!(motor().abrir(&ruta).unwrap().paginas(), 1);
+    std::fs::remove_dir_all(carpeta).unwrap();
+}
+
+#[test]
+fn abandona_un_dibujo_que_ya_no_interesa() {
+    let mut d = motor().abrir(&muestra("informe.pdf")).unwrap();
+    let e = encuadrar(d.hoja(0).unwrap(), Ajuste::Pagina, Posicion::Inicio, AREA);
+    assert!(d.dibujar(0, &e, AREA, &|| true).unwrap().is_none());
+    // Y el siguiente sale completo.
+    let m = d.dibujar(0, &e, AREA, &|| false).unwrap().unwrap();
+    assert!(oscuros(&m) > 3000);
+}
+
+fn pedido(pagina: usize) -> Pedido {
+    Pedido { pagina, ajuste: Ajuste::Pagina, posicion: Posicion::Inicio, area: AREA }
+}
+
+const ESPERA: Duration = Duration::from_secs(20);
+
+#[test]
+fn un_archivo_malo_no_impide_abrir_otro() {
+    let (tx, rx) = mpsc::channel();
+    let t = Trabajador::nuevo(pdfium(), move |r| _ = tx.send(r));
+    for malo in ["danado.pdf", "protegido.pdf", "no-existe.pdf"] {
+        let turno = t.abrir(muestra(malo), pedido(0));
+        let r = rx.recv_timeout(ESPERA).unwrap();
+        assert!(matches!(r, Respuesta::Fallo { .. }) && r.turno() == turno, "{malo}");
+        // Sin documento abierto, un pedido de página no responde nada.
+        t.pedir(pedido(0));
+        let turno = t.abrir(muestra("factura.pdf"), pedido(0));
+        let r = rx.recv_timeout(ESPERA).unwrap();
+        assert!(matches!(r, Respuesta::Abierto { paginas: 1, .. }) && r.turno() == turno);
+        let r = rx.recv_timeout(ESPERA).unwrap();
+        assert!(matches!(r, Respuesta::Pagina { .. }) && r.turno() == turno);
+    }
+}
+
+#[test]
+fn de_una_rafaga_queda_lo_ultimo() {
+    let (tx, rx) = mpsc::channel();
+    let t = Trabajador::nuevo(pdfium(), move |r| _ = tx.send(r));
+    let mut ultimo = 0;
+    for vuelta in 0..60 {
+        if vuelta % 20 == 0 {
+            t.abrir(muestra("informe.pdf"), pedido(0));
+        }
+        if vuelta == 50 {
+            t.abrir(muestra("largo.pdf"), pedido(0));
+        }
+        ultimo = t.pedir(pedido(if vuelta >= 50 { 700 + vuelta } else { vuelta % 16 }));
+        std::thread::sleep(Duration::from_millis(vuelta as u64 % 4));
+    }
+    let mut dibujadas = 0;
+    loop {
+        let r = rx.recv_timeout(ESPERA).expect("falta la última página");
+        assert!(r.turno() <= ultimo);
+        if let Respuesta::Pagina { turno, pagina, mapa, .. } = r {
+            dibujadas += 1;
+            if turno == ultimo {
+                assert_eq!(pagina, 759);
+                assert!(oscuros(&mapa) > 3000);
+                break;
+            }
+        }
+    }
+    assert!(dibujadas <= 60);
+    assert!(rx.recv_timeout(Duration::from_millis(100)).is_err(), "no queda nada pendiente");
+}

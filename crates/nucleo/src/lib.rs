@@ -1,0 +1,12 @@
+//! Lo que Pidi hace igual en todos los sistemas: abrir un PDF, calcular dónde va la página y
+//! dibujarla en un hilo aparte. La ventana de cada sistema vive en su propio programa.
+
+mod archivo;
+mod motor;
+mod pdfium;
+pub mod tiempos;
+mod trabajador;
+pub mod vista;
+
+pub use motor::{Documento, Fallo, Mapa, Motor};
+pub use trabajador::{Pedido, Respuesta, Trabajador};
