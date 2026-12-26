@@ -1,7 +1,11 @@
 //! La barra de arriba. Son controles comunes de Windows, así que los lectores de pantalla y el
 //! teclado los conocen; Pidi solo les pone los colores.
+//!
+//! El primer cuadro sale antes de crearlos, así que la ventana también sabe dibujarlos: mismo lugar y
+//! mismo dibujo, para que al aparecer no cambie nada.
 
 use crate::firmas::Firmante;
+use crate::lienzo::Lienzo;
 use crate::tema::{self, ACENTO, Tono};
 use crate::textos;
 use std::cell::{Cell, RefCell};
@@ -36,7 +40,7 @@ pub const FRANJA: u16 = 13;
 // Estilos de STATIC: el paquete `windows` los tiene en un módulo enorme que no hace falta.
 const SS_CENTER: i32 = 0x1;
 const SS_NOPREFIX: i32 = 0x80;
-const SS_CENTERIMAGE: i32 = 0x200;
+const SS_OWNERDRAW: i32 = 0xD;
 
 /// Número, lo que leen los lectores de pantalla y lo que se ve.
 const BOTONES: [(u16, &str, &str); 7] = [
@@ -52,7 +56,7 @@ const BOTONES: [(u16, &str, &str); 7] = [
 thread_local! {
     static ORIGINAL: Cell<WNDPROC> = const { Cell::new(None) };
     static ENCIMA: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
-    static ELEGIDO: Cell<u16> = const { Cell::new(0) };
+    static ESTADO: RefCell<Estado> = RefCell::default();
     static FIRMA: RefCell<Option<Firma>> = const { RefCell::new(None) };
     static LETRAS: Cell<Letras> = const { Cell::new(Letras::NINGUNA) };
 }
@@ -81,13 +85,44 @@ pub struct Estado {
     /// Desde uno; cero si no hay documento.
     pub pagina: usize,
     pub paginas: usize,
+    /// Si hay páginas después de las que se ven.
+    pub hay_mas: bool,
     pub zoom: Option<u32>,
     pub elegido: u16,
 }
 
+impl Estado {
+    fn activo(&self, id: u16) -> bool {
+        match id {
+            ABRIR => true,
+            ANTERIOR => self.pagina > 1,
+            SIGUIENTE => self.hay_mas,
+            _ => self.paginas > 0,
+        }
+    }
+
+    /// Lo que se escribe; los botones siempre dicen lo mismo.
+    fn texto(&self, id: u16) -> String {
+        let hay = self.paginas > 0;
+        match id {
+            CAMPO if hay => self.pagina.to_string(),
+            TOTAL if hay => format!("de {}", self.paginas),
+            ZOOM => self.zoom.map_or(String::new(), |z| format!("{z} %")),
+            _ => BOTONES.iter().find(|b| b.0 == id).map_or("", |b| b.2).into(),
+        }
+    }
+}
+
+/// Cómo se ve un control según lo que se esté haciendo con él.
+#[derive(Clone, Copy, Default)]
+struct Toque {
+    encima: bool,
+    apretado: bool,
+    foco: bool,
+}
+
 pub struct Barra {
     padre: HWND,
-    estado: Estado,
 }
 
 pub fn alto(ppp: u32) -> i32 {
@@ -108,31 +143,52 @@ pub struct Firma {
     pub firmantes: Rc<[Firmante]>,
 }
 
-/// Escribe la franja, o la quita. Es un botón de Windows con su texto, aunque Pidi lo dibuje: los
-/// lectores de pantalla lo leen. Apretarlo muestra el certificado.
-pub fn mostrar_franja(padre: HWND, firma: Option<Firma>) {
-    let c = control(padre, FRANJA);
-    let texto = firma.as_ref().map(|f| match f.detalle.as_str() {
-        "" => f.texto.clone(),
-        d => format!("{}. {d}", f.texto),
-    });
-    let hay_certificado = firma.as_ref().is_some_and(|f| !f.firmantes.is_empty());
+/// Cambia lo que dice la franja. Se ve en el próximo cuadro.
+pub fn decir_firma(firma: Option<Firma>) {
     FIRMA.set(firma);
-    if !hay_certificado && !c.is_invalid() && unsafe { GetFocus() } == c {
-        unsafe { _ = SetFocus(Some(padre)) };
-    }
-    match texto {
-        None if c.is_invalid() => {}
-        None => unsafe { _ = DestroyWindow(c) },
-        Some(t) if c.is_invalid() => crear_boton(padre, &t, FRANJA),
-        Some(t) => unsafe {
-            _ = SetWindowTextW(c, &HSTRING::from(t));
-            _ = InvalidateRect(Some(c), None, false);
-        },
-    }
+}
+
+/// Crea el control de la franja, o lo quita. Es un botón de Windows con su texto, aunque Pidi lo
+/// dibuje: los lectores de pantalla lo leen. Apretarlo muestra el certificado.
+pub fn poner_franja(padre: HWND, ancho: i32, ppp: u32) {
     let c = control(padre, FRANJA);
-    if !c.is_invalid() {
-        unsafe { _ = EnableWindow(c, hay_certificado) };
+    let Some((texto, hay_certificado)) = FIRMA.with_borrow(|f| {
+        let f = f.as_ref()?;
+        let texto = match f.detalle.as_str() {
+            "" => f.texto.clone(),
+            d => format!("{}. {d}", f.texto),
+        };
+        Some((texto, !f.firmantes.is_empty()))
+    }) else {
+        if !c.is_invalid() {
+            devolver_foco(padre, c);
+            unsafe { _ = DestroyWindow(c) };
+        }
+        return;
+    };
+    let nueva = c.is_invalid();
+    let c = if nueva { crear_boton(padre, &texto, FRANJA) } else { c };
+    if !hay_certificado {
+        devolver_foco(padre, c);
+    }
+    unsafe {
+        if !nueva {
+            _ = SetWindowTextW(c, &HSTRING::from(texto));
+        }
+        _ = EnableWindow(c, hay_certificado);
+    }
+    colocar_franja(padre, ancho, ppp);
+    if nueva {
+        mostrar_encima(c);
+    }
+}
+
+/// Un control apagado con el foco se tragaría el teclado.
+fn devolver_foco(padre: HWND, c: HWND) {
+    unsafe {
+        if GetFocus() == c {
+            _ = SetFocus(Some(padre));
+        }
     }
 }
 
@@ -159,24 +215,40 @@ pub fn elegir_firmante(padre: HWND, nombres: &[&str]) -> Option<usize> {
     }
 }
 
+fn lugar_franja(ancho: i32, ppp: u32) -> RECT {
+    RECT { left: 0, top: alto(ppp), right: ancho.max(1), bottom: alto(ppp) + alto_franja(ppp) }
+}
+
 pub fn colocar_franja(padre: HWND, ancho: i32, ppp: u32) {
-    let c = control(padre, FRANJA);
+    colocar_en(control(padre, FRANJA), &lugar_franja(ancho, ppp));
+}
+
+/// Mueve un control sin tocar la pantalla: lo que había debajo lo pinta la ventana.
+fn colocar_en(c: HWND, r: &RECT) {
     if !c.is_invalid() {
-        letras(ppp);
-        unsafe { _ = MoveWindow(c, 0, alto(ppp), ancho.max(1), alto_franja(ppp), true) };
+        let modo = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW;
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        unsafe {
+            _ = SetWindowPos(c, None, r.left, r.top, w, h, modo);
+            _ = InvalidateRect(Some(c), None, false);
+        }
     }
 }
 
-fn color_de_franja() -> tema::Franja {
-    FIRMA.with_borrow(|f| f.as_ref().map_or(Tono::Neutro, |f| f.tono)).colores()
+/// Lo muestra sin borrar lo que hay: en ese lugar la ventana ya dibujó lo mismo.
+fn mostrar_encima(c: HWND) {
+    let modo = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+    unsafe {
+        _ = SetWindowPos(c, None, 0, 0, 0, 0, modo | SWP_SHOWWINDOW | SWP_NOREDRAW);
+        _ = InvalidateRect(Some(c), None, false);
+    }
 }
 
 /// Un icono, el texto en negrita y el detalle más suave, centrados. Si no caben, se corta el detalle.
-fn pintar_franja(d: &DRAWITEMSTRUCT) {
+fn pintar_franja(dc: HDC, r: RECT, toque: Toque) {
     let Some(f) = FIRMA.with_borrow(Clone::clone) else { return };
     let (t, l) = (f.tono.colores(), LETRAS.get());
     let k = |v: i32| v * l.ppp as i32 / 96;
-    let (dc, r) = (d.hDC, d.rcItem);
     let (icono, aire, margen) = (k(17), k(9), k(18));
     let mut partes = [(&f.texto, l.firma, t.texto), (&f.detalle, l.detalle, t.detalle)]
         .map(|(t, l, c)| (t.encode_utf16().collect::<Vec<u16>>(), l, c));
@@ -208,8 +280,7 @@ fn pintar_franja(d: &DRAWITEMSTRUCT) {
         }
         SelectObject(dc, antes);
         // Con el ratón o el teclado encima, se nota que se puede apretar.
-        let foco = d.itemState.0 & ODS_FOCUS.0 != 0 && d.itemState.0 & ODS_NOFOCUSRECT.0 == 0;
-        if ENCIMA.get() == d.hwndItem || foco {
+        if toque.encima || toque.foco {
             SetDCBrushColor(dc, t.icono);
             let alto = k(2).max(1);
             FillRect(dc, &RECT { top: r.bottom - alto, ..r }, HBRUSH(GetStockObject(DC_BRUSH).0));
@@ -292,7 +363,8 @@ fn letra_de(pixeles: i32, peso: i32) -> HFONT {
     }
 }
 
-fn letras(ppp: u32) -> Letras {
+/// Las letras para esa pantalla. Si es otra, los controles pasan a usarlas.
+fn letras(padre: HWND, ppp: u32) -> Letras {
     let antes = LETRAS.get();
     if antes.ppp == ppp {
         return antes;
@@ -307,22 +379,31 @@ fn letras(ppp: u32) -> Letras {
         detalle: letra_de(14 * ppp as i32 / 96, 400),
     };
     LETRAS.set(l);
+    for id in ABRIR..=FRANJA {
+        poner_letra(control(padre, id), id);
+    }
+    for f in [antes.normal, antes.fuerte, antes.signo, antes.titulo, antes.firma, antes.detalle] {
+        unsafe { _ = DeleteObject(f.into()) };
+    }
     l
 }
 
-fn soltar(l: Letras) {
-    for f in [l.normal, l.fuerte, l.signo, l.titulo, l.firma, l.detalle] {
-        unsafe { _ = DeleteObject(f.into()) };
+fn poner_letra(c: HWND, id: u16) {
+    let l = LETRAS.get();
+    let f = if id == AVISO_TITULO { l.titulo } else { l.normal };
+    if !c.is_invalid() {
+        unsafe { SendMessageW(c, WM_SETFONT, Some(WPARAM(f.0 as usize)), Some(LPARAM(0))) };
     }
 }
 
+/// Nace oculto: se muestra cuando ya está en su lugar.
 fn crear(padre: HWND, clase: PCWSTR, texto: &str, estilo: i32, id: u16) -> HWND {
-    unsafe {
+    let c = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             clase,
             &HSTRING::from(texto),
-            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(estilo as u32),
+            WS_CHILD | WINDOW_STYLE(estilo as u32),
             0,
             0,
             0,
@@ -333,113 +414,99 @@ fn crear(padre: HWND, clase: PCWSTR, texto: &str, estilo: i32, id: u16) -> HWND 
             None,
         )
         .unwrap_or_default()
-    }
+    };
+    poner_letra(c, id);
+    c
 }
 
-fn crear_boton(padre: HWND, nombre: &str, id: u16) {
+fn crear_boton(padre: HWND, nombre: &str, id: u16) -> HWND {
     let b = crear(padre, w!("BUTTON"), nombre, BS_OWNERDRAW, id);
     unsafe {
         let p = SetWindowLongPtrW(b, GWLP_WNDPROC, procedimiento_boton as *const () as isize);
         // SAFETY: es el procedimiento que la clase BUTTON tenía puesto.
         ORIGINAL.set(std::mem::transmute::<isize, WNDPROC>(p));
     }
+    b
+}
+
+/// Dónde va cada control a lo ancho de la ventana.
+fn lugares(ancho: i32, ppp: u32) -> [(u16, RECT); 10] {
+    let k = |v: i32| v * ppp as i32 / 96;
+    let total = ancho * 96 / ppp as i32;
+    let derecha = total - 8;
+    // La navegación va al centro, pero sin tocar los grupos de los lados.
+    let medio = (total / 2 - 106).clamp(80, (derecha - 254 - 222).max(80));
+    [
+        (ABRIR, 8, 62),
+        (ANTERIOR, medio, 32),
+        (CAMPO, medio + 40, 44),
+        (TOTAL, medio + 90, 84),
+        (SIGUIENTE, medio + 180, 32),
+        (ALEJAR, derecha - 254, 32),
+        (ZOOM, derecha - 220, 54),
+        (ACERCAR, derecha - 164, 32),
+        (ANCHO, derecha - 126, 62),
+        (PAGINA, derecha - 62, 62),
+    ]
+    .map(|(id, x, w)| {
+        // El campo de una línea escribe pegado arriba: se le da justo el alto de la letra.
+        let h = k(if id == CAMPO { 18 } else { 30 });
+        let (x, y) = (k(x), (k(ALTO) - h) / 2);
+        (id, RECT { left: x, top: y, right: x + k(w), bottom: y + h })
+    })
 }
 
 impl Barra {
-    pub fn nueva(padre: HWND) -> Self {
-        let centro = SS_CENTER | SS_CENTERIMAGE;
+    pub fn nueva(padre: HWND, ancho: i32, ppp: u32, estado: Estado) -> Self {
+        letras(padre, ppp);
         for (id, nombre, _) in BOTONES {
             crear_boton(padre, nombre, id);
         }
         let campo = crear(padre, w!("EDIT"), "", ES_CENTER | ES_NUMBER, CAMPO);
         unsafe { SendMessageW(campo, EM_SETLIMITTEXT, Some(WPARAM(7)), None) };
-        crear(padre, w!("STATIC"), "", centro, TOTAL);
-        crear(padre, w!("STATIC"), "", centro, ZOOM);
-        let b = Self { padre, estado: Estado::default() };
+        crear(padre, w!("STATIC"), "", SS_OWNERDRAW, TOTAL);
+        crear(padre, w!("STATIC"), "", SS_OWNERDRAW, ZOOM);
+        ESTADO.set(estado);
+        let b = Self { padre };
+        b.colocar(ancho, ppp);
         b.escribir();
+        for id in ABRIR..=PAGINA {
+            mostrar_encima(control(padre, id));
+        }
         b
     }
 
-    /// Reparte los controles a lo ancho de la ventana.
     pub fn colocar(&self, ancho: i32, ppp: u32) {
-        let viejas = LETRAS.get();
-        let l = letras(ppp);
-        let k = |v: i32| v * ppp as i32 / 96;
-        let (h, y) = (k(30), (k(ALTO) - k(30)) / 2);
-        let poner = |id: u16, x: i32, w: i32| unsafe {
-            let c = control(self.padre, id);
-            _ = MoveWindow(c, k(x), y, k(w), h, true);
-        };
-        let total = ancho * 96 / ppp as i32;
-        poner(ABRIR, 8, 62);
-        let derecha = total - 8;
-        poner(PAGINA, derecha - 62, 62);
-        poner(ANCHO, derecha - 126, 62);
-        poner(ACERCAR, derecha - 164, 32);
-        poner(ZOOM, derecha - 220, 54);
-        poner(ALEJAR, derecha - 254, 32);
-        // La navegación va al centro, pero sin tocar los grupos de los lados.
-        let medio = (total / 2 - 106).clamp(80, (derecha - 254 - 222).max(80));
-        poner(ANTERIOR, medio, 32);
-        poner(TOTAL, medio + 90, 84);
-        poner(SIGUIENTE, medio + 180, 32);
-        unsafe {
-            for id in ABRIR..=PAGINA {
-                let c = control(self.padre, id);
-                let f = Some(WPARAM(l.normal.0 as usize));
-                SendMessageW(c, WM_SETFONT, f, Some(LPARAM(1)));
-            }
-            // El campo de una línea escribe pegado arriba: se le da justo el alto de la letra.
-            let alto_letra = k(18);
-            let c = control(self.padre, CAMPO);
-            let arriba = (k(ALTO) - alto_letra) / 2;
-            _ = MoveWindow(c, k(medio + 40), arriba, k(44), alto_letra, true);
-        }
-        if viejas.ppp != ppp {
-            soltar(viejas);
+        letras(self.padre, ppp);
+        for (id, r) in lugares(ancho, ppp) {
+            colocar_en(control(self.padre, id), &r);
         }
     }
 
     pub fn mostrar(&mut self, e: Estado) {
-        if e != self.estado {
-            self.estado = e;
+        if ESTADO.with_borrow(|antes| *antes != e) {
+            ESTADO.set(e);
             self.escribir();
         }
     }
 
     /// Vuelve a poner el número de la página que se ve.
     pub fn escribir(&self) {
-        let e = &self.estado;
-        let hay = e.paginas > 0;
-        let poner = |id: u16, texto: String| unsafe {
-            _ = SetWindowTextW(control(self.padre, id), &HSTRING::from(texto));
-        };
-        poner(CAMPO, if hay { e.pagina.to_string() } else { String::new() });
-        poner(TOTAL, if hay { format!("de {}", e.paginas) } else { String::new() });
-        poner(ZOOM, e.zoom.map_or(String::new(), |z| format!("{z} %")));
-        let activos = [
-            (ANTERIOR, e.pagina > 1),
-            (CAMPO, hay),
-            (SIGUIENTE, hay && e.pagina < e.paginas),
-            (ALEJAR, hay),
-            (ACERCAR, hay),
-            (ANCHO, hay),
-            (PAGINA, hay),
-        ];
-        unsafe {
-            for (id, activo) in activos {
-                let c = control(self.padre, id);
-                // Un control apagado con el foco se tragaría el teclado.
-                if !activo && GetFocus() == c {
-                    _ = SetFocus(Some(self.padre));
-                }
-                _ = EnableWindow(c, activo);
+        let e = ESTADO.with_borrow(Clone::clone);
+        for id in [CAMPO, TOTAL, ZOOM] {
+            unsafe {
+                _ = SetWindowTextW(control(self.padre, id), &HSTRING::from(e.texto(id)));
             }
-            if ELEGIDO.replace(e.elegido) != e.elegido {
-                for id in [ANCHO, PAGINA] {
-                    _ = InvalidateRect(Some(control(self.padre, id)), None, false);
+        }
+        for id in ABRIR..=PAGINA {
+            let c = control(self.padre, id);
+            if !matches!(id, TOTAL | ZOOM) {
+                if !e.activo(id) {
+                    devolver_foco(self.padre, c);
                 }
+                unsafe { _ = EnableWindow(c, e.activo(id)) };
             }
+            unsafe { _ = InvalidateRect(Some(c), None, false) };
         }
     }
 }
@@ -479,32 +546,36 @@ pub fn tabular(padre: HWND, atras: bool) {
     }
 }
 
-/// Lo que la barra tiene de fondo: su color y el marco del campo.
-pub fn pintar_fondo(dc: HDC, padre: HWND, ancho: i32, ppp: u32, con_franja: bool) {
+/// Dibuja la barra entera y la franja, estén o no sus controles.
+pub fn pintar(dc: HDC, padre: HWND, ancho: i32, ppp: u32, e: &Estado) {
+    letras(padre, ppp);
     let t = tema::actual();
     let k = |v: i32| v * ppp as i32 / 96;
-    unsafe {
-        let r = RECT { left: 0, top: 0, right: ancho, bottom: alto(ppp) };
-        FillRect(dc, &r, t.pincel_barra);
-        if con_franja {
-            let r = RECT { top: r.bottom, bottom: r.bottom + alto_franja(ppp), ..r };
-            SetDCBrushColor(dc, color_de_franja().fondo);
-            FillRect(dc, &r, HBRUSH(GetStockObject(DC_BRUSH).0));
+    let toque = |id| {
+        let c = control(padre, id);
+        Toque { encima: !c.is_invalid() && ENCIMA.get() == c, ..Toque::default() }
+    };
+    let r = RECT { left: 0, top: 0, right: ancho, bottom: alto(ppp) };
+    let barra = Lienzo::nuevo(dc, r, |dc| {
+        unsafe { FillRect(dc, &r, t.pincel_barra) };
+        for (id, r) in lugares(ancho, ppp) {
+            if id == CAMPO {
+                let (x, y) = (k(4), k(5));
+                let marco = RECT {
+                    left: r.left - x,
+                    top: r.top - y,
+                    right: r.right + x,
+                    bottom: r.bottom + y,
+                };
+                redondo(dc, marco, k(6), t.barra, t.borde);
+            }
+            pintar_pieza(dc, r, id, e, toque(id));
         }
-        let c = campo(padre);
-        let mut r = RECT::default();
-        if !c.is_invalid() && GetWindowRect(c, &mut r).is_ok() {
-            let mut p = [POINT { x: r.left, y: r.top }, POINT { x: r.right, y: r.bottom }];
-            MapWindowPoints(None, Some(padre), &mut p);
-            let (x, w) = (k(4), k(5));
-            redondo(
-                dc,
-                RECT { left: p[0].x - x, top: p[0].y - w, right: p[1].x + x, bottom: p[1].y + w },
-                k(6),
-                t.barra,
-                t.borde,
-            );
-        }
+    });
+    barra.entregar(dc);
+    if FIRMA.with_borrow(Option::is_some) {
+        let r = lugar_franja(ancho, ppp);
+        Lienzo::nuevo(dc, r, |dc| pintar_franja(dc, r, toque(FRANJA))).entregar(dc);
     }
 }
 
@@ -520,46 +591,67 @@ fn redondo(dc: HDC, r: RECT, radio: i32, relleno: COLORREF, borde: COLORREF) {
     }
 }
 
-/// Dibuja un botón o la franja: lo que Windows deja en manos de Pidi.
+/// Dibuja lo que Windows deja en manos de Pidi: los botones, los textos y la franja.
 pub fn pintar_control(d: &DRAWITEMSTRUCT) {
-    let id = d.CtlID as u16;
-    if id == FRANJA {
-        return pintar_franja(d);
-    }
-    let Some((_, _, texto)) = BOTONES.iter().find(|b| b.0 == id) else { return };
-    let t = tema::actual();
-    let l = LETRAS.get();
     let tiene = |e: ODS_FLAGS| d.itemState.0 & e.0 != 0;
-    let apagado = tiene(ODS_DISABLED);
-    let elegido = ELEGIDO.get() == id;
-    let relleno = if tiene(ODS_SELECTED) || elegido {
-        t.elegido
-    } else if ENCIMA.get() == d.hwndItem && !apagado {
-        t.encima
-    } else {
-        t.barra
+    let toque = Toque {
+        encima: ENCIMA.get() == d.hwndItem,
+        apretado: tiene(ODS_SELECTED),
+        foco: tiene(ODS_FOCUS) && !tiene(ODS_NOFOCUSRECT),
     };
-    let con_foco = tiene(ODS_FOCUS) && !tiene(ODS_NOFOCUSRECT);
-    let borde = if con_foco { ACENTO } else { relleno };
-    let signo = texto.chars().count() == 1;
-    let fuente = match (signo, elegido) {
-        (true, _) => l.signo,
-        (false, true) => l.fuerte,
-        (false, false) => l.normal,
-    };
-    let mut r = d.rcItem;
-    let mut texto: Vec<u16> = texto.encode_utf16().collect();
-    unsafe {
-        FillRect(d.hDC, &r, t.pincel_barra);
-        redondo(d.hDC, r, 8 * l.ppp as i32 / 96, relleno, borde);
-        let antes = SelectObject(d.hDC, fuente.into());
-        SetBkMode(d.hDC, TRANSPARENT);
-        SetTextColor(d.hDC, if apagado { t.borde } else { t.texto });
-        if signo {
-            r.bottom -= 4 * l.ppp as i32 / 96; // los signos cuelgan un poco
+    let (id, r) = (d.CtlID as u16, d.rcItem);
+    let l = Lienzo::nuevo(d.hDC, r, |dc| match id {
+        FRANJA => pintar_franja(dc, r, toque),
+        _ => {
+            unsafe { FillRect(dc, &r, tema::actual().pincel_barra) };
+            ESTADO.with_borrow(|e| pintar_pieza(dc, r, id, e, toque));
         }
-        DrawTextW(d.hDC, &mut texto, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(d.hDC, antes);
+    });
+    l.entregar(d.hDC);
+}
+
+/// Un control de la barra, sobre un fondo ya pintado.
+fn pintar_pieza(dc: HDC, mut r: RECT, id: u16, e: &Estado, toque: Toque) {
+    let (t, l) = (tema::actual(), LETRAS.get());
+    let texto = e.texto(id);
+    let mut color = t.texto;
+    let mut modo = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+    let mut fuente = l.normal;
+    match id {
+        CAMPO => modo = DT_CENTER | DT_SINGLELINE | DT_NOPREFIX,
+        TOTAL | ZOOM => color = t.apagado,
+        _ => {
+            let (activo, elegido) = (e.activo(id), e.elegido == id);
+            let relleno = if toque.apretado || elegido {
+                t.elegido
+            } else if toque.encima && activo {
+                t.encima
+            } else {
+                t.barra
+            };
+            let borde = if toque.foco { ACENTO } else { relleno };
+            redondo(dc, r, 8 * l.ppp as i32 / 96, relleno, borde);
+            if !activo {
+                color = t.borde;
+            }
+            if texto.chars().count() == 1 {
+                fuente = l.signo;
+                r.bottom -= 4 * l.ppp as i32 / 96; // los signos cuelgan un poco
+            } else if elegido {
+                fuente = l.fuerte;
+            }
+        }
+    }
+    let mut texto: Vec<u16> = texto.encode_utf16().collect();
+    if texto.is_empty() {
+        return; // un `Vec` vacío no apunta a nada, y `DrawTextW` lo lee igual
+    }
+    unsafe {
+        let antes = SelectObject(dc, fuente.into());
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, color);
+        DrawTextW(dc, &mut texto, &mut r, modo);
+        SelectObject(dc, antes);
     }
 }
 
@@ -582,6 +674,8 @@ extern "system" fn procedimiento_boton(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             ENCIMA.set(HWND::default());
             pintar(h);
         }
+        // Se pinta entero: borrarlo antes sería un parpadeo.
+        WM_ERASEBKGND => return LRESULT(1),
         WM_SETCURSOR if unsafe { GetDlgCtrlID(h) } == FRANJA as i32 => unsafe {
             SetCursor(LoadCursorW(None, IDC_HAND).ok());
             return LRESULT(1);
@@ -604,7 +698,8 @@ pub fn avisar(padre: HWND, aviso: Option<(&str, &str)>) {
             None if c.is_invalid() => {}
             None => unsafe { _ = DestroyWindow(c) },
             Some(t) if c.is_invalid() => {
-                crear(padre, w!("STATIC"), t, SS_CENTER | SS_NOPREFIX, id);
+                let c = crear(padre, w!("STATIC"), t, SS_CENTER | SS_NOPREFIX, id);
+                unsafe { _ = ShowWindow(c, SW_SHOWNA) };
             }
             Some(t) => unsafe { _ = SetWindowTextW(c, &HSTRING::from(t)) },
         }
@@ -612,21 +707,24 @@ pub fn avisar(padre: HWND, aviso: Option<(&str, &str)>) {
 }
 
 pub fn colocar_aviso(padre: HWND, ancho: i32, alto: i32, ppp: u32) {
-    let l = letras(ppp);
+    letras(padre, ppp);
     let k = |v: i32| v * ppp as i32 / 96;
-    let (w, x) = (ancho - k(48), k(24));
+    let (left, right) = (k(24), (ancho - k(24)).max(k(24) + 1));
     let y = (alto - k(ALTO)) * 2 / 5 + k(ALTO) - k(40);
+    for (id, top, h) in [(AVISO_TITULO, y, k(36)), (AVISO_DETALLE, y + k(44), k(110))] {
+        colocar_en(control(padre, id), &RECT { left, top, right, bottom: top + h });
+    }
+}
+
+/// En el lugar de una página que no se pudo dibujar.
+pub fn pintar_mala(dc: HDC, mut r: RECT, pagina: usize) {
+    let mut texto: Vec<u16> = textos::pagina_mala(pagina).encode_utf16().collect();
     unsafe {
-        for (id, fuente, arriba, h) in
-            [(AVISO_TITULO, l.titulo, y, k(36)), (AVISO_DETALLE, l.normal, y + k(44), k(110))]
-        {
-            let c = control(padre, id);
-            if !c.is_invalid() {
-                _ = MoveWindow(c, x, arriba, w.max(1), h, true);
-                let f = Some(WPARAM(fuente.0 as usize));
-                SendMessageW(c, WM_SETFONT, f, Some(LPARAM(1)));
-            }
-        }
+        let antes = SelectObject(dc, LETRAS.get().normal.into());
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, tema::SOBRE_PAPEL);
+        DrawTextW(dc, &mut texto, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(dc, antes);
     }
 }
 

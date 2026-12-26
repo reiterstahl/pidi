@@ -47,7 +47,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 15
 
 **If it doesn't help you read the page, it stays out.**
 
-- Open, read, jump, zoom, close. That's all.
+- Open, read, jump, zoom, print, close. That's all.
 - No editing, no accounts, no cloud.
 - Your documents never leave your computer. Pidi only goes online to [confirm a digital signature](#digital-signatures).
 - Nothing may delay the first page. Not even our own logo.
@@ -57,6 +57,8 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 15
 - **Straight to reading:** the window appears with the page already drawn, not empty.
 - **Readable from the start:** it opens on the whole page or, if the text would be too small, on its full width.
 - **Zoom:** from 5% to 3200%, towards the cursor. Memory use does not grow with zoom: only what you see is drawn.
+- **Your way:** right-click to see one page or two, one screen at a time or continuously. Pidi remembers it.
+- **Print** with <kbd>P</kbd>, using the Windows dialog. You can keep reading while it prints.
 - **Long documents:** jump to any page. The file is read in parts instead of being loaded whole.
 - **Any page:** different sizes in the same document, rotated pages and filled-in forms.
 - **Digital signatures:** if the document is signed, a strip tells you who signed it and whether anything changed since, and a click opens the certificate. [What each color means](#digital-signatures).
@@ -64,16 +66,16 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 15
 - **Light or dark**, following Windows.
 - **Keyboard and screen readers:** the toolbar uses native Windows controls.
 
-Not there yet: passwords, continuous scrolling, and searching or selecting text.
+Not there yet: passwords, and searching or selecting text.
 
 ## Status
 
-**Prototype:** version 0.1.3, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
+**Prototype:** version 0.2.0, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
 
 There is no published download yet. [Build it](#build) and you get two:
 
-- **Installer**, `Instalar-Pidi-0.1.3.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
-- **Portable version**, `Pidi-portable-0.1.3.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
+- **Installer**, `Instalar-Pidi-0.2.0.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
+- **Portable version**, `Pidi-portable-0.2.0.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
 
 ## Controls
 
@@ -85,7 +87,9 @@ There is no published download yet. [Build it](#build) and you get two:
 | Go to a page | <kbd>Ctrl</kbd>+<kbd>G</kbd>, number, <kbd>Enter</kbd> | Click the page number |
 | Zoom | <kbd>+</kbd> <kbd>-</kbd> | <kbd>Ctrl</kbd>+wheel |
 | Whole page / actual size / full width | <kbd>0</kbd> / <kbd>1</kbd> / <kbd>2</kbd> | Página and Ancho buttons |
-| Move around a zoomed page | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Drag |
+| Move around a page larger than the window | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Drag with the hand |
+| Choose how pages are shown | <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
+| Print | <kbd>P</kbd> | Right-click |
 | Open another document | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
 | Move through the toolbar | <kbd>Tab</kbd> | |
 | Close | <kbd>Ctrl</kbd>+<kbd>W</kbd> | |
@@ -117,9 +121,10 @@ These are design choices. How much each one helps still has to be measured.
 2. **The first frame doesn't wait for the graphics card.** It is drawn with GDI.
 3. **The window is never blocked.** PDFium works on its own thread, and the window never waits for it.
 4. **No queue.** Only the latest request matters. A page you already left is abandoned halfway through.
-5. **The toolbar comes after the page.** It is built once the first frame is out.
+5. **Whatever isn't reading comes later.** The first frame includes a drawing of the toolbar, but its buttons are created once that frame is out. Coming to the front, which is slow on Windows, waits too.
 6. **It doesn't ask for what it doesn't need.** PDFium asks for every installed font before the first page. Pidi avoids that unless the document names an uncommon one.
 7. **The window gets ready under cover.** When the page arrives, it only has to be painted.
+8. **When resizing, it draws first.** The window grows once the sharp page is ready.
 
 ## Security and privacy
 
@@ -141,7 +146,9 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Signatures | Sixteen documents: valid, long-term, altered, forged, with additions, expired, revoked, and from an unknown authority | Pass on Windows Server |
 | Disguised changes | More than twenty ways to change a signed document and pass it off as a timestamp: none turns green | Pass |
 | Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass on Windows Server. Updating the list of authorities still has to be tested |
-| Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, recovers from errors, uses only the keyboard | Pass |
+| Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, recovers from errors, changes the page layout, drags, uses only the keyboard | Pass |
+| Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, and pages of different sizes and rotations | Pass on Windows Server. Still to be tested on paper |
+| Flicker | Records every frame on screen over 18 openings: none half drawn | Pass on Windows Server |
 | Installer | Installs, opens a PDF by file type, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine. Still to be tested on Windows |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |
 | Real Windows | Opens, navigates, zooms, maximizes and closes on Windows 11, at 4K and 150% scaling | Passes |
@@ -195,12 +202,12 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Benchmark tool and sample documents
 - [x] First tests on real Windows
 - [x] Recognize signed documents
+- [x] Continuous and two-page views, and printing
 - [ ] First full comparison, with aligned windows
 - [ ] Passwords
-- [ ] Continuous scrolling
 - [ ] Searching and selecting text
 - [ ] Interface in English
-- [ ] Installer and default reader
+- [ ] Default reader, tested on Windows
 - [ ] macOS version
 
 ## License

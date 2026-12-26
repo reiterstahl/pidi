@@ -4,12 +4,14 @@ use crate::archivo::{Lector, pedir};
 use crate::firmas::Firma;
 use crate::fuentes;
 use crate::pdfium::*;
-use crate::tiempos::marcar;
-use crate::vista::{Area, Encuadre};
+use crate::tiempos::{marcar, marcar_en};
+use crate::vista::{Pieza, Puesto};
+use std::collections::HashMap;
 use std::ffi::{c_int, c_ulong, c_void};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 /// PDFium guarda su estado en variables globales: hay uno por proceso.
 static UNICO: Mutex<()> = Mutex::new(());
@@ -32,9 +34,9 @@ pub enum Fallo {
     Motor(String),
 }
 
-/// Parte visible de una página, en BGRX y con las filas de arriba hacia abajo.
+/// Un pedazo dibujado de una página, en BGRX y con las filas de arriba hacia abajo.
 pub struct Mapa {
-    /// Lugar en la ventana.
+    /// Dónde empieza, desde la esquina de la página.
     pub x: i32,
     pub y: i32,
     pub ancho: usize,
@@ -87,7 +89,8 @@ impl Motor {
             doc: std::ptr::null_mut(),
             formulario: std::ptr::null_mut(),
             acciones: Box::new(AccionesDeFormulario { version: 1, nada: [0; 48] }),
-            pagina: None,
+            abiertas: Vec::new(),
+            tamanos: HashMap::new(),
             paginas: 0,
             firmado: false,
             lector,
@@ -110,6 +113,9 @@ fn de_lectura(e: std::io::Error) -> Fallo {
     }
 }
 
+/// Cuántas páginas interpretadas se guardan: las que se ven juntas y alguna más.
+const ABIERTAS: usize = 6;
+
 struct Pagina {
     numero: usize,
     puntero: Puntero,
@@ -122,8 +128,10 @@ pub struct Documento {
     formulario: Puntero,
     /// PDFium conserva el puntero mientras exista el formulario.
     acciones: Box<AccionesDeFormulario>,
-    /// Solo la que se está viendo: así el zoom no la vuelve a interpretar.
-    pagina: Option<Pagina>,
+    /// Las últimas que se vieron, la más nueva al final: así ni el zoom ni ir de una a otra las vuelve
+    /// a interpretar.
+    abiertas: Vec<Pagina>,
+    tamanos: HashMap<usize, (f32, f32)>,
     paginas: usize,
     firmado: bool,
     lector: Box<Lector>,
@@ -170,7 +178,7 @@ impl Documento {
     }
 
     fn desconectar(&mut self) {
-        self.soltar_pagina();
+        self.soltar_paginas(0);
         let api = &self.biblioteca.api;
         unsafe {
             if !self.formulario.is_null() {
@@ -238,13 +246,32 @@ impl Documento {
         self.paginas
     }
 
+    /// Si el autor permite imprimirlo.
+    pub fn imprimible(&self) -> bool {
+        unsafe { (self.biblioteca.api.FPDF_GetDocPermissions)(self.doc) & PERMISO_IMPRIMIR != 0 }
+    }
+
+    /// Lo mismo que `hoja`, pero sin interpretar la página.
+    pub fn tamano(&mut self, numero: usize) -> Option<(f32, f32)> {
+        if let Some(t) = self.tamanos.get(&numero) {
+            return Some(*t);
+        }
+        let mut t = Tamano::default();
+        let indice = c_int::try_from(numero).ok()?;
+        let api = &self.biblioteca.api;
+        // SAFETY: el documento está abierto, y PDFium revisa que el índice exista.
+        let bien = unsafe { (api.FPDF_GetPageSizeByIndexF)(self.doc, indice, &mut t) } != 0;
+        bien.then(|| *self.tamanos.entry(numero).or_insert((t.ancho, t.alto)))
+    }
+
     /// Tamaño de una página en puntos, ya girada.
     pub fn hoja(&mut self, numero: usize) -> Result<(f32, f32), Fallo> {
         self.completar_fuentes()?;
-        if let Some(p) = &self.pagina
-            && p.numero == numero
-        {
-            return Ok(p.hoja);
+        if let Some(i) = self.abiertas.iter().position(|p| p.numero == numero) {
+            let p = self.abiertas.remove(i);
+            let hoja = p.hoja;
+            self.abiertas.push(p);
+            return Ok(hoja);
         }
         let hoja = self.interpretar(numero)?;
         if fuentes::falta_la_lista() {
@@ -255,7 +282,7 @@ impl Documento {
     }
 
     fn interpretar(&mut self, numero: usize) -> Result<(f32, f32), Fallo> {
-        self.soltar_pagina();
+        self.soltar_paginas(ABIERTAS - 1);
         let api = &self.biblioteca.api;
         let indice = c_int::try_from(numero).map_err(|_| Fallo::Pagina(numero))?;
         // SAFETY: el documento está abierto, y PDFium revisa que el índice exista.
@@ -268,44 +295,44 @@ impl Documento {
                 (api.FORM_OnAfterLoadPage)(puntero, self.formulario);
             }
             let hoja = ((api.FPDF_GetPageWidthF)(puntero), (api.FPDF_GetPageHeightF)(puntero));
-            self.pagina = Some(Pagina { numero, puntero, hoja });
+            self.abiertas.push(Pagina { numero, puntero, hoja });
             Ok(hoja)
         }
     }
 
-    /// Dibuja lo que se ve de la página. `None` si `parar` lo pidió por el camino.
+    /// Dibuja ese pedazo de la página. `None` si `parar` lo pidió por el camino.
     pub fn dibujar(
         &mut self,
-        numero: usize,
-        e: &Encuadre,
-        area: Area,
+        puesto: &Puesto,
+        pieza: &Pieza,
         parar: &dyn Fn() -> bool,
     ) -> Result<Option<Mapa>, Fallo> {
-        let mapa = self.dibujar_una_vez(numero, e, area, parar)?;
+        let mapa = self.dibujar_una_vez(puesto, pieza, parar)?;
         if mapa.is_some() && fuentes::falta_la_lista() {
-            return self.dibujar_una_vez(numero, e, area, parar);
+            return self.dibujar_una_vez(puesto, pieza, parar);
         }
         Ok(mapa)
     }
 
     fn dibujar_una_vez(
         &mut self,
-        numero: usize,
-        e: &Encuadre,
-        area: Area,
+        &Puesto { pagina: numero, lugar: e }: &Puesto,
+        p: &Pieza,
         parar: &dyn Fn() -> bool,
     ) -> Result<Option<Mapa>, Fallo> {
         self.hoja(numero)?;
-        let puntero = self.pagina.as_ref().unwrap().puntero;
+        marcar("pagina_interpretada");
+        let inicio = Instant::now();
+        let puntero = self.abiertas.last().unwrap().puntero;
         let api = &self.biblioteca.api;
-        let (x, y, ancho, alto) = e.visible(area);
+        let (x, y, ancho, alto) = (p.x, p.y, p.ancho.max(0) as usize, p.alto.max(0) as usize);
         let mut m = Mapa { x, y, ancho, alto, pixeles: vec![0xFF; ancho * alto * 4] };
         if m.pixeles.is_empty() {
             return Ok(Some(m));
         }
         let mut pausa =
             Pausa { version: 1, conviene, quien: (&raw const parar).cast_mut().cast::<c_void>() };
-        let (px, py) = (e.x - x, e.y - y);
+        let (px, py) = (-x, -y);
         // SAFETY: `pixeles` mide `ancho * 4 * alto` y vive más que el mapa de PDFium; `pausa` y lo
         // que apunta viven más que el dibujo, que se cierra antes de salir.
         unsafe {
@@ -349,15 +376,64 @@ impl Documento {
             }
             (api.FPDFBitmap_Destroy)(destino);
             match estado {
-                DIBUJO_LISTO => Ok(Some(m)),
+                DIBUJO_LISTO => {
+                    // Recién ahora se sabe que este dibujo se terminó.
+                    marcar_en("dibujo_inicio", Some(inicio));
+                    marcar("dibujo_fin");
+                    Ok(Some(m))
+                }
                 DIBUJO_SIGUE => Ok(None),
                 _ => Err(Fallo::Pagina(numero)),
             }
         }
     }
 
-    fn soltar_pagina(&mut self) {
-        if let Some(p) = self.pagina.take() {
+    /// Imprime una página en ese rectángulo del papel, con ese giro en cuartos de vuelta.
+    ///
+    /// # Safety
+    /// `dc` tiene que ser el de una impresora, con una página empezada.
+    #[cfg(windows)]
+    pub unsafe fn imprimir(
+        &mut self,
+        numero: usize,
+        dc: Puntero,
+        (x, y, ancho, alto): (i32, i32, i32, i32),
+        giro: i32,
+    ) -> Result<(), Fallo> {
+        self.hoja(numero)?;
+        let puntero = self.abiertas.last().unwrap().puntero;
+        // `FPDF_RenderPage` no conoce los campos de formulario: primero se funden con la página, en
+        // memoria. Para verlos hay que volver a abrirla.
+        const PARA_IMPRIMIR: c_int = 1;
+        const FUNDIDA: c_int = 1;
+        if unsafe { (self.biblioteca.api.FPDFPage_Flatten)(puntero, PARA_IMPRIMIR) } == FUNDIDA {
+            self.soltar_paginas(0);
+            self.hoja(numero)?;
+        }
+        let puntero = self.abiertas.last().unwrap().puntero;
+        let modo = DIBUJAR_ANOTACIONES | DIBUJAR_PARA_IMPRIMIR;
+        let api = &self.biblioteca.api;
+        let r = unsafe { (api.FPDF_RenderPage)(dc, puntero, x, y, ancho, alto, giro, modo) };
+        if r != 0 { Ok(()) } else { Err(Fallo::Pagina(numero)) }
+    }
+
+    /// # Safety
+    /// Ninguna: en este sistema todavía no se imprime.
+    #[cfg(not(windows))]
+    pub unsafe fn imprimir(
+        &mut self,
+        numero: usize,
+        _: Puntero,
+        _: (i32, i32, i32, i32),
+        _: i32,
+    ) -> Result<(), Fallo> {
+        Err(Fallo::Pagina(numero))
+    }
+
+    /// Deja abiertas solo las más nuevas.
+    fn soltar_paginas(&mut self, quedan: usize) {
+        let sobran = self.abiertas.len().saturating_sub(quedan);
+        for p in self.abiertas.drain(..sobran) {
             let api = &self.biblioteca.api;
             unsafe {
                 if !self.formulario.is_null() {

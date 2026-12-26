@@ -12,4 +12,4 @@ mod trabajador;
 pub mod vista;
 
 pub use motor::{Documento, Fallo, Mapa, Motor};
-pub use trabajador::{Pedido, Respuesta, Trabajador};
+pub use trabajador::{Hoja, Impresion, Impresora, Pedido, Respuesta, Trabajador};

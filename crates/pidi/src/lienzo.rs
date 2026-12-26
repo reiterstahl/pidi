@@ -1,0 +1,47 @@
+//! Un dibujo hecho aparte, que llega a la ventana de una sola vez: así nunca se ve a medio hacer.
+
+use windows::Win32::Foundation::RECT;
+use windows::Win32::Graphics::Gdi::*;
+
+pub struct Lienzo {
+    dc: HDC,
+    mapa: HBITMAP,
+    antes: HGDIOBJ,
+    lugar: RECT,
+}
+
+impl Lienzo {
+    /// Del tamaño de `r`, y con sus mismas coordenadas.
+    pub fn nuevo(como: HDC, r: RECT, dibujar: impl FnOnce(HDC)) -> Self {
+        unsafe {
+            let dc = CreateCompatibleDC(Some(como));
+            let (w, h) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
+            let mapa = CreateCompatibleBitmap(como, w, h);
+            let antes = SelectObject(dc, mapa.into());
+            _ = SetViewportOrgEx(dc, -r.left, -r.top, None);
+            dibujar(dc);
+            _ = SelectClipRgn(dc, None);
+            Self { dc, mapa, antes, lugar: r }
+        }
+    }
+
+    pub fn lugar(&self) -> RECT {
+        self.lugar
+    }
+
+    pub fn entregar(&self, dc: HDC) {
+        let r = self.lugar;
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        unsafe { _ = BitBlt(dc, r.left, r.top, w, h, Some(self.dc), r.left, r.top, SRCCOPY) };
+    }
+}
+
+impl Drop for Lienzo {
+    fn drop(&mut self) {
+        unsafe {
+            SelectObject(self.dc, self.antes);
+            _ = DeleteObject(self.mapa.into());
+            _ = DeleteDC(self.dc);
+        }
+    }
+}

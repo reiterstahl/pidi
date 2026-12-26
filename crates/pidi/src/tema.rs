@@ -24,6 +24,8 @@ pub struct Tema {
 
 pub const ACENTO: COLORREF = rgb(0xFF4F2E);
 pub const PAPEL: COLORREF = rgb(0xFFFFFF);
+/// El papel es blanco también en el tema oscuro.
+pub const SOBRE_PAPEL: COLORREF = rgb(0x5B606B);
 
 const fn rgb(c: u32) -> COLORREF {
     COLORREF((c & 0xFF) << 16 | c & 0xFF00 | c >> 16)

@@ -7,6 +7,16 @@ pub const BIENVENIDA: (&str, &str) = ("Pidi", "Abre un PDF con Ctrl+O o arrástr
 pub const FILTRO: &str = "Documentos PDF\0*.pdf\0Todos los archivos\0*.*\0\0";
 pub const SIN_VENTANA: &str = "Windows no pudo crear la ventana de Pidi.";
 
+pub const MENU_ABRIR: &str = "Abrir…\tCtrl+O";
+pub const MENU_IMPRIMIR: &str = "Imprimir…\tP";
+pub const MENU_CERRAR: &str = "Cerrar\tCtrl+W";
+pub const PRESENTACIONES: [&str; 4] =
+    ["Hoja a hoja", "Hojas continuas", "Dos hojas", "Dos hojas continuas"];
+
+pub const NO_IMPRIMIBLE: &str = "Quien hizo este documento no permite imprimirlo.";
+pub const NO_SE_IMPRIMIO: &str =
+    "No se pudo imprimir. Revisa que la impresora esté encendida y vuelve a intentarlo.";
+
 pub const COMPROBANDO: &str = "Comprobando la firma…";
 
 /// En el menú, cuando firmaron varios.
@@ -59,10 +69,15 @@ pub fn firma(d: &Dictamen, consultando: bool) -> (String, String) {
     }
 }
 
+/// `n` se cuenta desde cero.
+pub fn pagina_mala(n: usize) -> String {
+    format!("No se pudo mostrar la página {}", n + 1)
+}
+
 /// Título y explicación de un problema.
 pub fn fallo(f: &Fallo, nombre: &str) -> (String, String) {
     let titulo = match f {
-        Fallo::Pagina(n) => format!("No se pudo mostrar la página {}", n + 1),
+        Fallo::Pagina(n) => pagina_mala(*n),
         Fallo::Motor(_) => "Pidi no está completo".into(),
         _ => format!("No se pudo abrir {nombre}"),
     };

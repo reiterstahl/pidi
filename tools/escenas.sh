@@ -20,7 +20,7 @@ espera_magenta() {
   for _ in $(seq 12); do m=$(magenta); [ "$m" -ge "$2" ] && [ "$m" -le "$3" ] && return; sleep 0.1; done
   falla "$1: se esperaban entre $2 y $3 píxeles magenta y hay $m"
 }
-abre() { (wine pidi.exe "$@" >/dev/null 2>&1 &); }
+abre() { (wine pidi.exe "$@" >>/tmp/pidi.log 2>&1 &); }
 raton() { xdotool mousemove "$1" "$2"; sleep 0.1; }
 cierra() {
   tecla ctrl+w; for _ in $(seq 30); do [ -z "$(titulo)" ] && return; sleep 0.1; done
@@ -144,6 +144,60 @@ certificado() {
   abre 'Z:\firmas\dos-firmas.pdf'; espera_titulo 'dos-firmas.pdf - Pidi'; franja dos '225 243 232'
   raton 960 114; xdotool click 1; foto certificado-menu; tecla Down; tecla Down; tecla Return; espera_cert menu
   foto certificado-luis 1; cierra_cert; cierra
+}
+
+# El menú se maneja con el teclado: `elige 4` baja cuatro renglones y acepta.
+elige() { raton 900 500; xdotool click 3; sleep 0.5; [ -z "${2:-}" ] || foto "$2" 0; for _ in $(seq "$1"); do tecla Down; done; tecla Return; sleep 0.4; }
+rueda() { xdotool click --repeat "$2" --delay 40 "$1"; sleep 0.4; }
+
+presentaciones() {
+  abre 'muestras\largo.pdf'; espera_titulo 'largo.pdf - Pidi'; espera_magenta 'una hoja' 8000 14000; sleep 0.5
+  elige 4 presentaciones-menu; espera_magenta 'continuas' 8000 14000; foto presentaciones-continuas
+  valor 'HKCU\Software\Pidi' Presentacion 0x1
+  raton 900 500; rueda 5 6; foto presentaciones-rueda; rueda 5 6; espera_magenta 'más abajo' 0 0
+  tecla ctrl+g; xdotool type 400; tecla Return; foto presentaciones-400; tecla End; foto presentaciones-fin
+  tecla 2; foto presentaciones-ancho; tecla Down Down Down Up; tecla 0; tecla Home; espera_magenta 'inicio' 8000 14000
+  # Una ráfaga larga no deja huecos en blanco.
+  rueda 5 80; foto presentaciones-rafaga; tecla Home
+  elige 6; espera_magenta 'dos continuas' 2000 14000; foto presentaciones-dos-continuas
+  elige 5; foto presentaciones-dos; tecla Right; espera_magenta 'el par siguiente' 0 0; foto presentaciones-dos-siguiente
+  cierra
+  # La próxima vez, igual.
+  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_magenta 'recordada' 2000 14000; foto presentaciones-recordada
+  elige 3; espera_magenta 'hoja a hoja' 8000 14000; valor 'HKCU\Software\Pidi' Presentacion 0x0
+  elige 7; for _ in $(seq 30); do [ -z "$(titulo)" ] && return; sleep 0.1; done; falla 'el menú no cierra Pidi'
+}
+
+# La huella de la forma que tiene el cursor.
+cursor() {
+  python3 - <<'P'
+import ctypes as c, hashlib
+class I(c.Structure): _fields_ = [("x", c.c_short), ("y", c.c_short), ("w", c.c_ushort), ("h", c.c_ushort), ("xh", c.c_ushort), ("yh", c.c_ushort), ("s", c.c_ulong), ("p", c.POINTER(c.c_ulong)), ("a", c.c_ulong), ("n", c.c_char_p)]
+x, f = c.CDLL("libX11.so.6"), c.CDLL("libXfixes.so.3")
+x.XOpenDisplay.restype = c.c_void_p; f.XFixesGetCursorImage.restype = c.POINTER(I); f.XFixesGetCursorImage.argtypes = [c.c_void_p]
+i = f.XFixesGetCursorImage(x.XOpenDisplay(None)).contents
+print(i.w, i.h, hashlib.md5(bytes(b for n in range(i.w * i.h) for b in (i.p[n] & 0xffffffff).to_bytes(4, "little"))).hexdigest()[:8])
+P
+}
+manita() {
+  local flecha abierta cerrada
+  abre 'muestras\factura.pdf'; espera_titulo 'factura.pdf - Pidi'; espera_magenta 'entera' 8000 14000; sleep 0.5
+  raton 900 500; raton 905 505; flecha=$(cursor); tecla 1; tecla plus plus plus
+  raton 900 500; abierta=$(cursor); [ "$abierta" != "$flecha" ] || falla 'no sale la mano con una página más grande que la ventana'
+  xdotool mousedown 1; sleep 0.2; cerrada=$(cursor); [ "$cerrada" != "$abierta" ] && [ "$cerrada" != "$flecha" ] || falla 'la mano no se cierra al agarrar'
+  foto manita-antes 0; for i in 1 2 3 4 5; do raton $((900 - 40 * i)) $((500 - 40 * i)); done; foto manita-despues
+  cmp -s /salida/manita-antes.png /salida/manita-despues.png && falla 'arrastrar no mueve la página'
+  xdotool mouseup 1; sleep 0.2; [ "$(cursor)" = "$abierta" ] || falla 'al soltar no se abre la mano'
+  raton 640 74; [ "$(cursor)" = "$flecha" ] || falla 'sobre la barra tiene que ser la flecha'
+  echo "flecha $flecha · abierta $abierta · cerrada $cerrada"
+  cierra
+}
+
+# En Wine no hay impresoras: que avise, y que Pidi siga andando.
+imprimir() {
+  abre 'muestras\factura.pdf'; espera_titulo 'factura.pdf - Pidi'; espera_magenta 'factura' 8000 14000; sleep 0.5
+  tecla p; foto imprimir-dialogo 2; tecla Escape; sleep 0.5; tecla 2; espera_magenta 'sigue andando' 15000 40000
+  tecla ctrl+p; foto imprimir-otra-vez 2; tecla Escape; sleep 0.5; cierra
 }
 
 mediciones() {

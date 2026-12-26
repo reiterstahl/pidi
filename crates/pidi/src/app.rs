@@ -2,12 +2,17 @@
 
 use crate::barra::{self, Barra, Estado};
 use crate::firmas::Firmante;
+use crate::lienzo::Lienzo;
+use crate::preferencias;
 use crate::tema::{self, PAPEL, Tono};
 use crate::textos;
 use crate::ventana::T_ESPERA;
 use pidi_nucleo::firmas::{Dictamen, Estado as Firma};
-use pidi_nucleo::vista::{self, Ajuste, Area, Encuadre, Posicion, encuadrar};
-use pidi_nucleo::{Fallo, Mapa, Pedido, Respuesta, Trabajador};
+use pidi_nucleo::vista::{
+    self, Ajuste, Area, Disposicion, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes,
+};
+use pidi_nucleo::{Fallo, Impresion, Impresora, Mapa, Pedido, Respuesta, Trabajador};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -21,6 +26,8 @@ const ESPERA_MS: u32 = 150;
 /// Cuánto baja una flecha o un paso de la rueda, en píxeles a 96 ppp.
 const LINEA: i32 = 48;
 const PASO_RUEDA: i32 = 100;
+/// Hasta cuándo esperar la página nítida antes de cambiar el tamaño de la ventana.
+const PACIENCIA: Duration = Duration::from_millis(250);
 /// Al llegar al borde con la rueda, pausa mínima entre páginas.
 const PAUSA_RUEDA: Duration = Duration::from_millis(120);
 
@@ -30,6 +37,8 @@ pub enum Accion {
     Cerrar,
     IrAPagina,
     Certificado,
+    Imprimir,
+    Presentar(Presentacion),
     Anterior,
     Siguiente,
     Primera,
@@ -48,26 +57,39 @@ pub enum Accion {
 }
 
 struct Abierto {
+    ruta: PathBuf,
     nombre: String,
     /// Cero mientras no se sepa.
     paginas: usize,
     pagina: usize,
+    imprimible: bool,
     ajuste: Ajuste,
-    /// Tamaño de la página actual, cuando se conoce.
-    hoja: Option<(f32, f32)>,
-    encuadre: Option<Encuadre>,
+    /// Tamaño de las páginas que ya se conocen.
+    hojas: HashMap<usize, (f32, f32)>,
+    /// Las que PDFium no pudo mostrar.
+    malas: HashSet<usize>,
+    /// Dónde va cada hoja. `None` si todavía no se sabe cuánto mide la que se pidió.
+    lugar: Option<Disposicion>,
 }
 
-/// Lo último que dibujó PDFium, y dónde estaba la página en ese momento.
+/// Un pedazo de página ya dibujado.
 struct Lamina {
-    pagina: usize,
-    encuadre: Encuadre,
+    /// De qué apertura es: el documento anterior se sigue viendo hasta que llega el nuevo.
+    apertura: u64,
+    pieza: Pieza,
     mapa: Mapa,
+}
+
+/// Lo que hay en la pantalla.
+struct Mostrado {
+    apertura: u64,
+    lugar: Disposicion,
 }
 
 pub struct App {
     hwnd: HWND,
     trabajador: Trabajador,
+    presentacion: Presentacion,
     /// Lo que hay debajo de la barra.
     libre: Area,
     /// Lo que queda para la página: lo mismo, menos la franja de la firma.
@@ -75,7 +97,12 @@ pub struct App {
     /// Lo que dice la franja, si el documento trae una firma.
     firma: Option<barra::Firma>,
     doc: Option<Abierto>,
-    lamina: Option<Lamina>,
+    laminas: Vec<Lamina>,
+    mostrado: Option<Mostrado>,
+    /// Lo pedido todavía no está: mientras tanto se sigue viendo lo de antes.
+    esperando: bool,
+    /// El último pedido fue solo por lo que se ve.
+    falta_alrededor: bool,
     barra: Option<Barra>,
     /// Turno del último pedido y de la última apertura.
     turno: u64,
@@ -93,12 +120,18 @@ fn nombre_de(ruta: &std::path::Path) -> String {
     ruta.file_name().unwrap_or(ruta.as_os_str()).to_string_lossy().into_owned()
 }
 
-fn pedido(area: Area, pagina: usize, ajuste: Ajuste, posicion: Posicion) -> Pedido {
-    Pedido { pagina, ajuste, posicion, area, franja: barra::alto_franja(area.ppp) as u32 }
-}
-
-pub fn primer_pedido(area: Area) -> Pedido {
-    pedido(area, 0, Ajuste::Legible, Posicion::Inicio)
+pub fn primer_pedido(area: Area, presentacion: Presentacion) -> Pedido {
+    Pedido {
+        pagina: 0,
+        presentacion,
+        ajuste: Ajuste::Legible,
+        posicion: Posicion::Inicio,
+        area,
+        franja: barra::alto_franja(area.ppp) as u32,
+        tengo: vec![],
+        // Lo de alrededor se pide después de mostrar la página.
+        alrededor: false,
+    }
 }
 
 impl App {
@@ -107,16 +140,21 @@ impl App {
         hwnd: HWND,
         trabajador: Trabajador,
         area: Area,
+        presentacion: Presentacion,
         abierto: Option<(PathBuf, u64)>,
     ) -> Self {
         let mut app = Self {
             hwnd,
             trabajador,
+            presentacion,
             libre: area,
             area,
             firma: None,
             doc: None,
-            lamina: None,
+            laminas: vec![],
+            mostrado: None,
+            esperando: false,
+            falta_alrededor: false,
             barra: None,
             turno: 0,
             apertura: 0,
@@ -124,32 +162,37 @@ impl App {
             ultimo_paso: Instant::now(),
         };
         if let Some((ruta, turno)) = abierto {
-            app.empezar(nombre_de(&ruta), turno);
+            app.empezar(ruta, turno);
         }
         app
     }
 
-    fn empezar(&mut self, nombre: String, turno: u64) {
+    fn empezar(&mut self, ruta: PathBuf, turno: u64) {
         (self.turno, self.apertura) = (turno, turno);
         self.decir_firma(None);
+        let nombre = nombre_de(&ruta);
         self.titular(&nombre);
         self.doc = Some(Abierto {
+            ruta,
             nombre,
             paginas: 0,
             pagina: 0,
+            imprimible: false,
             ajuste: Ajuste::Legible,
-            hoja: None,
-            encuadre: None,
+            hojas: HashMap::new(),
+            malas: HashSet::new(),
+            lugar: None,
         });
+        self.falta_alrededor = true;
         self.esperar();
     }
 
     pub fn abrir(&mut self, ruta: PathBuf) {
-        let nombre = nombre_de(&ruta);
         // Absoluta: la carpeta de trabajo puede cambiar.
         let ruta = std::path::absolute(&ruta).unwrap_or(ruta);
-        let turno = self.trabajador.abrir(ruta, primer_pedido(self.libre));
-        self.empezar(nombre, turno);
+        let turno =
+            self.trabajador.abrir(ruta.clone(), primer_pedido(self.libre, self.presentacion));
+        self.empezar(ruta, turno);
         self.actualizar();
     }
 
@@ -158,9 +201,9 @@ impl App {
         let cambia = self.firma.is_some() != firma.is_some();
         self.firma = firma;
         self.area = self.area_libre();
+        barra::decir_firma(self.firma.clone());
         if self.barra.is_some() {
-            barra::mostrar_franja(self.hwnd, self.firma.clone());
-            barra::colocar_franja(self.hwnd, self.area.ancho as i32, self.area.ppp);
+            barra::poner_franja(self.hwnd, self.area.ancho as i32, self.area.ppp);
         }
         if cambia || self.firma.is_some() {
             self.repintar();
@@ -212,27 +255,65 @@ impl App {
         unsafe { _ = SetWindowTextW(self.hwnd, &HSTRING::from(format!("{nombre} - Pidi"))) };
     }
 
-    fn esperar(&self) {
+    fn esperar(&mut self) {
+        self.esperando = true;
         unsafe { SetTimer(Some(self.hwnd), T_ESPERA, ESPERA_MS, None) };
     }
 
     /// Pasó el rato: mejor nada que una página que ya no corresponde.
     pub fn espera_cumplida(&mut self) {
-        let actual = self.doc.as_ref().filter(|d| d.paginas > 0).map(|d| d.pagina);
-        if self.lamina.as_ref().is_some_and(|l| Some(l.pagina) != actual) {
-            self.lamina = None;
-            self.repintar();
+        if self.esperando {
+            self.mostrar();
         }
     }
 
+    /// Lleva a la pantalla lo que se pidió, aunque falte dibujar una parte.
+    fn mostrar(&mut self) {
+        if self.esperando {
+            self.esperando = false;
+            unsafe { _ = KillTimer(Some(self.hwnd), T_ESPERA) };
+        }
+        let lugar = self.doc.as_ref().and_then(|d| d.lugar.clone());
+        self.mostrado = lugar.map(|lugar| Mostrado { apertura: self.apertura, lugar });
+        // Solo queda en memoria lo que se ve y lo que está cerca.
+        match &self.mostrado {
+            Some(m) => self.laminas.retain(|l| {
+                l.apertura == m.apertura
+                    && m.lugar.puestos.iter().any(|p| p.pagina == l.pieza.pagina)
+            }),
+            None => self.laminas.clear(),
+        }
+        self.repintar();
+    }
+
+    /// Lo ya dibujado del documento actual. Una página que falló cuenta como dibujada.
+    fn tengo(&self) -> Vec<Pieza> {
+        let Some(d) = &self.doc else { return vec![] };
+        let hechas = self.laminas.iter().filter(|l| l.apertura == self.apertura).map(|l| l.pieza);
+        let puestos = d.lugar.iter().flat_map(|l| &l.puestos);
+        let malas = puestos.filter(|p| d.malas.contains(&p.pagina)).map(|p| Pieza {
+            pagina: p.pagina,
+            escala: p.lugar.escala,
+            x: 0,
+            y: 0,
+            ancho: p.lugar.ancho,
+            alto: p.lugar.alto,
+        });
+        hechas.chain(malas).collect()
+    }
+
+    /// Si todo lo que se tiene que ver ya está dibujado.
+    pub fn lista(&self) -> bool {
+        let lugar = self.doc.as_ref().and_then(|d| d.lugar.as_ref());
+        lugar.is_some_and(|l| faltantes(l, self.area, &self.tengo()).0.is_empty())
+    }
+
+    /// Arma la barra. Ya estaba dibujada: ahora además responde.
     pub fn poner_barra(&mut self) {
         if self.barra.is_none() {
-            self.barra = Some(Barra::nueva(self.hwnd));
-            let firma = self.firma.take();
-            self.decir_firma(firma);
-            self.acomodar();
-            self.actualizar();
-            self.repintar(); // el marco del campo lo pinta la ventana
+            let (ancho, ppp) = (self.libre.ancho as i32, self.libre.ppp);
+            self.barra = Some(Barra::nueva(self.hwnd, ancho, ppp, self.estado()));
+            barra::poner_franja(self.hwnd, ancho, ppp);
         }
     }
 
@@ -245,7 +326,7 @@ impl App {
         barra::colocar_aviso(self.hwnd, ancho, self.libre.alto as i32 + barra::alto(ppp), ppp);
     }
 
-    /// La ventana cambió de tamaño o de pantalla.
+    /// La ventana cambió de tamaño o de pantalla, o está por hacerlo.
     pub fn medir(&mut self, area: Area) {
         if area == self.libre || area.ancho == 0 || area.alto == 0 {
             return;
@@ -253,12 +334,13 @@ impl App {
         self.libre = area;
         self.area = self.area_libre();
         let area = self.area;
-        self.acomodar();
         let Some(d) = &self.doc else { return self.repintar() };
         // Se conserva la parte de la página que se estaba leyendo.
-        let posicion = match (d.hoja, d.encuadre) {
-            (Some(hoja), Some(e)) => {
-                let k = encuadrar(hoja, d.ajuste, Posicion::Inicio, area).escala / e.escala;
+        let posicion = match &d.lugar {
+            Some(antes) => {
+                let e = antes.encuadre;
+                let ahora = self.disponer(d, d.ajuste, Posicion::Inicio, area);
+                let k = ahora.map_or(1.0, |l| l.encuadre.escala / e.escala);
                 Posicion::En(e.x as f32 * k, e.y as f32 * k)
             }
             _ => Posicion::Inicio,
@@ -266,22 +348,78 @@ impl App {
         self.mirar(posicion);
     }
 
-    /// Pide la página actual en esa posición. Mientras llega, se acomoda lo que ya hay.
-    fn mirar(&mut self, posicion: Posicion) {
-        let Some(d) = &mut self.doc else { return };
-        d.encuadre = d.hoja.map(|h| encuadrar(h, d.ajuste, posicion, self.area));
-        self.turno = self.trabajador.pedir(pedido(self.libre, d.pagina, d.ajuste, posicion));
-        self.repintar();
+    /// Pone los controles donde van con el tamaño nuevo.
+    pub fn reacomodar(&mut self) {
+        self.acomodar();
         self.actualizar();
+    }
+
+    /// Hasta cuándo vale la pena esperar que la página esté nítida. `None` si no hace falta.
+    pub fn paciencia(&self) -> Option<Instant> {
+        let hay = self.doc.as_ref().is_some_and(|d| d.lugar.is_some());
+        (hay && !self.esperando && !self.lista()).then(|| Instant::now() + PACIENCIA)
+    }
+
+    fn disponer(
+        &self,
+        d: &Abierto,
+        ajuste: Ajuste,
+        posicion: Posicion,
+        area: Area,
+    ) -> Option<Disposicion> {
+        let p = self.presentacion;
+        let mut hoja = |n: usize| d.hojas.get(&n).copied();
+        disponer(p, d.paginas, ajuste, p.fila(d.pagina), posicion, area, &mut hoja)
+    }
+
+    /// Muestra la página actual en esa posición. Lo que falte dibujar llega enseguida.
+    fn mirar(&mut self, posicion: Posicion) {
+        let Some(d) = &self.doc else { return };
+        let lugar = self.disponer(d, d.ajuste, posicion, self.area);
+        // Con la posición ya corregida, de los dos lados sale lo mismo.
+        let posicion = match &lugar {
+            Some(l) => Posicion::En(l.encuadre.x as f32, l.encuadre.y as f32),
+            None => posicion,
+        };
+        if let Some(d) = &mut self.doc {
+            d.lugar = lugar;
+        }
+        self.pedir(posicion);
+        if !self.esperando || self.lista() {
+            self.mostrar();
+        }
+        self.actualizar();
+    }
+
+    /// Le pide a PDFium lo que falte, si falta algo.
+    fn pedir(&mut self, posicion: Posicion) {
+        let Some(d) = &self.doc else { return };
+        let tengo = self.tengo();
+        let falta = |l| faltantes(l, self.area, &tengo) != (vec![], vec![]);
+        if !d.lugar.as_ref().is_none_or(falta) {
+            return;
+        }
+        self.falta_alrededor = false;
+        self.turno = self.trabajador.pedir(Pedido {
+            pagina: d.pagina,
+            presentacion: self.presentacion,
+            ajuste: d.ajuste,
+            posicion,
+            area: self.libre,
+            franja: barra::alto_franja(self.libre.ppp) as u32,
+            tengo,
+            alrededor: true,
+        });
     }
 
     fn ir_a(&mut self, pagina: usize, posicion: Posicion) {
         let Some(d) = &mut self.doc else { return };
         let pagina = pagina.min(d.paginas.saturating_sub(1));
-        if d.paginas == 0 || pagina == d.pagina {
+        if d.paginas == 0 || pagina == d.pagina && d.lugar.is_some() && posicion != Posicion::Inicio
+        {
             return;
         }
-        (d.pagina, d.hoja) = (pagina, None);
+        d.pagina = pagina;
         self.empuje = 0;
         self.avisar(None);
         self.esperar();
@@ -298,10 +436,14 @@ impl App {
         }
     }
 
-    pub fn recibir(&mut self, r: Respuesta) {
-        // Lo que se pidió antes de lo último ya no interesa, salvo saber que el documento abrió.
+    /// Devuelve si ya hay algo definitivo que mostrar.
+    pub fn recibir(&mut self, r: Respuesta) -> bool {
+        // Lo que se pidió antes de lo último ya no interesa, salvo saber que el documento abrió y lo
+        // que alcanzó a dibujarse.
         match r {
-            Respuesta::Abierto { turno, paginas, firmado } if turno >= self.apertura => {
+            Respuesta::Abierto { turno, paginas, firmado, imprimible }
+                if turno >= self.apertura =>
+            {
                 self.decir_firma(firmado.then(|| barra::Firma {
                     tono: Tono::Neutro,
                     texto: textos::COMPROBANDO.into(),
@@ -309,28 +451,48 @@ impl App {
                     firmantes: Rc::default(),
                 }));
                 if let Some(d) = &mut self.doc {
-                    d.paginas = paginas;
+                    (d.paginas, d.imprimible) = (paginas, imprimible);
                 }
                 self.avisar(None);
                 self.actualizar();
             }
-            Respuesta::Pagina { turno, pagina, hoja, encuadre, mapa } if turno == self.turno => {
-                if let Some(d) = &mut self.doc {
-                    if d.ajuste == Ajuste::Legible {
-                        // Desde ahora queda fijo: al achicar la ventana no salta de uno a otro.
-                        let entera = encuadrar(hoja, Ajuste::Pagina, Posicion::Inicio, self.area);
-                        let es_entera = entera.escala == encuadre.escala;
-                        d.ajuste = if es_entera { Ajuste::Pagina } else { Ajuste::Ancho };
-                    }
-                    (d.hoja, d.encuadre) = (Some(hoja), Some(encuadre));
+            Respuesta::Lugar { turno, encuadre, hojas, .. } if turno >= self.apertura => {
+                let Some(d) = &mut self.doc else { return false };
+                d.hojas.extend(hojas);
+                if turno == self.turno {
+                    self.ubicar(encuadre);
                 }
-                unsafe { _ = KillTimer(Some(self.hwnd), T_ESPERA) };
-                self.lamina = Some(Lamina { pagina, encuadre, mapa });
-                self.repintar();
-                self.actualizar();
+            }
+            Respuesta::Pagina { turno, pieza, mapa } if turno >= self.apertura => {
+                let Some(d) = &mut self.doc else { return false };
+                let puesto = d
+                    .lugar
+                    .as_ref()
+                    .and_then(|l| l.puestos.iter().find(|p| p.pagina == pieza.pagina));
+                // Con otro zoom, o de una página que ya quedó lejos, no sirve.
+                if puesto.is_some_and(|p| p.lugar.escala == pieza.escala) {
+                    let apertura = self.apertura;
+                    self.laminas
+                        .retain(|l| l.apertura != apertura || l.pieza.pagina != pieza.pagina);
+                    match mapa {
+                        Some(mapa) => self.laminas.push(Lamina { apertura, pieza, mapa }),
+                        None => _ = d.malas.insert(pieza.pagina),
+                    }
+                    if self.lista() {
+                        if self.esperando {
+                            self.mostrar();
+                        }
+                        if self.falta_alrededor {
+                            self.completar();
+                        }
+                    }
+                    self.repintar();
+                }
+                return !self.esperando;
             }
             Respuesta::Fallo { turno, fallo: fallo @ Fallo::Pagina(_) } if turno == self.turno => {
                 self.fallar(&fallo);
+                return true;
             }
             Respuesta::Fallo { turno, fallo }
                 if turno >= self.apertura && !matches!(fallo, Fallo::Pagina(_)) =>
@@ -339,15 +501,50 @@ impl App {
                 self.doc = None;
                 self.decir_firma(None);
                 self.actualizar();
+                return true;
             }
             _ => {}
+        }
+        false
+    }
+
+    /// PDFium ya midió la página pedida y dice dónde va.
+    fn ubicar(&mut self, e: Encuadre) {
+        let posicion = Posicion::En(e.x as f32, e.y as f32);
+        let Some(d) = &self.doc else { return };
+        let mut ajuste = d.ajuste;
+        if ajuste == Ajuste::Legible {
+            // Desde ahora queda fijo: al achicar la ventana no salta de uno a otro.
+            let entera = self.disponer(d, Ajuste::Pagina, posicion, self.area);
+            let es_entera = entera.is_some_and(|l| l.encuadre.escala == e.escala);
+            ajuste = if es_entera { Ajuste::Pagina } else { Ajuste::Ancho };
+        }
+        let lugar = self.disponer(d, ajuste, posicion, self.area);
+        if let Some(d) = &mut self.doc {
+            (d.ajuste, d.lugar) = (ajuste, lugar);
+        }
+        if !self.esperando || self.lista() {
+            self.mostrar();
+        }
+        self.actualizar();
+    }
+
+    /// Pide lo que rodea a lo visible.
+    fn completar(&mut self) {
+        self.falta_alrededor = false;
+        let lugar = self.doc.as_ref().and_then(|d| d.lugar.as_ref());
+        if let Some(e) = lugar.map(|l| l.encuadre) {
+            self.pedir(Posicion::En(e.x as f32, e.y as f32));
         }
     }
 
     fn fallar(&mut self, f: &Fallo) {
         let nombre = self.doc.as_ref().map_or("el archivo", |d| &d.nombre);
         let (titulo, detalle) = textos::fallo(f, nombre);
-        self.lamina = None;
+        if let Some(d) = &mut self.doc {
+            d.lugar = None;
+        }
+        self.mostrar();
         self.avisar(Some((&titulo, &detalle)));
     }
 
@@ -359,13 +556,13 @@ impl App {
         }
     }
 
-    fn actualizar(&mut self) {
-        let Some(b) = &mut self.barra else { return };
-        b.mostrar(match &self.doc {
+    fn estado(&self) -> Estado {
+        match &self.doc {
             Some(d) if d.paginas > 0 => Estado {
                 pagina: d.pagina + 1,
                 paginas: d.paginas,
-                zoom: d.encuadre.map(|e| (e.zoom(self.area) * 100.0).round() as u32),
+                hay_mas: self.presentacion.fila(d.pagina) + self.presentacion.paso() < d.paginas,
+                zoom: d.lugar.as_ref().map(|l| (l.encuadre.zoom(self.area) * 100.0).round() as u32),
                 elegido: match d.ajuste {
                     Ajuste::Ancho => barra::ANCHO,
                     Ajuste::Pagina => barra::PAGINA,
@@ -373,7 +570,14 @@ impl App {
                 },
             },
             _ => Estado::default(),
-        });
+        }
+    }
+
+    fn actualizar(&mut self) {
+        let estado = self.estado();
+        if let Some(b) = &mut self.barra {
+            b.mostrar(estado);
+        }
     }
 
     fn repintar(&self) {
@@ -381,14 +585,19 @@ impl App {
     }
 
     pub fn hacer(&mut self, a: Accion) {
+        if let Accion::Presentar(p) = a {
+            return self.presentar(p);
+        }
         let Some(d) = &self.doc else { return };
-        let (pagina, encuadre) = (d.pagina, d.encuadre);
+        let paso = self.presentacion.paso();
+        let siguiente = (self.presentacion.fila(d.pagina) + paso).min(d.paginas);
         let linea = LINEA * self.area.ppp as i32 / 96;
         let pantalla = self.area.alto as i32 * 9 / 10;
+        let encuadre = d.lugar.as_ref().map(|l| l.encuadre);
         let sobra = encuadre.is_some_and(|e| e.ancho > self.area.ancho as i32);
         match a {
             Accion::Anterior => self.anterior(Posicion::Inicio),
-            Accion::Siguiente => self.ir_a(pagina + 1, Posicion::Inicio),
+            Accion::Siguiente => self.siguiente(siguiente),
             Accion::Primera => self.ir_a(0, Posicion::Inicio),
             Accion::Ultima => self.ir_a(usize::MAX, Posicion::Inicio),
             Accion::Subir => self.bajar(-linea),
@@ -398,7 +607,7 @@ impl App {
             Accion::Izquierda if sobra => _ = self.mover(linea, 0),
             Accion::Derecha if sobra => _ = self.mover(-linea, 0),
             Accion::Izquierda => self.anterior(Posicion::Inicio),
-            Accion::Derecha => self.ir_a(pagina + 1, Posicion::Inicio),
+            Accion::Derecha => self.siguiente(siguiente),
             Accion::Acercar | Accion::Alejar => {
                 if let Some(e) = encuadre {
                     let z = vista::escalon(e.zoom(self.area), a == Accion::Acercar);
@@ -408,12 +617,40 @@ impl App {
             Accion::TamanoReal => self.ampliar(1.0, None),
             Accion::Ancho => self.ajustar(Ajuste::Ancho),
             Accion::Pagina => self.ajustar(Ajuste::Pagina),
-            Accion::Abrir | Accion::Cerrar | Accion::IrAPagina | Accion::Certificado => {}
+            Accion::Abrir
+            | Accion::Cerrar
+            | Accion::IrAPagina
+            | Accion::Certificado
+            | Accion::Imprimir
+            | Accion::Presentar(_) => {}
+        }
+    }
+
+    pub fn presentacion(&self) -> Presentacion {
+        self.presentacion
+    }
+
+    fn presentar(&mut self, p: Presentacion) {
+        if p != self.presentacion {
+            self.presentacion = p;
+            preferencias::guardar_presentacion(p);
+            if self.doc.as_ref().is_some_and(|d| d.paginas > 0) {
+                self.esperar();
+                self.mirar(Posicion::Inicio);
+            }
+        }
+    }
+
+    fn siguiente(&mut self, pagina: usize) {
+        if self.doc.as_ref().is_some_and(|d| pagina < d.paginas) {
+            self.ir_a(pagina, Posicion::Inicio);
         }
     }
 
     fn anterior(&mut self, posicion: Posicion) {
-        if let Some(p) = self.doc.as_ref().and_then(|d| d.pagina.checked_sub(1)) {
+        let Some(d) = &self.doc else { return };
+        let fila = self.presentacion.fila(d.pagina);
+        if let Some(p) = fila.checked_sub(self.presentacion.paso()) {
             self.ir_a(p, posicion);
         }
     }
@@ -429,9 +666,13 @@ impl App {
     fn ampliar(&mut self, zoom: f32, punto: Option<(f32, f32)>) {
         let area = self.area;
         let Some(d) = &mut self.doc else { return };
-        let Some(e) = d.encuadre else { return };
+        let Some(l) = &d.lugar else { return };
         let zoom = zoom.clamp(vista::ZOOM_MINIMO, vista::ZOOM_MAXIMO);
         let punto = punto.unwrap_or((area.ancho as f32 / 2.0, area.alto as f32 / 2.0));
+        let (fila, e) = l.fila_en(punto.1 as i32);
+        if fila != l.fila {
+            d.pagina = fila;
+        }
         d.ajuste = Ajuste::Zoom(zoom);
         self.mirar(e.acercar(punto, zoom, area));
     }
@@ -439,24 +680,44 @@ impl App {
     /// Mueve la página dentro de la ventana. Devuelve si había lugar.
     pub fn mover(&mut self, dx: i32, dy: i32) -> bool {
         let Some(d) = &self.doc else { return false };
-        let (Some(hoja), Some(e)) = (d.hoja, d.encuadre) else { return false };
-        let nuevo = encuadrar(hoja, d.ajuste, e.mover(dx, dy), self.area);
-        let cambia = (nuevo.x, nuevo.y) != (e.x, e.y);
-        if cambia {
-            self.mirar(Posicion::En(nuevo.x as f32, nuevo.y as f32));
+        let Some(e) = d.lugar.as_ref().map(|l| l.encuadre) else { return false };
+        let Some(nuevo) = self.disponer(d, d.ajuste, e.mover(dx, dy), self.area) else {
+            return false;
+        };
+        if nuevo.encuadre == e {
+            return false;
         }
-        cambia
+        // En las continuas, la página actual es la que está en el medio.
+        let (mut fila, mut e) = (nuevo.fila, nuevo.encuadre);
+        if self.presentacion.continua {
+            (fila, e) = nuevo.fila_en(self.area.alto as i32 / 2);
+        }
+        if let Some(d) = self.doc.as_mut().filter(|_| fila != nuevo.fila) {
+            d.pagina = fila;
+        }
+        self.mirar(Posicion::En(e.x as f32, e.y as f32));
+        true
+    }
+
+    /// Si hay algo fuera de la ventana y se puede arrastrar.
+    pub fn se_mueve(&self) -> bool {
+        self.mostrado.as_ref().is_some_and(|m| m.lugar.se_mueve(self.area))
+    }
+
+    /// Si ese punto de la ventana está debajo de la barra y de la franja.
+    pub fn en_la_pagina(&self, y: i32) -> bool {
+        y >= self.arriba()
     }
 
     /// Baja por la página y, al llegar al final, sigue con la próxima.
     fn bajar(&mut self, pixeles: i32) {
-        if self.mover(0, -pixeles) {
+        if self.mover(0, -pixeles) || self.presentacion.continua {
             return;
         }
-        // Sin encuadre, la página actual todavía está en camino.
-        let Some(d) = self.doc.as_ref().filter(|d| d.encuadre.is_some()) else { return };
+        // Sin lugar, la página actual todavía está en camino.
+        let Some(d) = self.doc.as_ref().filter(|d| d.lugar.is_some()) else { return };
         if pixeles > 0 {
-            self.ir_a(d.pagina + 1, Posicion::Inicio);
+            self.siguiente(self.presentacion.fila(d.pagina) + self.presentacion.paso());
         } else {
             self.anterior(Posicion::Final);
         }
@@ -465,9 +726,10 @@ impl App {
     /// `delta` es 120 por cada paso de una rueda común; un panel táctil manda valores menores.
     pub fn rueda(&mut self, delta: i32, zoom: bool, x: i32, y: i32) {
         if zoom {
-            let Some(e) = self.doc.as_ref().and_then(|d| d.encuadre) else { return };
-            let z = e.zoom(self.area) * 1.2f32.powf(delta as f32 / 120.0);
             let y = y - self.arriba();
+            let lugar = self.doc.as_ref().and_then(|d| d.lugar.as_ref());
+            let Some((_, e)) = lugar.map(|l| l.fila_en(y)) else { return };
+            let z = e.zoom(self.area) * 1.2f32.powf(delta as f32 / 120.0);
             return self.ampliar(z, Some((x as f32, y as f32)));
         }
         let paso = PASO_RUEDA * self.area.ppp as i32 / 96;
@@ -485,31 +747,74 @@ impl App {
 
     /// Lo que mide la página completa en pantalla.
     pub fn medidas(&self) -> Option<((i32, i32), u32)> {
-        self.lamina.as_ref().map(|l| ((l.encuadre.ancho, l.encuadre.alto), self.area.ppp))
+        let m = self.mostrado.as_ref()?;
+        let p = m.lugar.puestos.iter().find(|p| p.pagina == m.lugar.fila)?;
+        Some(((p.lugar.ancho, p.lugar.alto), self.area.ppp))
     }
 
     pub fn hay_pagina(&self) -> bool {
-        self.lamina.is_some()
+        self.mostrado.is_some()
+    }
+
+    /// Qué se imprimiría: el nombre, cuántas páginas tiene y cuál se está viendo. `Err` si el autor
+    /// no lo permite.
+    pub fn para_imprimir(&self) -> Option<Result<(String, usize, usize), ()>> {
+        let d = self.doc.as_ref().filter(|d| d.paginas > 0)?;
+        Some(if d.imprimible { Ok((d.nombre.clone(), d.paginas, d.pagina)) } else { Err(()) })
+    }
+
+    pub fn imprimir(&self, paginas: Vec<usize>, impresora: Box<dyn Impresora>) {
+        match &self.doc {
+            Some(d) => {
+                self.trabajador.imprimir(Impresion { ruta: d.ruta.clone(), paginas, impresora })
+            }
+            None => impresora.cerrar(false),
+        }
+    }
+
+    pub fn esperar_impresiones(&self) {
+        self.trabajador.esperar_impresiones();
+    }
+
+    /// Dibuja la barra en ningún lado, para que la primera vez de verdad salga rápido.
+    pub fn ensayar_barra(&self, dc: HDC) {
+        let (ancho, ppp) = (self.libre.ancho as i32, self.libre.ppp);
+        let r = RECT { left: 0, top: 0, right: ancho, bottom: barra::alto(ppp) };
+        let elegido = barra::PAGINA;
+        let e = Estado { pagina: 1, paginas: 2, hay_mas: true, zoom: Some(100), elegido };
+        Lienzo::nuevo(dc, r, |dc| barra::pintar(dc, self.hwnd, ancho, ppp, &e));
     }
 
     pub fn pintar(&self, dc: HDC) {
         let t = tema::actual();
         let (ancho, arriba) = (self.area.ancho as i32, self.arriba());
-        barra::pintar_fondo(dc, self.hwnd, ancho, self.area.ppp, self.firma.is_some());
+        barra::pintar(dc, self.hwnd, ancho, self.area.ppp, &self.estado());
         // Cada cosa se pinta una sola vez, de adelante hacia atrás: así nada parpadea.
         unsafe {
             IntersectClipRect(dc, 0, arriba, ancho, arriba + self.area.alto as i32);
-            if let Some(l) = &self.lamina {
-                let actual = self.doc.as_ref().filter(|d| d.pagina == l.pagina);
-                let e = actual.and_then(|d| d.encuadre).unwrap_or(l.encuadre);
-                let (x, y, w, h) = pintar_mapa(dc, l, &e, arriba);
-                ExcludeClipRect(dc, x, y, x + w, y + h);
-                let (x, y) = (e.x, e.y + arriba);
+            if let Some(m) = &self.mostrado {
                 let papel = CreateSolidBrush(PAPEL);
-                let hoja = RECT { left: x, top: y, right: x + e.ancho, bottom: y + e.alto };
-                FillRect(dc, &hoja, papel);
+                for p in &m.lugar.puestos {
+                    let suya = |l: &&Lamina| l.apertura == m.apertura && l.pieza.pagina == p.pagina;
+                    if let Some(l) = self.laminas.iter().find(suya) {
+                        let (x, y, w, h) = pintar_mapa(dc, l, &p.lugar, arriba);
+                        ExcludeClipRect(dc, x, y, x + w, y + h);
+                    }
+                    let (x, y) = (p.lugar.x, p.lugar.y + arriba);
+                    let hoja = RECT {
+                        left: x,
+                        top: y,
+                        right: x + p.lugar.ancho,
+                        bottom: y + p.lugar.alto,
+                    };
+                    FillRect(dc, &hoja, papel);
+                    let mala = |d: &&Abierto| d.malas.contains(&p.pagina);
+                    if m.apertura == self.apertura && self.doc.as_ref().filter(mala).is_some() {
+                        barra::pintar_mala(dc, hoja, p.pagina);
+                    }
+                    ExcludeClipRect(dc, hoja.left, hoja.top, hoja.right, hoja.bottom);
+                }
                 _ = DeleteObject(papel.into());
-                ExcludeClipRect(dc, hoja.left, hoja.top, hoja.right, hoja.bottom);
             }
             let todo =
                 RECT { left: 0, top: arriba, right: ancho, bottom: arriba + self.area.alto as i32 };
@@ -518,7 +823,7 @@ impl App {
     }
 }
 
-/// Pinta lo último que hay, llevado al encuadre `e`. Devuelve el rectángulo que ocupa.
+/// Pinta un pedazo donde va con el encuadre `e` de su página. Devuelve el rectángulo que ocupa.
 fn pintar_mapa(dc: HDC, l: &Lamina, e: &Encuadre, arriba: i32) -> (i32, i32, i32, i32) {
     let m = &l.mapa;
     let info = BITMAPINFO {
@@ -534,10 +839,10 @@ fn pintar_mapa(dc: HDC, l: &Lamina, e: &Encuadre, arriba: i32) -> (i32, i32, i32
         ..Default::default()
     };
     let puntos = m.pixeles.as_ptr().cast();
-    let (dx, dy) = (m.x - l.encuadre.x, m.y - l.encuadre.y);
+    let (dx, dy) = (l.pieza.x, l.pieza.y);
     let (w, h) = (m.ancho as i32, m.alto as i32);
     unsafe {
-        if e.escala == l.encuadre.escala {
+        if e.escala == l.pieza.escala {
             let (x, y) = (e.x + dx, e.y + dy + arriba);
             SetDIBitsToDevice(
                 dc,
@@ -556,7 +861,7 @@ fn pintar_mapa(dc: HDC, l: &Lamina, e: &Encuadre, arriba: i32) -> (i32, i32, i32
             (x, y, w, h)
         } else {
             // Un adelanto estirado, hasta que llegue el dibujo con el nuevo zoom.
-            let k = e.escala / l.encuadre.escala;
+            let k = e.escala / l.pieza.escala;
             let a = |v: i32| (v as f32 * k).round() as i32;
             let r = (e.x + a(dx), e.y + a(dy) + arriba, a(w), a(h));
             SetStretchBltMode(dc, COLORONCOLOR);

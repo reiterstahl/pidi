@@ -30,6 +30,13 @@ pub struct Pausa {
     pub quien: Puntero,
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct Tamano {
+    pub ancho: c_float,
+    pub alto: c_float,
+}
+
 /// `FPDF_FORMFILLINFO` con todas las funciones en nulo: Pidi muestra los formularios, pero no
 /// ofrece a un documento forma alguna de abrir enlaces, enviar datos o ejecutar acciones.
 #[repr(C)]
@@ -58,6 +65,10 @@ pub type ElegirFuente = unsafe extern "C" fn(
 ) -> Puntero;
 
 pub const DIBUJAR_ANOTACIONES: c_int = 0x01;
+#[cfg(windows)]
+pub const DIBUJAR_PARA_IMPRIMIR: c_int = 0x800;
+/// El permiso de imprimir, entre los que puso el autor.
+pub const PERMISO_IMPRIMIR: c_ulong = 1 << 2;
 pub const MAPA_BGRX: c_int = 3;
 pub const ERROR_CLAVE: c_ulong = 4;
 pub const ERROR_SEGURIDAD: c_ulong = 5;
@@ -65,16 +76,16 @@ pub const DIBUJO_SIGUE: c_int = 1;
 pub const DIBUJO_LISTO: c_int = 2;
 
 macro_rules! funciones {
-    ($($nombre:ident: fn($($t:ty),*) $(-> $r:ty)?;)*) => {
+    ($($(#[$c:meta])? $nombre:ident: fn($($t:ty),*) $(-> $r:ty)?;)*) => {
         /// PDFium cargado en memoria.
-        pub struct Api { $(pub $nombre: unsafe extern "C" fn($($t),*) $(-> $r)?,)* }
+        pub struct Api { $($(#[$c])? pub $nombre: unsafe extern "C" fn($($t),*) $(-> $r)?,)* }
 
         impl Api {
             pub fn cargar(ruta: &Path) -> Result<Self, String> {
                 let b = std::mem::ManuallyDrop::new(abrir(ruta).map_err(|e| e.to_string())?);
                 // SAFETY: las firmas son las de los encabezados, y la biblioteca no se descarga
                 // nunca, así que los punteros valen hasta el final del proceso.
-                Ok(unsafe { Self { $($nombre: *b
+                Ok(unsafe { Self { $($(#[$c])? $nombre: *b
                     .get(concat!(stringify!($nombre), "\0").as_bytes())
                     .map_err(|e| e.to_string())?,)* } })
             }
@@ -89,6 +100,8 @@ funciones! {
     FPDF_LoadCustomDocument: fn(*mut AccesoArchivo, *const c_char) -> Puntero;
     FPDF_CloseDocument: fn(Puntero);
     FPDF_GetPageCount: fn(Puntero) -> c_int;
+    FPDF_GetDocPermissions: fn(Puntero) -> c_ulong;
+    FPDF_GetPageSizeByIndexF: fn(Puntero, c_int, *mut Tamano) -> c_int;
     FPDF_LoadPage: fn(Puntero, c_int) -> Puntero;
     FPDF_ClosePage: fn(Puntero);
     FPDF_GetPageWidthF: fn(Puntero) -> c_float;
@@ -99,6 +112,10 @@ funciones! {
         fn(Puntero, Puntero, c_int, c_int, c_int, c_int, c_int, c_int, *mut Pausa) -> c_int;
     FPDF_RenderPage_Continue: fn(Puntero, *mut Pausa) -> c_int;
     FPDF_RenderPage_Close: fn(Puntero);
+    #[cfg(windows)]
+    FPDFPage_Flatten: fn(Puntero, c_int) -> c_int;
+    #[cfg(windows)]
+    FPDF_RenderPage: fn(Puntero, Puntero, c_int, c_int, c_int, c_int, c_int, c_int) -> c_int;
     FPDF_GetFormType: fn(Puntero) -> c_int;
     FPDFDOC_InitFormFillEnvironment: fn(Puntero, *mut AccionesDeFormulario) -> Puntero;
     FPDFDOC_ExitFormFillEnvironment: fn(Puntero);
