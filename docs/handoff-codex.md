@@ -16,6 +16,7 @@ Pendientes y cómo comprobarlos:
 - **Impresión en papel:** probada solo con «Microsoft Print to PDF», en Actions. Falta una impresora de verdad y su diálogo.
 - **Parpadeos y tiempos:** el flujo «Windows» compara con `main` y deja los cuadros grabados en `cuadros`. En una PC: `medidor.exe --parpadeo --documento muestras\factura.pdf`.
 - **Memoria al compilar:** los guiones usan `tools/turnos.sh` para no lanzar demasiado a la vez.
+- **Pruebas en cada PR:** corren en Asu, la máquina de Rolando. Cómo se lanzan y qué no va ahí: [ejecutor-asu.md](ejecutor-asu.md).
 - **Núcleo en un Mac:** `tools/pdfium.sh mac-arm64 && cargo test -p pidi-nucleo`.
 - **Ventana de macOS:** falta escribirla, con `application:openURLs:` para Finder, tanto al lanzarse como estando abierta.
 

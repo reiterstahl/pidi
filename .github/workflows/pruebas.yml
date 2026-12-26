@@ -1,0 +1,49 @@
+# Compila Pidi para Windows y lo prueba con Wine, en Asu (el ejecutor de la casa).
+# Guía: docs/ejecutor-asu.md. Las firmas se prueban aparte, en un Windows real: windows.yml.
+name: Pruebas
+on:
+  workflow_dispatch:
+    inputs:
+      equipo:
+        description: Dónde corre
+        type: choice
+        options: [asu, github]
+        default: asu
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probar:
+    # Con el repositorio público no corre: cualquiera podría ejecutar código en la casa.
+    if: github.event.repository.private
+    runs-on: ${{ (inputs.equipo || vars.CI_RUNNER) == 'github' && 'ubuntu-latest' || fromJSON('["self-hosted","casa"]') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compilar, pruebas, clippy y formato
+        run: |
+          docker build -q --target probar -t pidi-probar tools >/dev/null & imagen=$!
+          tools/compilar.sh --pruebas
+          wait $imagen
+      - name: Pruebas compiladas para Windows, en Wine
+        run: tools/probar-exe.sh
+      - name: Usar Pidi en Wine
+        run: tools/probar-wine.sh
+      - name: Guardar las capturas si algo falló
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-de-wine
+          path: .cache/humo
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 5

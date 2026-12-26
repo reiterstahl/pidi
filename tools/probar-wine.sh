@@ -11,6 +11,8 @@ salida=$PWD/.cache/humo; mkdir -p "$salida"
 openssl x509 -inform der -in muestras/firmas/raiz.cer -out .cache/raiz.pem || exit 1
 read -ra escenas <<<"${ESCENAS:-leer zoom errores tamanos teclado firmas enlinea certificado presentaciones manita imprimir mediciones medidor instalador}"
 for e in "${escenas[@]}"; do
+  # La del instalador es la más pesada: va sola, o Wine no llega a tiempo a abrir y dibujar.
+  [[ $e == instalador ]] && wait
   rm -rf "${salida:?}/${e:?}"*
   turno 4 1500
   timeout -k 5 90 docker run --rm --init --network none --memory=1500m "${CUIDADO[@]}" --cpus=2 --user "$(id -u):$(id -g)" \

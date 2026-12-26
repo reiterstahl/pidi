@@ -262,7 +262,7 @@ instalador() {
   (wine start /progIDOpen Pidi.PDF 'Z:\tmp\pidi\muestras\factura.pdf' >/dev/null 2>&1 &)
   espera_titulo 'factura.pdf - Pidi'
   # Sin ventanas, Wine cierra su escritorio, y tarda unos 3 s en levantarlo otra vez.
-  for _ in $(seq 20); do [ "$(magenta)" -gt 0 ] && break; sleep 0.1; done; espera_magenta instalado 8000 14000
+  for _ in $(seq 80); do [ "$(magenta)" -gt 0 ] && break; sleep 0.1; done; espera_magenta instalado 8000 14000
 
   # Actualizar con Pidi abierto: lo cierra y reemplaza el programa.
   echo viejo >"$dir/LICENCIAS.txt"
