@@ -68,12 +68,12 @@ Todavía no hay: contraseñas, scroll continuo, ni buscar o seleccionar texto.
 
 ## Estado
 
-**Prototipo:** versión 0.1.0, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
+**Prototipo:** versión 0.1.1, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
 
 Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 
-- **Instalador**, `Instalar-Pidi-0.1.0.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
-- **Versión portable**, `Pidi-portable-0.1.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
+- **Instalador**, `Instalar-Pidi-0.1.1.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
+- **Versión portable**, `Pidi-portable-0.1.1.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
 
 ## Controles
 
@@ -105,7 +105,7 @@ Un documento sin firma no muestra nada. Si trae una, Pidi la comprueba después 
 - **Qué se comparte:** quien emitió el certificado puede ver tu dirección IP y qué certificado se consultó. Nunca el documento.
 - **A quién no se consulta:** si Windows no reconoce a quien emitió el certificado, solo se le pide a Microsoft su lista de autoridades. Las direcciones que trae ese certificado no se visitan: un PDF no puede usar su firma para avisar que lo abriste.
 - **Un certificado anulado o vencido** no invalida lo que se firmó antes, si un sello de tiempo confiable lo prueba.
-- **Una firma con sello de largo plazo agregado después** sale en ámbar, aunque sea correcta. Pidi todavía no distingue ese agregado de otro.
+- **Las firmas de largo plazo** llevan detrás certificados, listas de anulados y un sello de tiempo. Pidi los reconoce y la franja sigue en verde. Si se agregó cualquier otra cosa, o si el archivo usa referencias comprimidas, que Pidi todavía no lee, sale en ámbar.
 - Solo cuentan las firmas digitales. La imagen de una firma no prueba nada, y Pidi no la señala.
 
 ## Cómo está hecho para ser rápido
@@ -137,8 +137,9 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Documentos de muestra | Factura, escaneo, gráficos, 800 páginas, siete tamaños con rotaciones, formulario, archivos dañados y protegidos | Pasa |
 | Ráfagas | Decenas de cambios seguidos de página y de documento: siempre queda el último | Pasa |
 | Fuentes | Con la lista de fuentes de Windows y sin ella, las páginas salen idénticas, píxel por píxel | Pasa en Wine |
-| Firmas | Catorce documentos: válidos, alterados, falsificados, con agregados, vencidos, anulados y de una autoridad desconocida | Pasa en Wine. Faltan en Windows los sellos de tiempo, que Wine no admite |
-| Consulta en línea | Con un emisor de prueba en la misma computadora: vigente, anulado, lento y sin respuesta. A una autoridad desconocida no se le pide nada | Pasa en Wine. Falta en Windows, igual que la lista de autoridades, que Wine no actualiza |
+| Firmas | Dieciséis documentos: válidos, de largo plazo, alterados, falsificados, con agregados, vencidos, anulados y de una autoridad desconocida | Pasa en Windows Server |
+| Cambios disfrazados | Más de veinte maneras de cambiar un documento firmado y hacerlo pasar por un sello: ninguna sale en verde | Pasa |
+| Consulta en línea | Con un emisor de prueba en la misma computadora: vigente, anulado, lento y sin respuesta. A una autoridad desconocida no se le pide nada | Pasa en Windows Server. Falta comprobar que se actualice la lista de autoridades |
 | Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, se recupera de errores y se usa solo con el teclado | Pasa |
 | Instalador | Instala, abre un PDF por su tipo, actualiza con Pidi abierto y desinstala sin dejar rastro ni tocar a otros lectores | Pasa en Wine. Falta en Windows |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |

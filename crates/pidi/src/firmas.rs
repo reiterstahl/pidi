@@ -8,14 +8,16 @@
 //!   emitió. Si no, un PDF cualquiera podría avisarle a su autor que lo abrieron.
 
 use crate::dinamico::{Funcion, funcion};
-use pidi_nucleo::firmas::{Comprobada, Dictamen, Estado, Firma, Vigencia, dictaminar};
+use pidi_nucleo::firmas::{
+    Comprobada, Dictamen, Estado, Firma, Vigencia, certificados, dictaminar,
+};
 use std::ffi::{CStr, c_void};
 use std::fs::File;
 use std::io;
 use std::ptr::{null, null_mut};
 use windows::Win32::Foundation::*;
 use windows::Win32::Security::Cryptography::*;
-use windows::core::{BOOL, PCSTR, PSTR, PWSTR, Result, s, w};
+use windows::core::{BOOL, HRESULT, PCSTR, PSTR, PWSTR, Result, s, w};
 
 macro_rules! cripto {
     ($($nombre:ident: fn($($t:ty),*) $(-> $r:ty)?;)*) => {
@@ -47,6 +49,8 @@ cripto! {
     CryptMsgControl: fn(Mensaje, u32, u32, *const c_void) -> BOOL;
     CryptMsgClose: fn(Mensaje) -> BOOL;
     CertOpenStore: fn(PCSTR, u32, usize, u32, *const c_void) -> HCERTSTORE;
+    CertAddEncodedCertificateToStore: fn(HCERTSTORE, u32, *const u8, u32, u32,
+        *mut Certificado) -> BOOL;
     CertCloseStore: fn(HCERTSTORE, u32) -> BOOL;
     CertGetSubjectCertificateFromStore: fn(HCERTSTORE, u32, *const CERT_INFO) -> Certificado;
     CertFreeCertificateContext: fn(Certificado) -> BOOL;
@@ -95,8 +99,10 @@ enum Red {
 
 /// Con quién se comprueba. `consultar` permite conectarse.
 #[derive(Clone, Copy)]
-struct Medios {
+struct Medios<'a> {
     autoridades: HCERTCHAINENGINE,
+    /// Los que trae el documento, para llegar hasta la autoridad. No hacen confiable a nadie.
+    otros: &'a [Vec<u8>],
     consultar: bool,
 }
 
@@ -115,8 +121,9 @@ fn revisar_con(
     let (Ok(archivo), Ok(cripto)) = (archivo, Cripto::cargar()) else {
         return avisar(Dictamen::imposible(), false);
     };
+    let otros = certificados(&archivo);
     let pasada = |consultar| {
-        let medios = Medios { autoridades, consultar };
+        let medios = Medios { autoridades, otros: &otros, consultar };
         dictaminar(firmas, &archivo, |f| unsafe { cripto.comprobar(f, &archivo, medios) })
     };
     let local = pasada(false);
@@ -130,6 +137,8 @@ fn revisar_con(
     avisar(pasada(true), false);
 }
 
+/// `STATUS_INVALID_SIGNATURE`: lo que dice Windows si la firma no la hizo la clave del certificado.
+const FIRMA_AJENA: HRESULT = HRESULT(0xC000_A000_u32 as i32);
 const RESUMENES_DEBILES: [&[u8]; 4] =
     [b"1.3.14.3.2.26", b"1.2.840.113549.2.5", b"1.2.840.113549.2.4", b"1.2.840.113549.2.2"];
 const RESUMEN: &[u8] = b"1.2.840.113549.1.9.4";
@@ -277,6 +286,7 @@ impl Cripto {
                 return None;
             }
             let _a = AlSalir(|| _ = (self.CertCloseStore)(almacen, 0));
+            self.sumar(almacen, medios.otros);
             let cual = self.dato(m, CMSG_SIGNER_CERT_INFO_PARAM)?;
             let cert =
                 (self.CertGetSubjectCertificateFromStore)(almacen, TIPO.0, cual.as_ptr().cast());
@@ -295,14 +305,15 @@ impl Cripto {
             let p = (&raw const p).cast();
             if !(self.CryptMsgControl)(m, 0, CMSG_CTRL_VERIFY_SIGNATURE_EX, p).as_bool() {
                 let error = GetLastError().to_hresult();
-                let cambio = error == CRYPT_E_HASH_VALUE || error == NTE_BAD_SIGNATURE;
+                let cambio = [CRYPT_E_HASH_VALUE, NTE_BAD_SIGNATURE, FIRMA_AJENA].contains(&error);
                 return cambio.then_some((Estado::Alterada, Vigencia::SinConfirmar));
             }
             let firmante = self.dato(m, CMSG_SIGNER_INFO_PARAM)?;
             // SAFETY: `dato` alinea a 8 bytes, y Windows dejó ahí esta estructura.
             let firmante = &*firmante.as_ptr().cast::<CMSG_SIGNER_INFO>();
-            // Lo que se firma no es el documento, sino una lista que incluye su resumen. Wine no los
-            // compara, y no está documentado que Windows lo haga: lo hace Pidi.
+            // Lo que se firma no es el documento, sino una lista que incluye su resumen. Windows ya
+            // los comparó. Wine no, y ahí lo hace Pidi: en Windows este dato es el resumen de la
+            // lista, no el del documento.
             let atributos = lista(firmante.AuthAttrs.rgAttr, firmante.AuthAttrs.cAttr);
             if !atributos.is_empty() {
                 let mut firmado = atributos.iter().filter(|a| texto(a.pszObjId) == RESUMEN);
@@ -314,7 +325,7 @@ impl Cripto {
                 // Una cadena de bytes en DER: el tipo, el largo y los bytes.
                 match lista(valor.pbData, valor.cbData) {
                     [4, largo, resto @ ..] if *largo as usize == resto.len() => {
-                        if real.is_empty() || resto != real {
+                        if en_wine() && (real.is_empty() || resto != real) {
                             return sin_mas(Estado::Alterada);
                         }
                     }
@@ -355,6 +366,23 @@ impl Cripto {
             let mut b = vec![0u64; n.div_ceil(8).max(1) as usize];
             (self.CryptMsgGetParam)(m, cual, 0, b.as_mut_ptr().cast(), n).ok().ok()?;
             Some(b)
+        }
+    }
+
+    /// Si alguno no se puede agregar, la cadena queda incompleta y la firma sale en ámbar.
+    unsafe fn sumar(&self, almacen: HCERTSTORE, otros: &[Vec<u8>]) {
+        for c in otros {
+            let como = CERT_STORE_ADD_USE_EXISTING;
+            unsafe {
+                _ = (self.CertAddEncodedCertificateToStore)(
+                    almacen,
+                    TIPO.0,
+                    c.as_ptr(),
+                    c.len() as u32,
+                    como,
+                    null_mut(),
+                )
+            };
         }
     }
 
@@ -514,7 +542,9 @@ impl Cripto {
                 _ = (self.CertFreeCertificateContext)(cert);
                 _ = (self.CertCloseStore)(suyo, 0);
             });
-            let hora = (*(*contexto).pTimeStamp).ftTime;
+            self.sumar(suyo, medios.otros);
+            // Windows no alinea esta estructura.
+            let hora = (&raw const (*(*contexto).pTimeStamp).ftTime).read_unaligned();
             let uso = Some(s!("1.3.6.1.5.5.7.3.8")); // sellado de tiempo
             let sello = self.confianza(cert, suyo, medios, Some(&hora), uso).antes_de(&hora);
             (sello.estado() == Estado::Valida).then_some(hora)
@@ -600,12 +630,13 @@ mod pruebas {
         };
         use Estado::*;
         use Vigencia::*;
+        let pedidos = emisor();
         // Sin nadie que responda, vale lo que se sabe sin conexión.
-        let avisos = revisar("valida", autoridades);
+        let avisos = revisar("sin-respuesta", autoridades);
         assert_eq!(avisos.len(), 2);
         assert_eq!((avisos[1].0.estado, avisos[1].0.vigencia), (Valida, SinConfirmar));
+        pedidos.lock().unwrap().clear();
 
-        let pedidos = emisor();
         // Wine no sabe comprobar sellos de tiempo.
         let sellada = |sin: Estado| match en_wine() {
             true => (sin, SinConfirmar),
@@ -620,6 +651,7 @@ mod pruebas {
             ("sitio-web", (SinConfianza, SinConfirmar), "www.ejemplo.test"),
             ("valida", (Valida, Confirmada), "Ana Ejemplo"),
             ("dos-firmas", (Valida, Confirmada), "Ana Ejemplo, Luis Muestra"),
+            ("largo-plazo", (Valida, Confirmada), "Ana Ejemplo"),
             ("agregada", (Agregados, Confirmada), "Ana Ejemplo"),
             ("agregada-con-sello", (Agregados, Confirmada), "Ana Ejemplo"),
             ("vencida", (Vencida, SinConfirmar), "Eva Vencida"),

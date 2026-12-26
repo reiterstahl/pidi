@@ -104,6 +104,7 @@ firmas() {
     foto "firmas-$nombre" 0.2; [ "$nombre" = agregada ] || cierra
   done <<<'valida verde
 dos-firmas verde
+largo-plazo verde
 alterada rojo
 desconocida ambar
 vencida ambar

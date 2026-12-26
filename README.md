@@ -68,12 +68,12 @@ Not there yet: passwords, continuous scrolling, and searching or selecting text.
 
 ## Status
 
-**Prototype:** version 0.1.0, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
+**Prototype:** version 0.1.1, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
 
 There is no published download yet. [Build it](#build) and you get two:
 
-- **Installer**, `Instalar-Pidi-0.1.0.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
-- **Portable version**, `Pidi-portable-0.1.0.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
+- **Installer**, `Instalar-Pidi-0.1.1.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
+- **Portable version**, `Pidi-portable-0.1.1.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
 
 ## Controls
 
@@ -105,7 +105,7 @@ A document with no signature shows nothing. If it has one, Pidi checks it after 
 - **What is shared:** whoever issued the certificate can see your IP address and which certificate was looked up. Never the document.
 - **Who is not contacted:** if Windows doesn't recognize the issuer, Pidi only asks Microsoft for its list of authorities. The addresses inside that certificate are not visited: a PDF can't use its signature to report that you opened it.
 - **A revoked or expired certificate** doesn't invalidate what was signed earlier, if a trusted timestamp proves it.
-- **A signature with a long-term timestamp added later** shows in amber even when it is correct. Pidi can't yet tell that addition from any other.
+- **Long-term signatures** carry certificates, revocation lists and a timestamp after the signature. Pidi recognizes them and the strip stays green. If anything else was added, or the file uses compressed references, which Pidi can't read yet, it shows in amber.
 - Only digital signatures count. A picture of a signature proves nothing, and Pidi doesn't point it out.
 
 ## How it is built to be fast
@@ -137,8 +137,9 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Sample documents | Invoice, scan, charts, 800 pages, seven page sizes with rotations, form, damaged and protected files | Pass |
 | Bursts | Dozens of page and document changes in a row: the last one always wins | Pass |
 | Fonts | With and without the Windows font list, pages come out identical, pixel by pixel | Pass under Wine |
-| Signatures | Fourteen documents: valid, altered, forged, with additions, expired, revoked, and from an unknown authority | Pass under Wine. Timestamps, which Wine doesn't support, still have to be tested on Windows |
-| Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass under Wine. Still to be tested on Windows, like the list of authorities, which Wine doesn't update |
+| Signatures | Sixteen documents: valid, long-term, altered, forged, with additions, expired, revoked, and from an unknown authority | Pass on Windows Server |
+| Disguised changes | More than twenty ways to change a signed document and pass it off as a timestamp: none turns green | Pass |
+| Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass on Windows Server. Updating the list of authorities still has to be tested |
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, recovers from errors, uses only the keyboard | Pass |
 | Installer | Installs, opens a PDF by file type, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine. Still to be tested on Windows |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |

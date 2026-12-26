@@ -27,7 +27,7 @@ public static class W {
 }
 '@
 [void][W]::SetProcessDpiAwarenessContext([IntPtr]-4)
-$pidi = "$Carpeta\Pidi-0.1.0\pidi.exe"; $muestras = "$Carpeta\Pidi-0.1.0\muestras"
+$pidi = "$Carpeta\Pidi-0.1.1\pidi.exe"; $muestras = "$Carpeta\Pidi-0.1.0\muestras"
 $script:fallas = 0
 function Exige($cond, $t) { if ($cond) { Anota "ok: $t" } else { Anota "FALLA: $t"; $script:fallas++ } }
 function Ventana { [W]::FindWindow('Pidi', [NullString]::Value) }
@@ -73,7 +73,7 @@ try {
   Abre "$muestras\formulario.pdf"; Foto 7-formulario; Cierra
   Anota "Fallas: $script:fallas"
   if ($Medidor) {
-    $m = Start-Process "$Carpeta\Pidi-0.1.0\medidor.exe" -ArgumentList $Medidor -WindowStyle Hidden -PassThru `
+    $m = Start-Process "$Carpeta\Pidi-0.1.1\medidor.exe" -ArgumentList $Medidor -WindowStyle Hidden -PassThru `
       -RedirectStandardOutput "$salida\medidor.txt" -RedirectStandardError "$salida\medidor-errores.txt"
     if (-not $m.WaitForExit(420000)) { $m.Kill(); Anota 'FALLA: el medidor no terminó a tiempo' }
   }

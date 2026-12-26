@@ -2,6 +2,8 @@
 //!
 //! La criptografía y la confianza en el certificado las resuelve cada sistema.
 
+use crate::anexos;
+pub use crate::anexos::certificados;
 use crate::archivo::leer_en;
 use std::fs::File;
 use std::io;
@@ -21,7 +23,7 @@ pub struct Firma {
 pub enum Estado {
     // De mejor a peor: el resultado del documento es el peor de sus firmas.
     Valida,
-    /// La firma vale, pero el archivo siguió creciendo.
+    /// La firma vale, pero después se agregó algo más que los datos para comprobarla.
     Agregados,
     /// El certificado ya venció y nada prueba que se usó antes.
     Vencida,
@@ -156,7 +158,8 @@ pub fn dictaminar(
     };
     let peor = hechas.iter().map(|h| h.1.estado).max().unwrap();
     let vigencia = hechas.iter().map(|h| h.1.vigencia).max().unwrap();
-    let estado = if peor == Estado::Valida && *fin != largo { Estado::Agregados } else { peor };
+    let entero = || *fin == largo || anexos::solo_sellos(archivo, *fin);
+    let estado = if peor == Estado::Valida && !entero() { Estado::Agregados } else { peor };
     let mut quienes: Vec<String> = vec![];
     for (_, c) in hechas {
         if (c.estado == peor) && !c.quien.is_empty() {

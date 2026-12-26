@@ -12,7 +12,7 @@
 Pendientes y cómo comprobarlos:
 
 - **Windows real:** faltan arrastrar y soltar, «Abrir con» desde Explorer y pasar la ventana a una pantalla con otra escala.
-- **Firmas y fuentes en Windows real:** copiar `muestras/`, `terceros/pdfium/win-x64` y los `.exe` de `.cache/pruebas-windows` (los deja `tools/probar-exe.sh`) y correrlos por SSH, sin pantalla. Los sellos de tiempo, y que Windows no visite a un emisor desconocido, solo se comprueban ahí. La prueba usa el puerto 47611 de la propia computadora.
+- **Firmas en Windows real:** lo que toque `firmas.rs` se prueba con el flujo «Windows» de Actions, a mano o subiendo una rama `prueba-windows/…`. Wine se comporta distinto y no alcanza. La prueba usa el puerto 47611 de la propia computadora.
 - **Núcleo en un Mac:** `tools/pdfium.sh mac-arm64 && cargo test -p pidi-nucleo`.
 - **Ventana de macOS:** falta escribirla, con `application:openURLs:` para Finder, tanto al lanzarse como estando abierta.
 

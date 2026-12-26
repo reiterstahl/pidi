@@ -1,6 +1,7 @@
 //! Lo que Pidi hace igual en todos los sistemas: abrir un PDF, calcular dónde va la página y
 //! dibujarla en un hilo aparte. La ventana de cada sistema vive en su propio programa.
 
+mod anexos;
 mod archivo;
 pub mod firmas;
 mod fuentes;

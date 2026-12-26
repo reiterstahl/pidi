@@ -1,0 +1,21 @@
+# Las pruebas del núcleo y de las firmas en un Windows real. Wine no sirve para esto: no comprueba
+# sellos de tiempo y se comporta distinto con las firmas.
+name: Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: ["prueba-windows/**"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probar:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: tools/pdfium.sh win-x64
+      - run: cargo test --locked -p pidi -p pidi-nucleo --no-fail-fast -- --nocapture

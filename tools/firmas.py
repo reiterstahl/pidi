@@ -11,7 +11,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from asn1crypto import keys, x509 as ax509
+from asn1crypto import crl as acrl, keys, x509 as ax509
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
@@ -20,6 +20,7 @@ from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.pdf_utils import generic
 from pyhanko.sign import fields, signers
 from pyhanko.sign.timestamps import DummyTimeStamper
+from pyhanko.sign.validation.dss import DocumentSecurityStore
 from pyhanko_certvalidator.registry import SimpleCertificateStore
 from reportlab import rl_config
 from reportlab.lib.pagesizes import A4
@@ -38,7 +39,7 @@ pdfmetrics.registerFont(TTFont("Negrita", FUENTES / "DejaVuSans-Bold.ttf"))
 utc = lambda *a: datetime(*a, tzinfo=timezone.utc)
 
 
-def emitir(nombre, emisor=None, archivo=None, curva=False, usos=(Uso.EMAIL_PROTECTION,), autoridad=False,
+def emitir(nombre, emisor=None, archivo=None, donde=EMISOR, curva=False, usos=(Uso.EMAIL_PROTECTION,), autoridad=False,
            desde=utc(2020, 1, 1), hasta=utc(2099, 1, 1), critico=False):
     clave = ec.generate_private_key(ec.SECP256R1()) if curva else rsa.generate_private_key(65537, 2048)
     sujeto = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Pruebas de Pidi"),
@@ -53,7 +54,7 @@ def emitir(nombre, emisor=None, archivo=None, curva=False, usos=(Uso.EMAIL_PROTE
          .add_extension(x509.KeyUsage(not autoridad, not autoridad, False, False, False, autoridad,
                                       autoridad, False, False), True))
     if emisor:
-        lugar = lambda tipo: x509.UniformResourceIdentifier(f"{EMISOR}/{firmante[3]}.{tipo}")
+        lugar = lambda tipo: x509.UniformResourceIdentifier(f"{donde}/{firmante[3]}.{tipo}")
         c = c.add_extension(x509.CRLDistributionPoints(
             [x509.DistributionPoint([lugar("crl")], None, None, None)]), False)
         c = c.add_extension(x509.AuthorityInformationAccess(
@@ -117,6 +118,7 @@ media = emitir("Emisor de prueba de Pidi", raiz, "emisor", autoridad=True)
 otra = emitir("Autoridad desconocida", archivo="otra", autoridad=True)
 ana, luis = emitir("Ana Ejemplo", media), emitir("Luis Muestra", media, curva=True)
 nora = emitir("Nora Anulada", media)
+sola = emitir("Ana Ejemplo", media, donde="http://127.0.0.1:47612")  # ahí no contesta nadie
 eva = emitir("Eva Vencida", media, hasta=utc(2022, 1, 1))
 sitio = emitir("www.ejemplo.test", media, usos=(Uso.SERVER_AUTH, Uso.CLIENT_AUTH))
 ajena = emitir("Ana Ejemplo", otra)
@@ -139,6 +141,7 @@ valida = firmar(base, ana, buenos)
 listos = {
     "valida": valida,
     "dos-firmas": firmar(valida, luis, buenos, campo="Firma2", lugar=300),
+    "sin-respuesta": firmar(base, sola, buenos),
     "desconocida": firmar(base, ajena, []),  # sin su autoridad: tienta a ir a buscarla
     "sitio-web": firmar(base, sitio, buenos),
     "vencida": firmar(base, eva, buenos),
@@ -171,6 +174,18 @@ listos["agregada"] = b.getvalue()
 w = IncrementalPdfFileWriter(io.BytesIO(listos["agregada"]))
 listos["agregada-con-sello"] = signers.PdfTimeStamper(sello(utc(2026, 1, 1))).timestamp_pdf(
     w, "sha256").getvalue()
+
+# Una firma de largo plazo: detrás lleva los certificados, las listas de anulados y un sello de
+# tiempo. El emisor y la autoridad solo están ahí, no en la firma.
+larga = firmar(base, ana, [], sello=sello(utc(2026, 1, 1)))
+w = IncrementalPdfFileWriter(io.BytesIO(larga))
+DocumentSecurityStore.supply_dss_in_writer(
+    w, w.prev.embedded_signatures[0].pkcs7_content.hex().upper().encode(),
+    certs=[asn1(x)[0] for x in (raiz, media, ana, reloj)],
+    crls=[acrl.CertificateList.load((salida / f"{n}.crl").read_bytes()) for n in ("raiz", "emisor")])
+w.write_in_place()
+w = IncrementalPdfFileWriter(io.BytesIO(w.prev.stream.getvalue()))
+listos["largo-plazo"] = signers.PdfTimeStamper(sello(utc(2026, 1, 1))).timestamp_pdf(w, "sha256").getvalue()
 
 for nombre, datos in listos.items():
     (salida / f"{nombre}.pdf").write_bytes(datos)
