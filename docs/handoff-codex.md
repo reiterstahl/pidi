@@ -6,13 +6,13 @@
 |---|---|---|
 | Compila | Sí, cruzado desde Linux | El núcleo pasa `cargo check`; no hay ventana |
 | Pruebas del núcleo | En Linux x64, con PDFium 8230 | Pendiente |
-| Uso con ventana | En Wine: 8 escenas | Pendiente |
+| Uso con ventana | En Wine: 9 escenas | Pendiente |
 | Windows real | Windows 11, 4K a 150 %: pasa `tools/probar-windows.ps1` | — |
 
 Pendientes y cómo comprobarlos:
 
 - **Windows real:** faltan arrastrar y soltar, «Abrir con» desde Explorer y pasar la ventana a una pantalla con otra escala.
-- **Firmas y fuentes en Windows real:** copiar `muestras/`, `terceros/pdfium/win-x64` y los `.exe` de `.cache/pruebas-windows` (los deja `tools/probar-exe.sh`) y correrlos por SSH, sin pantalla. Los sellos de tiempo solo se comprueban ahí.
+- **Firmas y fuentes en Windows real:** copiar `muestras/`, `terceros/pdfium/win-x64` y los `.exe` de `.cache/pruebas-windows` (los deja `tools/probar-exe.sh`) y correrlos por SSH, sin pantalla. Los sellos de tiempo, y que Windows no visite a un emisor desconocido, solo se comprueban ahí. La prueba usa el puerto 47611 de la propia computadora.
 - **Núcleo en un Mac:** `tools/pdfium.sh mac-arm64 && cargo test -p pidi-nucleo`.
 - **Ventana de macOS:** falta escribirla, con `application:openURLs:` para Finder, tanto al lanzarse como estando abierta.
 
@@ -69,7 +69,7 @@ Salida real, **en Wine**. Sirve como ejemplo del formato, no como tiempo:
 | `tamanos.pdf` | Siete tamaños, con rotaciones de 90, 180 y 270 |
 | `formulario.pdf`, `protegido.pdf` (contraseña `pidi`), `danado.pdf`, `cortado.pdf`, `vacio.pdf` | Compatibilidad y errores |
 
-`muestras/firmas/` tiene los firmados, con certificados inventados cuyas claves no se guardaron. `raiz.cer` es la autoridad que solo aceptan las pruebas: nunca hay que instalarla en una computadora.
+`muestras/firmas/` tiene los firmados, con certificados inventados cuyas claves no se guardaron. Las listas `.crl` son las que entrega el emisor de prueba. `raiz.cer` es la autoridad que solo aceptan las pruebas: nunca hay que instalarla en una computadora.
 
 Los cinco primeros llevan el mismo patrón en la primera página: bloque magenta de 150 × 50 puntos en (170, 130), quince barras de 2 puntos y la línea `TOTAL 1 234 567,89`.
 

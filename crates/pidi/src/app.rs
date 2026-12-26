@@ -70,7 +70,7 @@ pub struct App {
     /// Lo que queda para la página: lo mismo, menos la franja de la firma.
     area: Area,
     /// Lo que dice la franja, si el documento trae una firma.
-    firma: Option<(Tono, String)>,
+    firma: Option<barra::Firma>,
     doc: Option<Abierto>,
     lamina: Option<Lamina>,
     barra: Option<Barra>,
@@ -151,12 +151,12 @@ impl App {
     }
 
     /// Cambia la franja de la firma y le hace lugar.
-    fn decir_firma(&mut self, firma: Option<(Tono, String)>) {
+    fn decir_firma(&mut self, firma: Option<barra::Firma>) {
         let cambia = self.firma.is_some() != firma.is_some();
         self.firma = firma;
         self.area = self.area_libre();
         if self.barra.is_some() {
-            barra::mostrar_franja(self.hwnd, self.firma.as_ref().map(|f| (f.0, f.1.as_str())));
+            barra::mostrar_franja(self.hwnd, self.firma.clone());
             barra::colocar_franja(self.hwnd, self.area.ancho as i32, self.area.ppp);
         }
         if cambia || self.firma.is_some() {
@@ -174,17 +174,20 @@ impl App {
         barra::alto(self.libre.ppp) + (self.libre.alto - self.area.alto) as i32
     }
 
-    /// Terminaron de comprobarse las firmas del documento que se abrió en ese turno.
-    pub fn firma_comprobada(&mut self, turno: u64, d: &Dictamen) {
+    /// Lo que se sabe de las firmas del documento que se abrió en ese turno. Si falta consultar en
+    /// línea, llega otra vez.
+    pub fn firma_comprobada(&mut self, turno: u64, d: &Dictamen, consultando: bool) {
         if turno < self.apertura || self.firma.is_none() {
             return;
         }
         let tono = match d.estado {
+            Firma::Valida if consultando => Tono::Neutro,
             Firma::Valida => Tono::Verde,
             Firma::Alterada | Firma::Revocada => Tono::Rojo,
             _ => Tono::Ambar,
         };
-        self.decir_firma(Some((tono, textos::firma(d))));
+        let (texto, detalle) = textos::firma(d, consultando);
+        self.decir_firma(Some(barra::Firma { tono, texto, detalle }));
     }
 
     pub fn dar_bienvenida(&mut self) {
@@ -285,7 +288,11 @@ impl App {
         // Lo que se pidió antes de lo último ya no interesa, salvo saber que el documento abrió.
         match r {
             Respuesta::Abierto { turno, paginas, firmado } if turno >= self.apertura => {
-                self.decir_firma(firmado.then(|| (Tono::Neutro, textos::COMPROBANDO.into())));
+                self.decir_firma(firmado.then(|| barra::Firma {
+                    tono: Tono::Neutro,
+                    texto: textos::COMPROBANDO.into(),
+                    detalle: String::new(),
+                }));
                 if let Some(d) = &mut self.doc {
                     d.paginas = paginas;
                 }

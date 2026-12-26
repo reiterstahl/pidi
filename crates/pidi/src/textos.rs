@@ -1,7 +1,7 @@
 //! Todo lo que Pidi dice.
 
 use pidi_nucleo::Fallo;
-use pidi_nucleo::firmas::{Dictamen, Estado};
+use pidi_nucleo::firmas::{Dictamen, Estado, Vigencia};
 
 pub const BIENVENIDA: (&str, &str) = ("Pidi", "Abre un PDF con Ctrl+O o arrástralo hasta aquí.");
 pub const FILTRO: &str = "Documentos PDF\0*.pdf\0Todos los archivos\0*.*\0\0";
@@ -9,34 +9,48 @@ pub const SIN_VENTANA: &str = "Windows no pudo crear la ventana de Pidi.";
 
 pub const COMPROBANDO: &str = "Comprobando la firma…";
 
-/// Lo que dice la franja. Solo afirma lo que Pidi comprobó.
-pub fn firma(d: &Dictamen) -> String {
-    let ultimo = d.quienes.last().map_or("", |q| q);
+/// Lo que dice la franja: lo principal y un detalle. Solo afirma lo que Pidi comprobó.
+pub fn firma(d: &Dictamen, consultando: bool) -> (String, String) {
     let quienes = match d.quienes.as_slice() {
         [] => "alguien".into(),
         [uno] => uno.clone(),
         [antes @ .., otro] if antes.len() < 3 => format!("{} y {otro}", antes.join(", ")),
         todos => format!("{} personas", todos.len()),
     };
+    let por = format!("Firmado por {quienes}");
     match d.estado {
-        Estado::Valida if d.quienes.len() > 1 => {
-            format!("✓  Firmado por {quienes} · Sin cambios desde la firma de {ultimo}")
+        Estado::Valida if consultando => {
+            (por, "Confirmando que el certificado siga vigente…".into())
         }
-        Estado::Valida => format!("✓  Firmado por {quienes} · Sin cambios desde la firma"),
-        Estado::Agregados => {
-            format!("Firmado por {quienes}, pero después se le agregó algo al archivo")
+        Estado::Valida => {
+            let (sin_cambios, varios) = match d.quienes.as_slice() {
+                [_, .., ultimo] => (format!("Sin cambios desde la firma de {ultimo}"), true),
+                _ => ("Sin cambios".into(), false),
+            };
+            let certificado = match (d.vigencia, varios) {
+                (Vigencia::Confirmada, false) => "Certificado vigente",
+                (Vigencia::Confirmada, true) => "Certificados vigentes",
+                (Vigencia::AlFirmar, false) => "Certificado vigente al firmar",
+                (Vigencia::AlFirmar, true) => "Certificados vigentes al firmar",
+                (Vigencia::SinConfirmar, _) => "No se pudo confirmar en línea",
+            };
+            (por, format!("{sin_cambios} · {certificado}"))
         }
-        Estado::Vencida => format!("Firmado por {quienes} con un certificado que ya venció"),
+        Estado::Agregados => (por, "Después se le agregó algo al archivo".into()),
+        Estado::Vencida => (por, "El certificado ya venció".into()),
         Estado::SinConfianza => {
-            format!("Dice estar firmado por {quienes}, pero Windows no puede confirmarlo")
+            (format!("Dice estar firmado por {quienes}"), "Windows no puede confirmarlo".into())
         }
-        Estado::NoComprobable => "Tiene una firma que Pidi no puede comprobar".into(),
+        Estado::NoComprobable => {
+            ("Tiene una firma que Pidi no puede comprobar".into(), String::new())
+        }
         Estado::Revocada => {
-            format!("El certificado de {quienes} fue anulado: no confíes en la firma")
+            (format!("El certificado de {quienes} fue anulado"), "No confíes en esta firma".into())
         }
-        Estado::Alterada => {
-            format!("El documento cambió después de la firma de {quienes}: ya no es válida")
-        }
+        Estado::Alterada => (
+            "El documento cambió después de firmarse".into(),
+            format!("La firma de {quienes} ya no es válida"),
+        ),
     }
 }
 

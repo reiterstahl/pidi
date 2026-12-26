@@ -49,7 +49,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana
 
 - Abrir, leer, saltar, ampliar, cerrar. Nada más.
 - Sin edición, sin cuentas, sin nube.
-- Sin ninguna conexión a Internet: tus documentos no salen de tu computadora.
+- Tus documentos no salen de tu computadora. Pidi solo se conecta para [confirmar una firma digital](#firmas-digitales).
 - Nada puede demorar la primera página. Ni siquiera nuestro propio logo.
 
 ## Qué hace
@@ -94,10 +94,14 @@ Un documento sin firma no muestra nada. Si trae una, Pidi la comprueba después 
 | Franja | Qué significa |
 |---|---|
 | **Verde** | Lo firmado no cambió, y Windows confía en quien emitió el certificado |
+| **Neutro** | Todavía se está comprobando |
 | **Ámbar** | Hay una firma, pero algo no se pudo confirmar: la identidad, si el certificado estaba vigente, o qué se agregó después de firmar |
 | **Rojo** | El documento cambió después de la firma, o el certificado fue anulado |
 
-- **Todo ocurre en tu computadora.** Por eso Pidi no pregunta en línea si un certificado fue anulado: solo lo sabe si Windows ya lo tenía guardado.
+- **Se confirma en línea.** Pidi le pide a Windows que averigüe si el certificado fue anulado. Sin conexión, la franja sigue en verde y aclara que no se pudo confirmar.
+- **Qué se comparte:** quien emitió el certificado puede ver tu dirección IP y qué certificado se consultó. Nunca el documento.
+- **A quién no se consulta:** si Windows no reconoce a quien emitió el certificado, solo se le pide a Microsoft su lista de autoridades. Las direcciones que trae ese certificado no se visitan: un PDF no puede usar su firma para avisar que lo abriste.
+- **Un certificado anulado o vencido** no invalida lo que se firmó antes, si un sello de tiempo confiable lo prueba.
 - **Una firma con sello de largo plazo agregado después** sale en ámbar, aunque sea correcta. Pidi todavía no distingue ese agregado de otro.
 - Solo cuentan las firmas digitales. La imagen de una firma no prueba nada, y Pidi no la señala.
 
@@ -116,6 +120,7 @@ Son decisiones de diseño. Falta medir cuánto aporta cada una.
 ## Seguridad y privacidad
 
 - Usa un PDFium compilado sin V8 ni XFA: el JavaScript de un PDF no tiene con qué ejecutarse.
+- Un documento sin firma no provoca ninguna conexión. Con firma, se consulta [solo lo necesario](#firmas-digitales).
 - Los documentos no pueden abrir enlaces, enviar formularios ni lanzar nada.
 - Pidi nunca escribe en tus documentos.
 - El registro de tiempos es opcional y nunca incluye la ruta ni el contenido de un documento.
@@ -129,7 +134,8 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Documentos de muestra | Factura, escaneo, gráficos, 800 páginas, siete tamaños con rotaciones, formulario, archivos dañados y protegidos | Pasa |
 | Ráfagas | Decenas de cambios seguidos de página y de documento: siempre queda el último | Pasa |
 | Fuentes | Con la lista de fuentes de Windows y sin ella, las páginas salen idénticas, píxel por píxel | Pasa en Wine |
-| Firmas | Once documentos: válidos, alterados, falsificados, con agregados, vencidos y de una autoridad desconocida | Pasa en Wine. Los sellos de tiempo, que Wine no admite, faltan en Windows |
+| Firmas | Catorce documentos: válidos, alterados, falsificados, con agregados, vencidos, anulados y de una autoridad desconocida | Pasa en Wine. Faltan en Windows los sellos de tiempo, que Wine no admite |
+| Consulta en línea | Con un emisor de prueba en la misma computadora: vigente, anulado, lento y sin respuesta. A una autoridad desconocida no se le pide nada | Pasa en Wine. Falta en Windows, igual que la lista de autoridades, que Wine no actualiza |
 | Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, se recupera de errores y se usa solo con el teclado | Pasa |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
 | Windows real | Abre, navega, amplía, maximiza y cierra en Windows 11, a 4K y con escala de 150 % | Pasa |

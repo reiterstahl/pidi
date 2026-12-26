@@ -1,11 +1,14 @@
-//! Comprueba una firma con los servicios criptográficos de Windows: que lo firmado no cambió, y que
-//! Windows confía en quien emitió el certificado.
+//! Comprueba una firma con los servicios criptográficos de Windows: que lo firmado no cambió, que
+//! Windows confía en quien emitió el certificado y, en línea, que no lo haya anulado.
 //!
-//! Todo sin conectarse: preguntar por un certificado le avisaría a un servidor ajeno que se abrió el
-//! documento. A cambio, una revocación solo se conoce si Windows ya la tenía guardada.
+//! A quién se consulta y a quién no:
+//! - Primero se comprueba todo sin conexión. Lo alterado ya no pregunta nada.
+//! - Si falta la autoridad, solo se le pide a Microsoft la lista de las que reconoce.
+//! - Las direcciones que trae un certificado se visitan recién cuando Windows confía en quien lo
+//!   emitió. Si no, un PDF cualquiera podría avisarle a su autor que lo abrieron.
 
 use crate::dinamico::{Funcion, funcion};
-use pidi_nucleo::firmas::{Comprobada, Dictamen, Estado, Firma, dictaminar};
+use pidi_nucleo::firmas::{Comprobada, Dictamen, Estado, Firma, Vigencia, dictaminar};
 use std::ffi::{CStr, c_void};
 use std::fs::File;
 use std::io;
@@ -77,20 +80,54 @@ impl<F: FnMut()> Drop for AlSalir<F> {
     }
 }
 
-/// Resume las firmas de un documento. Lee el archivo entero: va en su propio hilo.
-pub fn revisar(firmas: &[Firma], archivo: io::Result<File>) -> Dictamen {
-    revisar_con(firmas, archivo, HCERTCHAINENGINE::default())
+/// Tiempo máximo para todas las consultas de un certificado.
+const ESPERA_MS: u32 = 10_000;
+
+/// Hasta dónde se puede llegar para comprobar un certificado.
+#[derive(Clone, Copy, PartialEq)]
+enum Red {
+    Nada,
+    /// Solo a Microsoft, por la lista de autoridades.
+    Autoridades,
+    /// También a quien emitió el certificado, para saber si lo anuló.
+    Emisor,
+}
+
+/// Con quién se comprueba. `consultar` permite conectarse.
+#[derive(Clone, Copy)]
+struct Medios {
+    autoridades: HCERTCHAINENGINE,
+    consultar: bool,
+}
+
+/// Resume las firmas de un documento. Lee el archivo entero y puede esperar a la red: va en su propio
+/// hilo. `avisar` recibe lo que se sabe y si todavía falta consultar en línea.
+pub fn revisar(firmas: &[Firma], archivo: io::Result<File>, avisar: impl FnMut(Dictamen, bool)) {
+    revisar_con(firmas, archivo, HCERTCHAINENGINE::default(), avisar);
 }
 
 fn revisar_con(
     firmas: &[Firma],
     archivo: io::Result<File>,
     autoridades: HCERTCHAINENGINE,
-) -> Dictamen {
+    mut avisar: impl FnMut(Dictamen, bool),
+) {
     let (Ok(archivo), Ok(cripto)) = (archivo, Cripto::cargar()) else {
-        return Dictamen { estado: Estado::NoComprobable, quienes: vec![] };
+        return avisar(Dictamen::imposible(), false);
     };
-    dictaminar(firmas, &archivo, |f| unsafe { cripto.comprobar(f, &archivo, autoridades) })
+    let pasada = |consultar| {
+        let medios = Medios { autoridades, consultar };
+        dictaminar(firmas, &archivo, |f| unsafe { cripto.comprobar(f, &archivo, medios) })
+    };
+    let local = pasada(false);
+    match local.estado {
+        // La red no lo va a mejorar.
+        Estado::Alterada | Estado::NoComprobable => return avisar(local, false),
+        // Puede que solo falte la autoridad: mejor no alarmar antes de tiempo.
+        Estado::SinConfianza => {}
+        _ => avisar(local, true),
+    }
+    avisar(pasada(true), false);
 }
 
 const RESUMENES_DEBILES: [&[u8]; 4] =
@@ -122,16 +159,78 @@ unsafe fn lista<'a, T>(p: *const T, n: u32) -> &'a [T] {
     if n == 0 || p.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(p, n as usize) } }
 }
 
+fn en_wine() -> bool {
+    funcion(w!("ntdll.dll"), s!("wine_get_version")).is_ok()
+}
+
+/// Lo que dijo Windows de un certificado y de quienes lo respaldan.
+struct Cadena {
+    errores: u32,
+    /// Cuándo se anuló el primero de ellos, si se sabe.
+    anulada: Option<u64>,
+}
+
+const SIN_RESPUESTA: u32 = CERT_TRUST_REVOCATION_STATUS_UNKNOWN | CERT_TRUST_IS_OFFLINE_REVOCATION;
+
+impl Cadena {
+    fn estado(&self) -> Estado {
+        match self.errores & !SIN_RESPUESTA {
+            0 => Estado::Valida,
+            e if e & CERT_TRUST_IS_REVOKED != 0 => Estado::Revocada,
+            CERT_TRUST_IS_NOT_TIME_VALID => Estado::Vencida,
+            _ => Estado::SinConfianza,
+        }
+    }
+
+    fn vigencia(&self) -> Vigencia {
+        match self.errores & SIN_RESPUESTA {
+            0 => Vigencia::Confirmada,
+            _ => Vigencia::SinConfirmar,
+        }
+    }
+
+    /// Windows no mira cuándo se anuló. Lo que ya estaba sellado a esa hora sigue valiendo.
+    fn antes_de(mut self, sellada: &FILETIME) -> Self {
+        if self.anulada.is_some_and(|a| numero(sellada) < a) {
+            self.errores &= !CERT_TRUST_IS_REVOKED;
+        }
+        self
+    }
+}
+
+fn numero(f: &FILETIME) -> u64 {
+    (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64
+}
+
+/// `None` también si alguna anulación no trae fecha: entonces no se puede disculpar ninguna firma.
+unsafe fn primera_anulacion(c: &CERT_CHAIN_CONTEXT) -> Option<u64> {
+    let mut primera = None;
+    unsafe {
+        for &cadena in lista(c.rgpChain, c.cChain) {
+            for &e in lista((*cadena).rgpElement, (*cadena).cElement) {
+                if (*e).TrustStatus.dwErrorStatus & CERT_TRUST_IS_REVOKED == 0 {
+                    continue;
+                }
+                let fecha = (*e)
+                    .pRevocationInfo
+                    .as_ref()
+                    .and_then(|r| r.pCrlInfo.as_ref())
+                    .and_then(|i| i.pCrlEntry.as_ref())
+                    .map(|e| numero(&e.RevocationDate))?;
+                primera = Some(primera.map_or(fecha, |p: u64| p.min(fecha)));
+            }
+        }
+    }
+    primera
+}
+
 impl Cripto {
-    unsafe fn comprobar(
-        &self,
-        f: &Firma,
-        archivo: &File,
-        autoridades: HCERTCHAINENGINE,
-    ) -> Comprobada {
+    unsafe fn comprobar(&self, f: &Firma, archivo: &File, medios: Medios) -> Comprobada {
         let mut quien = String::new();
-        let estado = unsafe { self.estado(f, archivo, autoridades, &mut quien) };
-        Comprobada { estado: estado.unwrap_or(Estado::NoComprobable), quien }
+        match unsafe { self.estado(f, archivo, medios, &mut quien) } {
+            Some((estado, vigencia)) => Comprobada { estado, vigencia, quien },
+            None => Comprobada::imposible(quien),
+        }
     }
 
     /// `None` si Pidi no sabe comprobarla.
@@ -139,9 +238,10 @@ impl Cripto {
         &self,
         f: &Firma,
         archivo: &File,
-        autoridades: HCERTCHAINENGINE,
+        medios: Medios,
         quien: &mut String,
-    ) -> Option<Estado> {
+    ) -> Option<(Estado, Vigencia)> {
+        let sin_mas = |e| Some((e, Vigencia::SinConfirmar));
         if !matches!(f.formato.as_str(), "adbe.pkcs7.detached" | "ETSI.CAdES.detached") {
             return None;
         }
@@ -196,7 +296,7 @@ impl Cripto {
             if !(self.CryptMsgControl)(m, 0, CMSG_CTRL_VERIFY_SIGNATURE_EX, p).as_bool() {
                 let error = GetLastError().to_hresult();
                 let cambio = error == CRYPT_E_HASH_VALUE || error == NTE_BAD_SIGNATURE;
-                return cambio.then_some(Estado::Alterada);
+                return cambio.then_some((Estado::Alterada, Vigencia::SinConfirmar));
             }
             let firmante = self.dato(m, CMSG_SIGNER_INFO_PARAM)?;
             // SAFETY: `dato` alinea a 8 bytes, y Windows dejó ahí esta estructura.
@@ -215,7 +315,7 @@ impl Cripto {
                 match lista(valor.pbData, valor.cbData) {
                     [4, largo, resto @ ..] if *largo as usize == resto.len() => {
                         if real.is_empty() || resto != real {
-                            return Some(Estado::Alterada);
+                            return sin_mas(Estado::Alterada);
                         }
                     }
                     _ => return None,
@@ -226,16 +326,20 @@ impl Cripto {
                 return None;
             }
             if !self.sirve_para_firmar(cert) {
-                return Some(Estado::SinConfianza);
+                return sin_mas(Estado::SinConfianza);
             }
-            let ahora = self.confianza(cert, almacen, autoridades, None, None);
-            if ahora != Estado::Vencida {
-                return Some(ahora);
+            let ahora = self.confianza(cert, almacen, medios, None, None);
+            if !matches!(ahora.estado(), Estado::Vencida | Estado::Revocada) {
+                return Some((ahora.estado(), ahora.vigencia()));
             }
-            // Venció, pero un sello de tiempo puede probar que se firmó antes.
-            Some(match self.hora_sellada(firmante, almacen, autoridades) {
-                Some(h) => self.confianza(cert, almacen, autoridades, Some(&h), None),
-                None => Estado::Vencida,
+            // Un sello de tiempo puede probar que se firmó antes de que venciera o lo anularan.
+            let Some(hora) = self.hora_sellada(firmante, almacen, medios) else {
+                return sin_mas(ahora.estado());
+            };
+            let entonces = self.confianza(cert, almacen, medios, Some(&hora), None).antes_de(&hora);
+            Some(match (entonces.estado(), entonces.vigencia()) {
+                (Estado::Valida, Vigencia::Confirmada) => (Estado::Valida, Vigencia::AlFirmar),
+                otro => otro,
             })
         }
     }
@@ -305,21 +409,54 @@ impl Cripto {
         &self,
         cert: Certificado,
         almacen: HCERTSTORE,
+        medios: Medios,
+        hora: Option<&FILETIME>,
+        uso: Option<PCSTR>,
+    ) -> Cadena {
+        let armar = |red| unsafe { self.cadena(cert, almacen, medios.autoridades, hora, uso, red) };
+        let mut c = armar(Red::Nada);
+        // Wine no actualiza esa lista y, en su lugar, visitaría la dirección del desconocido.
+        if medios.consultar && c.estado() == Estado::SinConfianza && !en_wine() {
+            c = armar(Red::Autoridades);
+        }
+        // Recién con la autoridad reconocida se visita a quien emitió el certificado.
+        if medios.consultar && matches!(c.estado(), Estado::Valida | Estado::Vencida) {
+            c = armar(Red::Emisor);
+        }
+        c
+    }
+
+    unsafe fn cadena(
+        &self,
+        cert: Certificado,
+        almacen: HCERTSTORE,
         autoridades: HCERTCHAINENGINE,
         hora: Option<&FILETIME>,
         uso: Option<PCSTR>,
-    ) -> Estado {
+        red: Red,
+    ) -> Cadena {
         let mut uso = uso.map(|u| PSTR(u.0.cast_mut()));
-        let mut p =
-            CERT_CHAIN_PARA { cbSize: size_of::<CERT_CHAIN_PARA>() as u32, ..Default::default() };
+        let mut p = CERT_CHAIN_PARA {
+            cbSize: size_of::<CERT_CHAIN_PARA>() as u32,
+            dwUrlRetrievalTimeout: ESPERA_MS,
+            ..Default::default()
+        };
         if let Some(u) = &mut uso {
             p.RequestedUsage.Usage = CTL_USAGE { cUsageIdentifier: 1, rgpszUsageIdentifier: u };
         }
-        let opciones = CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL
-            | CERT_CHAIN_DISABLE_AUTH_ROOT_AUTO_UPDATE
-            | CERT_CHAIN_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
-            | CERT_CHAIN_REVOCATION_CHECK_CACHE_ONLY;
-        let errores = unsafe {
+        // Nunca se baja un certificado de la dirección que diga otro.
+        let siempre = CERT_CHAIN_DISABLE_AIA | CERT_CHAIN_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT;
+        let opciones = siempre
+            | match red {
+                Red::Nada => {
+                    CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL
+                        | CERT_CHAIN_DISABLE_AUTH_ROOT_AUTO_UPDATE
+                        | CERT_CHAIN_REVOCATION_CHECK_CACHE_ONLY
+                }
+                Red::Autoridades => CERT_CHAIN_REVOCATION_CHECK_CACHE_ONLY,
+                Red::Emisor => CERT_CHAIN_REVOCATION_ACCUMULATIVE_TIMEOUT,
+            };
+        unsafe {
             let hora = hora.map_or(null(), |h| h as *const _);
             let mut c = null_mut();
             let hay = (self.CertGetCertificateChain)(
@@ -333,17 +470,12 @@ impl Cripto {
                 &mut c,
             );
             if !hay.as_bool() || c.is_null() {
-                return Estado::SinConfianza;
+                return Cadena { errores: CERT_TRUST_IS_PARTIAL_CHAIN, anulada: None };
             }
-            let e = (*c).TrustStatus.dwErrorStatus;
+            let r =
+                Cadena { errores: (*c).TrustStatus.dwErrorStatus, anulada: primera_anulacion(&*c) };
             (self.CertFreeCertificateChain)(c);
-            e & !(CERT_TRUST_REVOCATION_STATUS_UNKNOWN | CERT_TRUST_IS_OFFLINE_REVOCATION)
-        };
-        match errores {
-            0 => Estado::Valida,
-            e if e & CERT_TRUST_IS_REVOKED != 0 => Estado::Revocada,
-            CERT_TRUST_IS_NOT_TIME_VALID => Estado::Vencida,
-            _ => Estado::SinConfianza,
+            r
         }
     }
 
@@ -352,7 +484,7 @@ impl Cripto {
         &self,
         firmante: &CMSG_SIGNER_INFO,
         almacen: HCERTSTORE,
-        autoridades: HCERTCHAINENGINE,
+        medios: Medios,
     ) -> Option<FILETIME> {
         unsafe {
             let otros = &firmante.UnauthAttrs;
@@ -384,8 +516,8 @@ impl Cripto {
             });
             let hora = (*(*contexto).pTimeStamp).ftTime;
             let uso = Some(s!("1.3.6.1.5.5.7.3.8")); // sellado de tiempo
-            let vale = self.confianza(cert, suyo, autoridades, Some(&hora), uso) == Estado::Valida;
-            vale.then_some(hora)
+            let sello = self.confianza(cert, suyo, medios, Some(&hora), uso).antes_de(&hora);
+            (sello.estado() == Estado::Valida).then_some(hora)
         }
     }
 }
@@ -394,7 +526,10 @@ impl Cripto {
 mod pruebas {
     use super::*;
     use pidi_nucleo::Motor;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
     use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
 
     fn raiz() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -423,8 +558,30 @@ mod pruebas {
         }
     }
 
-    fn en_wine() -> bool {
-        funcion(w!("ntdll.dll"), s!("wine_get_version")).is_ok()
+    /// Hace de emisor: entrega las listas de anulados y anota lo que le piden. Los certificados de
+    /// prueba traen esta dirección, que no sale de la computadora.
+    fn emisor() -> Arc<Mutex<Vec<String>>> {
+        let pedidos = Arc::new(Mutex::new(vec![]));
+        let suyos = pedidos.clone();
+        let puerta = TcpListener::bind("127.0.0.1:47611").unwrap();
+        std::thread::spawn(move || {
+            for c in puerta.incoming() {
+                let mut c = c.unwrap();
+                let mut linea = String::new();
+                _ = BufReader::new(&c).read_line(&mut linea);
+                let nombre = linea.split([' ', '/']).nth(2).unwrap_or_default().to_string();
+                let datos = std::fs::read(raiz().join("muestras/firmas").join(&nombre));
+                suyos.lock().unwrap().push(nombre);
+                let datos = datos.unwrap_or_default();
+                let n = datos.len();
+                _ = write!(
+                    c,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/pkix-crl\r\nContent-Length: {n}\r\nConnection: close\r\n\r\n"
+                );
+                _ = c.write_all(&datos);
+            }
+        });
+        pedidos
     }
 
     #[test]
@@ -435,36 +592,61 @@ mod pruebas {
             let d = motor.abrir(&raiz().join(format!("muestras/firmas/{n}.pdf"))).unwrap();
             assert!(d.firmado(), "{n}");
             let (firmas, archivo) = d.firmas();
-            let r = revisar_con(&firmas, archivo, a);
-            (r.estado, r.quienes.join(", "))
+            let mut avisos = vec![];
+            revisar_con(&firmas, archivo, a, |d, falta| avisos.push((d, falta)));
+            assert!(!avisos.last().unwrap().1, "{n}: quedó consultando");
+            println!("{n}: {avisos:?}");
+            avisos
         };
         use Estado::*;
+        use Vigencia::*;
+        // Sin nadie que responda, vale lo que se sabe sin conexión.
+        let avisos = revisar("valida", autoridades);
+        assert_eq!(avisos.len(), 2);
+        assert_eq!((avisos[1].0.estado, avisos[1].0.vigencia), (Valida, SinConfirmar));
+
+        let pedidos = emisor();
         // Wine no sabe comprobar sellos de tiempo.
-        let con_sello = if en_wine() { Vencida } else { Valida };
+        let sellada = |sin: Estado| match en_wine() {
+            true => (sin, SinConfirmar),
+            false => (Valida, AlFirmar),
+        };
         let mut fallas = vec![];
-        for (nombre, estado, quienes) in [
-            ("valida", Valida, "Ana Ejemplo"),
-            ("dos-firmas", Valida, "Ana Ejemplo, Luis Muestra"),
-            ("alterada", Alterada, "Ana Ejemplo"),
-            ("falsificada", Alterada, "Ana Ejemplo"),
-            ("agregada", Agregados, "Ana Ejemplo"),
-            ("agregada-con-sello", Agregados, "Ana Ejemplo"),
-            ("desconocida", SinConfianza, "Ana Ejemplo"),
-            ("sitio-web", SinConfianza, "www.ejemplo.test"),
-            ("vencida", Vencida, "Eva Vencida"),
-            ("vencida-con-sello", con_sello, "Eva Vencida"),
-            ("vencida-sello-tardio", Vencida, "Eva Vencida"),
+        for (nombre, (estado, vigencia), quienes) in [
+            // Primero lo que no debe preguntarle nada a nadie.
+            ("alterada", (Alterada, SinConfirmar), "Ana Ejemplo"),
+            ("falsificada", (Alterada, SinConfirmar), "Ana Ejemplo"),
+            ("desconocida", (SinConfianza, SinConfirmar), "Ana Ejemplo"),
+            ("sitio-web", (SinConfianza, SinConfirmar), "www.ejemplo.test"),
+            ("valida", (Valida, Confirmada), "Ana Ejemplo"),
+            ("dos-firmas", (Valida, Confirmada), "Ana Ejemplo, Luis Muestra"),
+            ("agregada", (Agregados, Confirmada), "Ana Ejemplo"),
+            ("agregada-con-sello", (Agregados, Confirmada), "Ana Ejemplo"),
+            ("vencida", (Vencida, SinConfirmar), "Eva Vencida"),
+            ("vencida-con-sello", sellada(Vencida), "Eva Vencida"),
+            ("vencida-sello-tardio", (Vencida, SinConfirmar), "Eva Vencida"),
+            ("anulada", (Revocada, SinConfirmar), "Nora Anulada"),
+            ("anulada-con-sello", sellada(Revocada), "Nora Anulada"),
+            ("anulada-sello-tardio", (Revocada, SinConfirmar), "Nora Anulada"),
         ] {
-            let r = revisar(nombre, autoridades);
-            println!("{nombre}: {r:?}");
-            if r != (estado, quienes.to_string()) {
+            if nombre == "valida" {
+                assert_eq!(*pedidos.lock().unwrap(), Vec::<String>::new());
+            }
+            let r = revisar(nombre, autoridades).pop().unwrap().0;
+            let vigencia_bien = r.vigencia == vigencia || estado != Valida;
+            if r.estado != estado || !vigencia_bien || r.quienes.join(", ") != quienes {
                 fallas.push(nombre);
             }
         }
+        let pedidos = pedidos.lock().unwrap();
+        println!("pedidos: {pedidos:?}");
         assert!(fallas.is_empty(), "{fallas:?}");
+        assert!(pedidos.iter().any(|p| p == "emisor.crl"));
+        assert!(pedidos.iter().all(|p| !p.starts_with("otra")), "visitó a un desconocido");
         // La autoridad de prueba no vale fuera de las pruebas.
         if !en_wine() {
-            assert_eq!(revisar("valida", HCERTCHAINENGINE::default()).0, SinConfianza);
+            let r = revisar("valida", HCERTCHAINENGINE::default());
+            assert_eq!(r[0].0.estado, SinConfianza);
         }
         let d = motor.abrir(&raiz().join("muestras/factura.pdf")).unwrap();
         assert!(!d.firmado());

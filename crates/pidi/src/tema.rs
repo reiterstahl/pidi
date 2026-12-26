@@ -38,19 +38,27 @@ pub enum Tono {
     Rojo,
 }
 
+pub struct Franja {
+    pub fondo: COLORREF,
+    pub texto: COLORREF,
+    pub detalle: COLORREF,
+    pub icono: COLORREF,
+}
+
 impl Tono {
-    /// Texto y fondo.
-    pub fn colores(self) -> (COLORREF, COLORREF) {
-        let t = actual();
-        match (self, t.oscuro) {
-            (Self::Neutro, _) => (t.apagado, t.barra),
-            (Self::Verde, false) => (rgb(0x0F5132), rgb(0xCFEFDB)),
-            (Self::Verde, true) => (rgb(0xB9F0CD), rgb(0x14432A)),
-            (Self::Ambar, false) => (rgb(0x5F4300), rgb(0xFCEBC0)),
-            (Self::Ambar, true) => (rgb(0xFBE3A6), rgb(0x4A3808)),
-            (Self::Rojo, false) => (rgb(0x7A1620), rgb(0xFAD7D9)),
-            (Self::Rojo, true) => (rgb(0xFFC9CD), rgb(0x5A1A20)),
+    pub fn colores(self) -> Franja {
+        let [fondo, texto, detalle, icono] = match (self, actual().oscuro) {
+            (Self::Neutro, false) => [0xF1F2F4, 0x3C414B, 0x5B606B, 0x7A808C],
+            (Self::Neutro, true) => [0x262A33, 0xE4E6EA, 0xA3A8B3, 0x8A909C],
+            (Self::Verde, false) => [0xE1F3E8, 0x124A2C, 0x38664C, 0x1B7F4B],
+            (Self::Verde, true) => [0x17382A, 0xC6F0D6, 0x93C7AA, 0x5BD08F],
+            (Self::Ambar, false) => [0xFBF0D3, 0x553C00, 0x6E5519, 0xA06A00],
+            (Self::Ambar, true) => [0x3B2F10, 0xFBE6B0, 0xCDB67F, 0xE5B84A],
+            (Self::Rojo, false) => [0xFBE2E2, 0x761A1F, 0x8C3B3F, 0xC0343B],
+            (Self::Rojo, true) => [0x43191D, 0xFFD3D5, 0xDCA4A7, 0xF27D84],
         }
+        .map(rgb);
+        Franja { fondo, texto, detalle, icono }
     }
 }
 

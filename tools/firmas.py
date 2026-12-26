@@ -15,7 +15,7 @@ from asn1crypto import keys, x509 as ax509
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from cryptography.x509.oid import ExtendedKeyUsageOID as Uso, NameOID
+from cryptography.x509.oid import AuthorityInformationAccessOID, ExtendedKeyUsageOID as Uso, NameOID
 from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 from pyhanko.pdf_utils import generic
 from pyhanko.sign import fields, signers
@@ -27,6 +27,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
+# Los certificados dicen que sus listas de anulados están acá: nunca sale de la computadora.
+EMISOR = "http://127.0.0.1:47611"
 salida = Path(sys.argv[1])
 salida.mkdir(parents=True, exist_ok=True)
 rl_config.invariant = 1
@@ -36,12 +38,12 @@ pdfmetrics.registerFont(TTFont("Negrita", FUENTES / "DejaVuSans-Bold.ttf"))
 utc = lambda *a: datetime(*a, tzinfo=timezone.utc)
 
 
-def emitir(nombre, emisor=None, curva=False, usos=(Uso.EMAIL_PROTECTION,), autoridad=False,
+def emitir(nombre, emisor=None, archivo=None, curva=False, usos=(Uso.EMAIL_PROTECTION,), autoridad=False,
            desde=utc(2020, 1, 1), hasta=utc(2099, 1, 1), critico=False):
     clave = ec.generate_private_key(ec.SECP256R1()) if curva else rsa.generate_private_key(65537, 2048)
     sujeto = x509.Name([x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Pruebas de Pidi"),
                         x509.NameAttribute(NameOID.COMMON_NAME, nombre)])
-    firmante = emisor or (None, clave, sujeto)
+    firmante = emisor or (None, clave, sujeto, None)
     c = (x509.CertificateBuilder().subject_name(sujeto).issuer_name(firmante[2])
          .public_key(clave.public_key()).serial_number(x509.random_serial_number())
          .not_valid_before(desde).not_valid_after(hasta)
@@ -50,9 +52,27 @@ def emitir(nombre, emisor=None, curva=False, usos=(Uso.EMAIL_PROTECTION,), autor
          .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(firmante[1].public_key()), False)
          .add_extension(x509.KeyUsage(not autoridad, not autoridad, False, False, False, autoridad,
                                       autoridad, False, False), True))
+    if emisor:
+        lugar = lambda tipo: x509.UniformResourceIdentifier(f"{EMISOR}/{firmante[3]}.{tipo}")
+        c = c.add_extension(x509.CRLDistributionPoints(
+            [x509.DistributionPoint([lugar("crl")], None, None, None)]), False)
+        c = c.add_extension(x509.AuthorityInformationAccess(
+            [x509.AccessDescription(AuthorityInformationAccessOID.CA_ISSUERS, lugar("cer"))]), False)
     if usos and not autoridad:
         c = c.add_extension(x509.ExtendedKeyUsage(usos), critico)
-    return c.sign(firmante[1], hashes.SHA256()), clave, sujeto
+    return c.sign(firmante[1], hashes.SHA256()), clave, sujeto, archivo
+
+
+def anulados(emisor, casos=()):
+    c = (x509.CertificateRevocationListBuilder().issuer_name(emisor[2])
+         .last_update(utc(2020, 1, 1)).next_update(utc(2099, 1, 1))
+         .add_extension(x509.CRLNumber(1), False)
+         .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(emisor[1].public_key()), False))
+    for cert, cuando in casos:
+        c = c.add_revoked_certificate(x509.RevokedCertificateBuilder().serial_number(
+            cert[0].serial_number).revocation_date(cuando).build())
+    (salida / f"{emisor[3]}.crl").write_bytes(
+        c.sign(emisor[1], hashes.SHA256()).public_bytes(serialization.Encoding.DER))
 
 
 def der(c):
@@ -92,15 +112,19 @@ def firmar(pdf, c, cadena, campo="Firma1", sello=None, lugar=60):
     return p.sign_pdf(w).getvalue()
 
 
-raiz = emitir("Autoridad de prueba de Pidi", autoridad=True)
-media = emitir("Emisor de prueba de Pidi", raiz, autoridad=True)
-otra = emitir("Autoridad desconocida", autoridad=True)
+raiz = emitir("Autoridad de prueba de Pidi", archivo="raiz", autoridad=True)
+media = emitir("Emisor de prueba de Pidi", raiz, "emisor", autoridad=True)
+otra = emitir("Autoridad desconocida", archivo="otra", autoridad=True)
 ana, luis = emitir("Ana Ejemplo", media), emitir("Luis Muestra", media, curva=True)
+nora = emitir("Nora Anulada", media)
 eva = emitir("Eva Vencida", media, hasta=utc(2022, 1, 1))
 sitio = emitir("www.ejemplo.test", media, usos=(Uso.SERVER_AUTH, Uso.CLIENT_AUTH))
 ajena = emitir("Ana Ejemplo", otra)
 reloj = emitir("Sellos de prueba", media, usos=(Uso.TIME_STAMPING,), critico=True)
 buenos = [media, raiz]
+anulados(raiz)
+anulados(media, [(nora, utc(2025, 1, 1))])
+anulados(otra)
 
 
 def sello(cuando):
@@ -115,11 +139,14 @@ valida = firmar(base, ana, buenos)
 listos = {
     "valida": valida,
     "dos-firmas": firmar(valida, luis, buenos, campo="Firma2", lugar=300),
-    "desconocida": firmar(base, ajena, [otra]),
+    "desconocida": firmar(base, ajena, []),  # sin su autoridad: tienta a ir a buscarla
     "sitio-web": firmar(base, sitio, buenos),
     "vencida": firmar(base, eva, buenos),
     "vencida-con-sello": firmar(base, eva, buenos, sello=sello(utc(2021, 6, 1))),
     "vencida-sello-tardio": firmar(base, eva, buenos, sello=sello(utc(2024, 6, 1))),
+    "anulada": firmar(base, nora, buenos),
+    "anulada-con-sello": firmar(base, nora, buenos, sello=sello(utc(2024, 6, 1))),
+    "anulada-sello-tardio": firmar(base, nora, buenos, sello=sello(utc(2025, 6, 1))),
 }
 # Un cambio de un byte dentro de lo firmado, sin tocar la estructura: el tamaño de una letra.
 i = valida.index(b" 22 Tf")

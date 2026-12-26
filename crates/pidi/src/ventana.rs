@@ -30,8 +30,8 @@ static VENTANA: AtomicIsize = AtomicIsize::new(0);
 /// Lo que llega de otros hilos.
 enum Aviso {
     Motor(Respuesta),
-    /// Con el turno en que se abrió el documento.
-    Firma(u64, Dictamen),
+    /// Con el turno en que se abrió el documento, y si todavía falta consultar en línea.
+    Firma(u64, Dictamen, bool),
 }
 
 #[derive(Default)]
@@ -103,7 +103,9 @@ pub fn ejecutar() {
         // Leer el archivo entero puede tardar: que no frene ni a PDFium ni a la ventana.
         let tx = tx.clone();
         std::thread::spawn(move || {
-            mandar(&tx, Aviso::Firma(turno, firmas::revisar(&firmas, archivo)));
+            firmas::revisar(&firmas, archivo, |d, falta| {
+                mandar(&tx, Aviso::Firma(turno, d, falta))
+            });
         });
     });
 
@@ -291,8 +293,8 @@ fn recibir(hwnd: HWND) {
     for a in nuevas {
         let r = match a {
             Aviso::Motor(r) => r,
-            Aviso::Firma(turno, d) => {
-                con_app(|a| a.firma_comprobada(turno, &d));
+            Aviso::Firma(turno, d, falta) => {
+                con_app(|a| a.firma_comprobada(turno, &d, falta));
                 continue;
             }
         };
@@ -480,7 +482,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             hacer(h, accion);
         }
         // SAFETY: con este mensaje, `lp` es un DRAWITEMSTRUCT.
-        WM_DRAWITEM => barra::pintar_boton(unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) }),
+        WM_DRAWITEM => barra::pintar_control(unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) }),
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN => {
             return barra::colorear(HDC(wp.0 as _), HWND(lp.0 as _));
         }

@@ -49,7 +49,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 7 
 
 - Open, read, jump, zoom, close. That's all.
 - No editing, no accounts, no cloud.
-- No Internet connection of any kind: your documents never leave your computer.
+- Your documents never leave your computer. Pidi only goes online to [confirm a digital signature](#digital-signatures).
 - Nothing may delay the first page. Not even our own logo.
 
 ## Features
@@ -94,10 +94,14 @@ A document with no signature shows nothing. If it has one, Pidi checks it after 
 | Strip | What it means |
 |---|---|
 | **Green** | What was signed has not changed, and Windows trusts whoever issued the certificate |
+| **Neutral** | Still being checked |
 | **Amber** | There is a signature, but something could not be confirmed: the identity, whether the certificate was valid, or what was added after signing |
 | **Red** | The document changed after it was signed, or the certificate was revoked |
 
-- **Everything happens on your computer.** That is why Pidi doesn't ask online whether a certificate was revoked: it only knows if Windows had already stored it.
+- **It is confirmed online.** Pidi has Windows find out whether the certificate was revoked. Without a connection, the strip stays green and says it could not be confirmed.
+- **What is shared:** whoever issued the certificate can see your IP address and which certificate was looked up. Never the document.
+- **Who is not contacted:** if Windows doesn't recognize the issuer, Pidi only asks Microsoft for its list of authorities. The addresses inside that certificate are not visited: a PDF can't use its signature to report that you opened it.
+- **A revoked or expired certificate** doesn't invalidate what was signed earlier, if a trusted timestamp proves it.
 - **A signature with a long-term timestamp added later** shows in amber even when it is correct. Pidi can't yet tell that addition from any other.
 - Only digital signatures count. A picture of a signature proves nothing, and Pidi doesn't point it out.
 
@@ -116,6 +120,7 @@ These are design choices. How much each one helps still has to be measured.
 ## Security and privacy
 
 - It uses a PDFium build without V8 or XFA: the JavaScript inside a PDF has nothing to run on.
+- An unsigned document never causes a connection. A signed one causes [only what is needed](#digital-signatures).
 - Documents cannot open links, send forms or launch anything.
 - Pidi never writes to your documents.
 - Its optional timing log never includes the path or the contents of a document.
@@ -129,7 +134,8 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Sample documents | Invoice, scan, charts, 800 pages, seven page sizes with rotations, form, damaged and protected files | Pass |
 | Bursts | Dozens of page and document changes in a row: the last one always wins | Pass |
 | Fonts | With and without the Windows font list, pages come out identical, pixel by pixel | Pass under Wine |
-| Signatures | Eleven documents: valid, altered, forged, with additions, expired, and from an unknown authority | Pass under Wine. Timestamps, which Wine doesn't support, still have to be tested on Windows |
+| Signatures | Fourteen documents: valid, altered, forged, with additions, expired, revoked, and from an unknown authority | Pass under Wine. Timestamps, which Wine doesn't support, still have to be tested on Windows |
+| Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass under Wine. Still to be tested on Windows, like the list of authorities, which Wine doesn't update |
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, recovers from errors, uses only the keyboard | Pass |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |
 | Real Windows | Opens, navigates, zooms, maximizes and closes on Windows 11, at 4K and 150% scaling | Passes |

@@ -33,17 +33,43 @@ pub enum Estado {
     Alterada,
 }
 
+/// Lo que se supo del certificado de una firma válida.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Vigencia {
+    // De mejor a peor, como `Estado`.
+    Confirmada,
+    /// Venció o se anuló después, y un sello de tiempo prueba que se firmó antes.
+    AlFirmar,
+    /// Nadie pudo decir si fue anulado.
+    SinConfirmar,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Comprobada {
     pub estado: Estado,
+    pub vigencia: Vigencia,
     pub quien: String,
+}
+
+impl Comprobada {
+    pub fn imposible(quien: String) -> Self {
+        Self { estado: Estado::NoComprobable, vigencia: Vigencia::SinConfirmar, quien }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dictamen {
     pub estado: Estado,
+    pub vigencia: Vigencia,
     /// Quienes firmaron, en orden. Si hay un problema, solo aquellos a quienes les toca.
     pub quienes: Vec<String>,
+}
+
+impl Dictamen {
+    pub fn imposible() -> Self {
+        let (estado, vigencia) = (Estado::NoComprobable, Vigencia::SinConfirmar);
+        Self { estado, vigencia, quienes: vec![] }
+    }
 }
 
 impl Firma {
@@ -121,14 +147,15 @@ pub fn dictaminar(
         .filter(|f| !f.es_sello())
         .map(|f| match f.final_cubierto(archivo, largo) {
             Some(fin) => (fin, comprobar(f)),
-            None => (0, Comprobada { estado: Estado::NoComprobable, quien: String::new() }),
+            None => (0, Comprobada::imposible(String::new())),
         })
         .collect();
     hechas.sort_by_key(|h| h.0);
     let Some((fin, _)) = hechas.last() else {
-        return Dictamen { estado: Estado::NoComprobable, quienes: vec![] };
+        return Dictamen::imposible();
     };
     let peor = hechas.iter().map(|h| h.1.estado).max().unwrap();
+    let vigencia = hechas.iter().map(|h| h.1.vigencia).max().unwrap();
     let estado = if peor == Estado::Valida && *fin != largo { Estado::Agregados } else { peor };
     let mut quienes: Vec<String> = vec![];
     for (_, c) in hechas {
@@ -137,7 +164,7 @@ pub fn dictaminar(
             quienes.push(c.quien);
         }
     }
-    Dictamen { estado, quienes }
+    Dictamen { estado, vigencia, quienes }
 }
 
 #[cfg(test)]
@@ -162,7 +189,7 @@ mod pruebas {
     }
 
     fn dice(estado: Estado, quien: &str) -> Comprobada {
-        Comprobada { estado, quien: quien.into() }
+        Comprobada { estado, vigencia: Vigencia::Confirmada, quien: quien.into() }
     }
 
     #[test]

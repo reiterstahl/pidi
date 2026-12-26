@@ -1,7 +1,8 @@
 ﻿PIDI 0.1.0 - prototipo portable para Windows 10 y 11 (x64)
 
 Descomprime la carpeta completa antes de usarla: pidi.exe necesita pdfium.dll al lado.
-No instala nada, no usa Internet y nunca modifica tus documentos.
+No instala nada y nunca modifica tus documentos. Solo usa Internet para confirmar firmas
+digitales, y el documento no sale de tu computadora.
 Como todavía no está firmado, Windows puede avisar la primera vez:
 "Más información" y luego "Ejecutar de todas formas".
 
@@ -30,7 +31,8 @@ QUÉ PROBAR (unos 5 minutos)
   6. muestras\danado.pdf y muestras\protegido.pdf: el mensaje debe entenderse, y Ctrl+O
      debe abrir otro enseguida.
   7. Un PDF con firma digital: arriba debe salir una franja con quién lo firmó. Verde es válida,
-     ámbar es que algo no se pudo confirmar y rojo es que el documento cambió.
+     ámbar es que algo no se pudo confirmar y rojo es que el documento cambió o que
+     anularon el certificado.
   Todavía no hay: pedir contraseñas, scroll continuo, buscar ni seleccionar texto.
 
 MEDIR

@@ -2,7 +2,7 @@
 //! teclado los conocen; Pidi solo les pone los colores.
 
 use crate::tema::{self, ACENTO, Tono};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -13,7 +13,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 /// Alto en píxeles a 96 ppp.
 const ALTO: i32 = 44;
-const ALTO_FRANJA: i32 = 34;
+const ALTO_FRANJA: i32 = 36;
 pub const ANCHO_MINIMO: i32 = 620;
 
 pub const ABRIR: u16 = 1;
@@ -34,7 +34,7 @@ pub const FRANJA: u16 = 13;
 const SS_CENTER: i32 = 0x1;
 const SS_NOPREFIX: i32 = 0x80;
 const SS_CENTERIMAGE: i32 = 0x200;
-const SS_ENDELLIPSIS: i32 = 0x4000;
+const SS_OWNERDRAW: i32 = 0xD;
 
 /// Número, lo que leen los lectores de pantalla y lo que se ve.
 const BOTONES: [(u16, &str, &str); 7] = [
@@ -51,7 +51,7 @@ thread_local! {
     static ORIGINAL: Cell<WNDPROC> = const { Cell::new(None) };
     static ENCIMA: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
     static ELEGIDO: Cell<u16> = const { Cell::new(0) };
-    static TONO: Cell<Tono> = const { Cell::new(Tono::Neutro) };
+    static FIRMA: RefCell<Option<Firma>> = const { RefCell::new(None) };
     static LETRAS: Cell<Letras> = const { Cell::new(Letras::NINGUNA) };
 }
 
@@ -62,12 +62,14 @@ struct Letras {
     fuerte: HFONT,
     signo: HFONT,
     titulo: HFONT,
+    firma: HFONT,
+    detalle: HFONT,
 }
 
 impl Letras {
     const NINGUNA: Self = {
         let n = HFONT(std::ptr::null_mut());
-        Self { ppp: 0, normal: n, fuerte: n, signo: n, titulo: n }
+        Self { ppp: 0, normal: n, fuerte: n, signo: n, titulo: n, firma: n, detalle: n }
     };
 }
 
@@ -95,20 +97,30 @@ pub fn alto_franja(ppp: u32) -> i32 {
     ALTO_FRANJA * ppp as i32 / 96
 }
 
-/// Escribe la franja, o la quita. Es un texto de Windows: los lectores de pantalla lo leen.
-pub fn mostrar_franja(padre: HWND, franja: Option<(Tono, &str)>) {
+/// Lo que dice la franja: lo principal y un detalle.
+#[derive(Clone)]
+pub struct Firma {
+    pub tono: Tono,
+    pub texto: String,
+    pub detalle: String,
+}
+
+/// Escribe la franja, o la quita. Es un control de Windows con su texto, aunque Pidi lo dibuje: los
+/// lectores de pantalla lo leen.
+pub fn mostrar_franja(padre: HWND, firma: Option<Firma>) {
     let c = control(padre, FRANJA);
-    TONO.set(franja.map_or(Tono::Neutro, |f| f.0));
-    match franja {
+    let texto = firma.as_ref().map(|f| match f.detalle.as_str() {
+        "" => f.texto.clone(),
+        d => format!("{}. {d}", f.texto),
+    });
+    FIRMA.set(firma);
+    match texto {
         None if c.is_invalid() => {}
         None => unsafe { _ = DestroyWindow(c) },
-        Some((_, t)) if c.is_invalid() => {
-            let estilo = SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS;
-            crear(padre, w!("STATIC"), t, estilo, FRANJA);
-        }
-        Some((_, t)) => unsafe {
+        Some(t) if c.is_invalid() => _ = crear(padre, w!("STATIC"), &t, SS_OWNERDRAW, FRANJA),
+        Some(t) => unsafe {
             _ = SetWindowTextW(c, &HSTRING::from(t));
-            _ = InvalidateRect(Some(c), None, true);
+            _ = InvalidateRect(Some(c), None, false);
         },
     }
 }
@@ -116,19 +128,97 @@ pub fn mostrar_franja(padre: HWND, franja: Option<(Tono, &str)>) {
 pub fn colocar_franja(padre: HWND, ancho: i32, ppp: u32) {
     let c = control(padre, FRANJA);
     if !c.is_invalid() {
-        let margen = 16 * ppp as i32 / 96;
-        unsafe {
-            _ = MoveWindow(
-                c,
-                margen,
-                alto(ppp),
-                (ancho - 2 * margen).max(1),
-                alto_franja(ppp),
-                true,
-            );
-            let f = Some(WPARAM(letras(ppp).fuerte.0 as usize));
-            SendMessageW(c, WM_SETFONT, f, Some(LPARAM(1)));
+        letras(ppp);
+        unsafe { _ = MoveWindow(c, 0, alto(ppp), ancho.max(1), alto_franja(ppp), true) };
+    }
+}
+
+fn color_de_franja() -> tema::Franja {
+    FIRMA.with_borrow(|f| f.as_ref().map_or(Tono::Neutro, |f| f.tono)).colores()
+}
+
+/// Un icono, el texto en negrita y el detalle más suave, centrados. Si no caben, se corta el detalle.
+fn pintar_franja(d: &DRAWITEMSTRUCT) {
+    let Some(f) = FIRMA.with_borrow(Clone::clone) else { return };
+    let (t, l) = (f.tono.colores(), LETRAS.get());
+    let k = |v: i32| v * l.ppp as i32 / 96;
+    let (dc, r) = (d.hDC, d.rcItem);
+    let (icono, aire, margen) = (k(17), k(9), k(18));
+    let mut partes = [(&f.texto, l.firma, t.texto), (&f.detalle, l.detalle, t.detalle)]
+        .map(|(t, l, c)| (t.encode_utf16().collect::<Vec<u16>>(), l, c));
+    unsafe {
+        SetDCBrushColor(dc, t.fondo);
+        FillRect(dc, &r, HBRUSH(GetStockObject(DC_BRUSH).0));
+        let antes = SelectObject(dc, l.firma.into());
+        let anchos = [0, 1].map(|i| {
+            let mut m = SIZE::default();
+            SelectObject(dc, partes[i].1.into());
+            _ = GetTextExtentPoint32W(dc, &partes[i].0, &mut m);
+            if m.cx > 0 { m.cx + aire } else { 0 }
+        });
+        let total = icono + anchos[0] + anchos[1];
+        let mut x = r.left + ((r.right - r.left - total) / 2).max(margen);
+        pintar_icono(dc, x, (r.top + r.bottom - icono) / 2, icono, f.tono, &t);
+        x += icono;
+        SetBkMode(dc, TRANSPARENT);
+        for ((texto, letra, color), ancho) in partes.iter_mut().zip(anchos) {
+            let fin = (x + ancho).min(r.right - margen);
+            let mut caja = RECT { left: x + aire, right: fin, ..r };
+            if caja.right - caja.left > aire {
+                SelectObject(dc, (*letra).into());
+                SetTextColor(dc, *color);
+                let modo = DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+                DrawTextW(dc, texto, &mut caja, modo);
+            }
+            x += ancho;
         }
+        SelectObject(dc, antes);
+    }
+}
+
+/// GDI no suaviza las líneas: se dibuja cuatro veces más grande y se reduce.
+fn pintar_icono(dc: HDC, x: i32, y: i32, lado: i32, tono: Tono, t: &tema::Franja) {
+    let n = lado * 4;
+    // Las medidas están en décimas, sobre un cuadro de 18.
+    let p = |x: i32, y: i32| POINT { x: x * n / 180, y: y * n / 180 };
+    unsafe {
+        let m = CreateCompatibleDC(Some(dc));
+        let mapa = CreateCompatibleBitmap(dc, n, n);
+        let pluma = CreatePen(PS_SOLID, 17 * n / 180, t.icono);
+        let antes = (SelectObject(m, mapa.into()), SelectObject(m, pluma.into()));
+        SelectObject(m, GetStockObject(NULL_BRUSH));
+        SetDCBrushColor(m, t.fondo);
+        let todo = RECT { left: 0, top: 0, right: n, bottom: n };
+        FillRect(m, &todo, HBRUSH(GetStockObject(DC_BRUSH).0));
+        let (a, b) = (p(18, 18), p(162, 162));
+        match tono {
+            Tono::Verde => {
+                _ = Ellipse(m, a.x, a.y, b.x, b.y);
+                _ = Polyline(m, &[p(59, 93), p(80, 114), p(121, 69)]);
+            }
+            Tono::Rojo => {
+                _ = Ellipse(m, a.x, a.y, b.x, b.y);
+                _ = Polyline(m, &[p(64, 64), p(116, 116)]);
+                _ = Polyline(m, &[p(116, 64), p(64, 116)]);
+            }
+            Tono::Ambar => {
+                _ = Polyline(m, &[p(90, 23), p(160, 150), p(20, 150), p(90, 23)]);
+                _ = Polyline(m, &[p(90, 70), p(90, 103)]);
+                _ = Polyline(m, &[p(90, 126), p(90, 128)]);
+            }
+            Tono::Neutro => {
+                let (desde, hasta) = (p(18, 90), p(90, 18));
+                _ = Arc(m, a.x, a.y, b.x, b.y, desde.x, desde.y, hasta.x, hasta.y);
+            }
+        }
+        SetStretchBltMode(dc, HALFTONE);
+        _ = SetBrushOrgEx(dc, 0, 0, None);
+        _ = StretchBlt(dc, x, y, lado, lado, Some(m), 0, 0, n, n, SRCCOPY);
+        SelectObject(m, antes.0);
+        SelectObject(m, antes.1);
+        _ = DeleteObject(pluma.into());
+        _ = DeleteObject(mapa.into());
+        _ = DeleteDC(m);
     }
 }
 
@@ -137,9 +227,13 @@ fn control(padre: HWND, id: u16) -> HWND {
 }
 
 fn letra(ppp: u32, puntos: i32, peso: i32) -> HFONT {
+    letra_de(puntos * ppp as i32 / 72, peso)
+}
+
+fn letra_de(pixeles: i32, peso: i32) -> HFONT {
     unsafe {
         CreateFontW(
-            -(puntos * ppp as i32) / 72,
+            -pixeles,
             0,
             0,
             0,
@@ -168,13 +262,15 @@ fn letras(ppp: u32) -> Letras {
         fuerte: letra(ppp, 10, 600),
         signo: letra(ppp, 15, 400),
         titulo: letra(ppp, 18, 600),
+        firma: letra_de(14 * ppp as i32 / 96, 600),
+        detalle: letra_de(14 * ppp as i32 / 96, 400),
     };
     LETRAS.set(l);
     l
 }
 
 fn soltar(l: Letras) {
-    for f in [l.normal, l.fuerte, l.signo, l.titulo] {
+    for f in [l.normal, l.fuerte, l.signo, l.titulo, l.firma, l.detalle] {
         unsafe { _ = DeleteObject(f.into()) };
     }
 }
@@ -347,7 +443,7 @@ pub fn pintar_fondo(dc: HDC, padre: HWND, ancho: i32, ppp: u32, con_franja: bool
         FillRect(dc, &r, t.pincel_barra);
         if con_franja {
             let r = RECT { top: r.bottom, bottom: r.bottom + alto_franja(ppp), ..r };
-            SetDCBrushColor(dc, TONO.get().colores().1);
+            SetDCBrushColor(dc, color_de_franja().fondo);
             FillRect(dc, &r, HBRUSH(GetStockObject(DC_BRUSH).0));
         }
         let c = campo(padre);
@@ -379,8 +475,12 @@ fn redondo(dc: HDC, r: RECT, radio: i32, relleno: COLORREF, borde: COLORREF) {
     }
 }
 
-pub fn pintar_boton(d: &DRAWITEMSTRUCT) {
+/// Dibuja un botón o la franja: lo que Windows deja en manos de Pidi.
+pub fn pintar_control(d: &DRAWITEMSTRUCT) {
     let id = d.CtlID as u16;
+    if id == FRANJA {
+        return pintar_franja(d);
+    }
     let Some((_, _, texto)) = BOTONES.iter().find(|b| b.0 == id) else { return };
     let t = tema::actual();
     let l = LETRAS.get();
@@ -485,9 +585,7 @@ pub fn colocar_aviso(padre: HWND, ancho: i32, alto: i32, ppp: u32) {
 pub fn colorear(dc: HDC, control: HWND) -> LRESULT {
     let t = tema::actual();
     let id = unsafe { GetDlgCtrlID(control) } as u16;
-    let franja = TONO.get().colores();
     let (texto, fondo, pincel) = match id {
-        FRANJA => (franja.0, franja.1, HBRUSH(unsafe { GetStockObject(DC_BRUSH) }.0)),
         AVISO_TITULO => (t.texto, t.fondo, t.pincel_fondo),
         AVISO_DETALLE => (t.apagado, t.fondo, t.pincel_fondo),
         CAMPO => (t.texto, t.barra, t.pincel_barra),
@@ -496,7 +594,6 @@ pub fn colorear(dc: HDC, control: HWND) -> LRESULT {
     unsafe {
         SetTextColor(dc, texto);
         SetBkColor(dc, fondo);
-        SetDCBrushColor(dc, fondo);
     }
     LRESULT(pincel.0 as isize)
 }

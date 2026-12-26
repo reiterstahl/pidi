@@ -93,12 +93,12 @@ print(sum(d[i:i + 3] == c for i in range(0, len(d), 3)))' "$@"
 }
 franja() {
   local n
-  for _ in $(seq 40); do n=$(color $2); [ "$n" -gt 15000 ] && return; sleep 0.1; done
+  for _ in $(seq 80); do n=$(color $2); [ "$n" -gt 15000 ] && return; sleep 0.1; done
   falla "$1: la franja no tiene el color $2 ($n)"
 }
 
 firmas() {
-  local verde='207 239 219' ambar='252 235 192' rojo='250 215 217'
+  local verde='225 243 232' ambar='251 240 211' rojo='251 226 226'
   while read -r nombre tono; do
     abre "Z:\\firmas\\$nombre.pdf"; espera_titulo "$nombre.pdf - Pidi"; franja "$nombre" "${!tono}"
     foto "firmas-$nombre" 0.2; [ "$nombre" = agregada ] || cierra
@@ -113,6 +113,21 @@ agregada ambar'
   espera_titulo 'factura.pdf - Pidi'; espera_magenta 'sin firma' 8000 14000
   [ "$(color $ambar)" -lt 100 ] || falla 'la franja quedó en un documento sin firma'
   foto firmas-ninguna; cierra
+}
+
+# Con un emisor que tarda en contestar: mientras tanto la franja es neutra, y la página ya se lee.
+enlinea() {
+  (python3 -c '
+import http.server as h, time
+class Lento(h.SimpleHTTPRequestHandler):
+    def do_GET(self): time.sleep(3); super().do_GET()
+    def __init__(self, *a): super().__init__(*a, directory="/firmas")
+h.ThreadingHTTPServer(("127.0.0.1", 47611), Lento).serve_forever()' >/dev/null 2>&1 &); sleep 0.5
+  abre 'Z:\firmas\valida.pdf'; espera_titulo 'valida.pdf - Pidi'; franja consultando '241 242 244'
+  [ "$(color 255 255 255)" -gt 300000 ] || falla 'la página espera a la consulta'
+  foto enlinea-consultando 0; franja vigente '225 243 232'; foto enlinea-vigente 0.2; cierra
+  abre 'Z:\firmas\anulada.pdf'; espera_titulo 'anulada.pdf - Pidi'; franja anulada '251 226 226'
+  foto enlinea-anulada 0.2; cierra
 }
 
 mediciones() {
