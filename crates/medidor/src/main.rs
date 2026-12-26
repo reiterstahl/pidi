@@ -12,6 +12,8 @@ mod medir;
 #[cfg(windows)]
 mod pantalla;
 #[cfg(windows)]
+mod parpadeo;
+#[cfg(windows)]
 mod proceso;
 
 #[cfg(windows)]

@@ -1,5 +1,6 @@
 use crate::lectores::{self, Lector};
 use crate::pantalla::{Vigia, reloj};
+use crate::parpadeo;
 use crate::{equipo, proceso::Proceso};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -23,7 +24,8 @@ const TODAS: [&str; 5] =
     ["factura.pdf", "factura-sin-fuentes.pdf", "escaneo.pdf", "informe.pdf", "largo.pdf"];
 
 const USO: &str = "Uso: medidor [--corridas 8] [--completo] [--detalle] [--documento archivo.pdf]... \
-[--solo Nombre] [--cuadros] [--lector \"Nombre=C:\\ruta.exe|opciones\"]...";
+[--solo Nombre] [--cuadros] [--lector \"Nombre=C:\\ruta.exe|opciones\"]...\n\
+       medidor --parpadeo [--corridas 3] [--documento archivo.pdf]";
 
 #[derive(Clone, Copy, Default)]
 struct Vista {
@@ -54,6 +56,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
     let mut lista = lectores::encontrar(&carpeta);
     let (mut corridas, mut elegidas) = (None, false);
     let (mut completo, mut detalle, mut cuadros) = (false, false, false);
+    let mut parpadeo = false;
     let mut documentos: Vec<PathBuf> = Vec::new();
     let mut args = args.iter();
     while let Some(a) = args.next() {
@@ -66,6 +69,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             "--completo" => completo = true,
             "--detalle" => detalle = true,
             "--cuadros" => cuadros = true,
+            "--parpadeo" => parpadeo = true,
             "--documento" => documentos.push(PathBuf::from(valor()?)),
             "--solo" => {
                 let parte = valor()?;
@@ -89,6 +93,15 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
     if documentos.is_empty() {
         let nombres: &[&str] = if completo { &TODAS } else { &RAPIDAS };
         documentos = nombres.iter().map(|n| carpeta.join("muestras").join(n)).collect();
+    }
+
+    if parpadeo {
+        unsafe {
+            _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            _ = SetCursorPos(2, 2)
+        };
+        let (pidi, salida) = (carpeta.join("pidi.exe"), carpeta.join("resultados/parpadeo"));
+        return parpadeo::ejecutar(&pidi, &documentos[0], &salida, corridas.min(5));
     }
 
     let mut avisos = Vec::new();
@@ -186,7 +199,7 @@ fn guardar(ruta: &Path, texto: &str) -> Result<(), String> {
 }
 
 /// La zona del patrón, tal como estaba en pantalla.
-fn guardar_bmp(ruta: &Path, ancho: usize, puntos: &[u8]) -> Result<(), String> {
+pub fn guardar_bmp(ruta: &Path, ancho: usize, puntos: &[u8]) -> Result<(), String> {
     let alto = puntos.len() / 4 / ancho.max(1);
     let mut b = b"BM".to_vec();
     for v in [54 + puntos.len() as u32, 0, 54, 40, ancho as u32, (alto as u32).wrapping_neg()] {

@@ -1,6 +1,7 @@
 //! Copia la pantalla cada vez que cambia y anota en qué momento cambió.
 
 use medidor::patron::{Captura, Patron};
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HMODULE, HWND};
 use windows::Win32::Graphics::{Direct3D::*, Direct3D11::*, Dxgi::Common::*, Dxgi::*, Gdi::*};
 use windows::Win32::System::Performance::QueryPerformanceCounter;
@@ -188,6 +189,90 @@ impl Duplicacion {
     }
 }
 
+/// Todos los cuadros de un rato, en BGRA y sin relleno. El primero es el de antes de empezar.
+pub struct Grabacion {
+    pub cuadros: Vec<(i64, Vec<u8>)>,
+    pub ancho: usize,
+    pub alto: usize,
+    pub inicio: i64,
+    /// Los que Windows juntó en uno porque no se llegó a mirarlos.
+    pub perdidos: u32,
+    pub metodo: &'static str,
+}
+
+/// Cuántos cuadros se guardan. Van en la memoria de video: copiarlos ahí no hace perder ninguno.
+const MAXIMO: usize = 24;
+
+pub fn grabar(rato: Duration, empezar: impl FnOnce()) -> Grabacion {
+    match Duplicacion::nueva() {
+        Ok(mut d) => d.grabar(rato, empezar).expect("se interrumpió la grabación de la pantalla"),
+        Err(_) => CopiaGdi::nueva().grabar(rato, empezar),
+    }
+}
+
+impl Duplicacion {
+    fn grabar(&mut self, rato: Duration, empezar: impl FnOnce()) -> Result<Grabacion> {
+        unsafe {
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            self.copia.GetDesc(&mut desc);
+            (desc.Usage, desc.CPUAccessFlags) = (D3D11_USAGE_DEFAULT, 0);
+            let dispositivo = self.contexto.GetDevice()?;
+            let texturas = (0..MAXIMO)
+                .map(|_| {
+                    let mut t = None;
+                    dispositivo.CreateTexture2D(&desc, None, Some(&mut t))?;
+                    Ok(t.unwrap())
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let (mut momentos, mut perdidos) = (Vec::new(), 0);
+            let mut empezar = Some(empezar);
+            let (mut inicio, mut desde) = (0, Instant::now());
+            while empezar.is_some() || desde.elapsed() < rato {
+                let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+                let mut recurso = None;
+                match self.salida.AcquireNextFrame(5, &mut info, &mut recurso) {
+                    Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {}
+                    r => {
+                        r?;
+                        if info.LastPresentTime != 0 || momentos.is_empty() {
+                            // Si no alcanza el lugar, el último siempre es el más nuevo.
+                            let i = momentos.len().min(MAXIMO - 1);
+                            let nuevo: ID3D11Texture2D = recurso.unwrap().cast()?;
+                            self.contexto.CopyResource(&texturas[i], &nuevo);
+                            perdidos += (momentos.len() > i) as u32;
+                            momentos.truncate(i);
+                            if i > 0 {
+                                perdidos += info.AccumulatedFrames.saturating_sub(1);
+                            }
+                            momentos.push(info.LastPresentTime);
+                        }
+                        self.salida.ReleaseFrame()?;
+                    }
+                }
+                if !momentos.is_empty()
+                    && let Some(f) = empezar.take()
+                {
+                    (inicio, desde) = (reloj(), Instant::now());
+                    f();
+                }
+            }
+            let mut cuadros = Vec::new();
+            for (t, textura) in momentos.into_iter().zip(&texturas) {
+                self.contexto.CopyResource(&self.copia, textura);
+                let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+                self.contexto.Map(&self.copia, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+                let (paso, fila) = (m.RowPitch as usize, self.ancho * 4);
+                let datos = std::slice::from_raw_parts(m.pData as *const u8, paso * self.alto);
+                let junto = datos.chunks(paso).flat_map(|f| &f[..fila]).copied().collect();
+                self.contexto.Unmap(&self.copia, 0);
+                cuadros.push((t, junto));
+            }
+            let (ancho, alto, metodo) = (self.ancho, self.alto, "Desktop Duplication");
+            Ok(Grabacion { cuadros, ancho, alto, inicio, perdidos, metodo })
+        }
+    }
+}
+
 pub struct CopiaGdi {
     pantalla: HDC,
     memoria: HDC,
@@ -222,16 +307,37 @@ impl CopiaGdi {
         }
     }
 
-    fn mirar(&mut self) -> Cuadro {
+    fn grabar(&mut self, rato: Duration, empezar: impl FnOnce()) -> Grabacion {
+        let mut cuadros = vec![(reloj(), self.copiar().to_vec())];
+        let (inicio, desde) = (reloj(), Instant::now());
+        empezar();
+        while desde.elapsed() < rato {
+            let nuevo = self.copiar();
+            if cuadros.last().is_none_or(|c: &(i64, Vec<u8>)| c.1 != nuevo) {
+                if cuadros.len() == MAXIMO {
+                    cuadros.pop();
+                }
+                cuadros.push((reloj(), nuevo.to_vec()));
+            }
+        }
+        let (ancho, alto, metodo) = (self.ancho, self.alto, "copia GDI");
+        Grabacion { cuadros, ancho, alto, inicio, perdidos: 0, metodo }
+    }
+
+    fn copiar(&mut self) -> &[u8] {
         let (w, h) = (self.ancho as i32, self.alto as i32);
         // SAFETY: `puntos` es el mapa creado en `nueva`, de ancho × alto × 4 bytes.
         unsafe {
             _ = BitBlt(self.memoria, 0, 0, w, h, Some(self.pantalla), 0, 0, SRCCOPY);
             _ = GdiFlush();
-            let momento = reloj();
-            let datos = std::slice::from_raw_parts(self.puntos, self.ancho * self.alto * 4);
-            let c = Captura { datos, paso: self.ancho * 4, ancho: self.ancho, alto: self.alto };
-            analizar(&c, momento)
+            std::slice::from_raw_parts(self.puntos, self.ancho * self.alto * 4)
         }
+    }
+
+    fn mirar(&mut self) -> Cuadro {
+        let (ancho, alto) = (self.ancho, self.alto);
+        let datos = self.copiar();
+        let momento = reloj();
+        analizar(&Captura { datos, paso: ancho * 4, ancho, alto }, momento)
     }
 }
