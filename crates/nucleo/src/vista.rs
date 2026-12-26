@@ -26,6 +26,11 @@ impl Area {
         (MARGEN * self.ppp as f32 / 96.0).round()
     }
 
+    /// Sin los píxeles que ocupa algo por encima de la página.
+    pub fn sin_franja(self, alto: u32) -> Self {
+        Self { alto: self.alto.saturating_sub(alto), ..self }
+    }
+
     /// Píxeles por punto al 100 %.
     pub fn natural(self) -> f32 {
         self.ppp as f32 / 72.0

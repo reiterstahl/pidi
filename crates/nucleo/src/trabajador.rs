@@ -3,6 +3,7 @@
 //! No hay cola: se guarda una apertura y una página, y lo nuevo reemplaza a lo que todavía no
 //! empezó. Un dibujo que ya empezó se abandona en cuanto PDFium pregunta si hay que seguir.
 
+use crate::firmas::Firma;
 use crate::motor::{Documento, Fallo, Mapa, Motor};
 use crate::tiempos::{marcar, marcar_en};
 use crate::vista::{Ajuste, Area, Encuadre, Posicion, encuadrar};
@@ -17,13 +18,41 @@ pub struct Pedido {
     pub pagina: usize,
     pub ajuste: Ajuste,
     pub posicion: Posicion,
+    /// Lo que hay debajo de la barra.
     pub area: Area,
+    /// Cuánto de ese alto ocupa la franja de la firma, si el documento trae una.
+    pub franja: u32,
+}
+
+impl Pedido {
+    fn area_libre(&self, firmado: bool) -> Area {
+        self.area.sin_franja(if firmado { self.franja } else { 0 })
+    }
 }
 
 pub enum Respuesta {
-    Abierto { turno: u64, paginas: usize },
-    Pagina { turno: u64, pagina: usize, hoja: (f32, f32), encuadre: Encuadre, mapa: Mapa },
-    Fallo { turno: u64, fallo: Fallo },
+    Abierto {
+        turno: u64,
+        paginas: usize,
+        firmado: bool,
+    },
+    Pagina {
+        turno: u64,
+        pagina: usize,
+        hoja: (f32, f32),
+        encuadre: Encuadre,
+        mapa: Mapa,
+    },
+    /// Después de la primera página: comprobar las firmas no la demora.
+    Firmas {
+        turno: u64,
+        firmas: Vec<Firma>,
+        archivo: std::io::Result<std::fs::File>,
+    },
+    Fallo {
+        turno: u64,
+        fallo: Fallo,
+    },
 }
 
 impl Respuesta {
@@ -31,6 +60,7 @@ impl Respuesta {
         match self {
             Self::Abierto { turno, .. }
             | Self::Pagina { turno, .. }
+            | Self::Firmas { turno, .. }
             | Self::Fallo { turno, .. } => *turno,
         }
     }
@@ -116,6 +146,7 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
             }
             (p.abrir.take(), p.pintar.take(), mesa.turno.load(Ordering::SeqCst))
         };
+        let mut recien_abierto = false;
         if let Some(ruta) = abrir {
             // Primero se cierra el anterior: nunca hay dos en memoria.
             abierto = None;
@@ -123,7 +154,9 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
             match motor.as_ref().map_err(Clone::clone).and_then(|m| m.abrir(&ruta)) {
                 Ok(d) => {
                     marcar("documento_abierto");
-                    avisar(Respuesta::Abierto { turno, paginas: d.paginas() });
+                    let firmado = d.firmado();
+                    avisar(Respuesta::Abierto { turno, paginas: d.paginas(), firmado });
+                    recien_abierto = true;
                     abierto = Some(d);
                 }
                 Err(fallo) => {
@@ -140,6 +173,10 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
                 Err(fallo) => avisar(Respuesta::Fallo { turno, fallo }),
             }
         }
+        if let Some(d) = abierto.as_ref().filter(|d| recien_abierto && d.firmado()) {
+            let (firmas, archivo) = d.firmas();
+            avisar(Respuesta::Firmas { turno, firmas, archivo });
+        }
     }
 }
 
@@ -154,9 +191,10 @@ fn pagina(
         return Ok(None);
     }
     marcar("pagina_interpretada");
-    let encuadre = encuadrar(hoja, p.ajuste, p.posicion, p.area);
+    let area = p.area_libre(d.firmado());
+    let encuadre = encuadrar(hoja, p.ajuste, p.posicion, area);
     let inicio = Instant::now();
-    let mapa = d.dibujar(p.pagina, &encuadre, p.area, parar)?;
+    let mapa = d.dibujar(p.pagina, &encuadre, area, parar)?;
     Ok(mapa.map(|mapa| {
         // Recién ahora se sabe que este dibujo se terminó.
         marcar_en("dibujo_inicio", Some(inicio));

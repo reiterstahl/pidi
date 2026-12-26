@@ -10,7 +10,7 @@ const BLOQUE: usize = 64 * 1024;
 const BLOQUES: usize = 64;
 
 pub struct Lector {
-    archivo: File,
+    pub archivo: File,
     pub largo: u64,
     /// Número de bloque y contenido; el usado más recientemente va al final.
     guardados: VecDeque<(u64, Vec<u8>)>,
@@ -66,7 +66,7 @@ impl Lector {
 }
 
 #[cfg(windows)]
-fn leer_en(f: &File, mut desde: u64, mut destino: &mut [u8]) -> io::Result<()> {
+pub fn leer_en(f: &File, mut desde: u64, mut destino: &mut [u8]) -> io::Result<()> {
     use std::os::windows::fs::FileExt;
     while !destino.is_empty() {
         match f.seek_read(destino, desde)? {
@@ -81,7 +81,7 @@ fn leer_en(f: &File, mut desde: u64, mut destino: &mut [u8]) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn leer_en(f: &File, desde: u64, destino: &mut [u8]) -> io::Result<()> {
+pub fn leer_en(f: &File, desde: u64, destino: &mut [u8]) -> io::Result<()> {
     std::os::unix::fs::FileExt::read_exact_at(f, destino, desde)
 }
 

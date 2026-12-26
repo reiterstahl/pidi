@@ -1,7 +1,7 @@
 //! La barra de arriba. Son controles comunes de Windows, así que los lectores de pantalla y el
 //! teclado los conocen; Pidi solo les pone los colores.
 
-use crate::tema::{self, ACENTO};
+use crate::tema::{self, ACENTO, Tono};
 use std::cell::Cell;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -13,6 +13,7 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 /// Alto en píxeles a 96 ppp.
 const ALTO: i32 = 44;
+const ALTO_FRANJA: i32 = 34;
 pub const ANCHO_MINIMO: i32 = 620;
 
 pub const ABRIR: u16 = 1;
@@ -27,11 +28,13 @@ pub const ANCHO: u16 = 9;
 pub const PAGINA: u16 = 10;
 pub const AVISO_TITULO: u16 = 11;
 pub const AVISO_DETALLE: u16 = 12;
+pub const FRANJA: u16 = 13;
 
 // Estilos de STATIC: el paquete `windows` los tiene en un módulo enorme que no hace falta.
 const SS_CENTER: i32 = 0x1;
 const SS_NOPREFIX: i32 = 0x80;
 const SS_CENTERIMAGE: i32 = 0x200;
+const SS_ENDELLIPSIS: i32 = 0x4000;
 
 /// Número, lo que leen los lectores de pantalla y lo que se ve.
 const BOTONES: [(u16, &str, &str); 7] = [
@@ -48,6 +51,7 @@ thread_local! {
     static ORIGINAL: Cell<WNDPROC> = const { Cell::new(None) };
     static ENCIMA: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
     static ELEGIDO: Cell<u16> = const { Cell::new(0) };
+    static TONO: Cell<Tono> = const { Cell::new(Tono::Neutro) };
     static LETRAS: Cell<Letras> = const { Cell::new(Letras::NINGUNA) };
 }
 
@@ -84,6 +88,48 @@ pub struct Barra {
 
 pub fn alto(ppp: u32) -> i32 {
     ALTO * ppp as i32 / 96
+}
+
+/// La franja de la firma, que va debajo de la barra cuando el documento trae una.
+pub fn alto_franja(ppp: u32) -> i32 {
+    ALTO_FRANJA * ppp as i32 / 96
+}
+
+/// Escribe la franja, o la quita. Es un texto de Windows: los lectores de pantalla lo leen.
+pub fn mostrar_franja(padre: HWND, franja: Option<(Tono, &str)>) {
+    let c = control(padre, FRANJA);
+    TONO.set(franja.map_or(Tono::Neutro, |f| f.0));
+    match franja {
+        None if c.is_invalid() => {}
+        None => unsafe { _ = DestroyWindow(c) },
+        Some((_, t)) if c.is_invalid() => {
+            let estilo = SS_CENTER | SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS;
+            crear(padre, w!("STATIC"), t, estilo, FRANJA);
+        }
+        Some((_, t)) => unsafe {
+            _ = SetWindowTextW(c, &HSTRING::from(t));
+            _ = InvalidateRect(Some(c), None, true);
+        },
+    }
+}
+
+pub fn colocar_franja(padre: HWND, ancho: i32, ppp: u32) {
+    let c = control(padre, FRANJA);
+    if !c.is_invalid() {
+        let margen = 16 * ppp as i32 / 96;
+        unsafe {
+            _ = MoveWindow(
+                c,
+                margen,
+                alto(ppp),
+                (ancho - 2 * margen).max(1),
+                alto_franja(ppp),
+                true,
+            );
+            let f = Some(WPARAM(letras(ppp).fuerte.0 as usize));
+            SendMessageW(c, WM_SETFONT, f, Some(LPARAM(1)));
+        }
+    }
 }
 
 fn control(padre: HWND, id: u16) -> HWND {
@@ -293,12 +339,17 @@ pub fn tabular(padre: HWND, atras: bool) {
 }
 
 /// Lo que la barra tiene de fondo: su color y el marco del campo.
-pub fn pintar_fondo(dc: HDC, padre: HWND, ancho: i32, ppp: u32) {
+pub fn pintar_fondo(dc: HDC, padre: HWND, ancho: i32, ppp: u32, con_franja: bool) {
     let t = tema::actual();
     let k = |v: i32| v * ppp as i32 / 96;
     unsafe {
         let r = RECT { left: 0, top: 0, right: ancho, bottom: alto(ppp) };
         FillRect(dc, &r, t.pincel_barra);
+        if con_franja {
+            let r = RECT { top: r.bottom, bottom: r.bottom + alto_franja(ppp), ..r };
+            SetDCBrushColor(dc, TONO.get().colores().1);
+            FillRect(dc, &r, HBRUSH(GetStockObject(DC_BRUSH).0));
+        }
         let c = campo(padre);
         let mut r = RECT::default();
         if !c.is_invalid() && GetWindowRect(c, &mut r).is_ok() {
@@ -434,7 +485,9 @@ pub fn colocar_aviso(padre: HWND, ancho: i32, alto: i32, ppp: u32) {
 pub fn colorear(dc: HDC, control: HWND) -> LRESULT {
     let t = tema::actual();
     let id = unsafe { GetDlgCtrlID(control) } as u16;
+    let franja = TONO.get().colores();
     let (texto, fondo, pincel) = match id {
+        FRANJA => (franja.0, franja.1, HBRUSH(unsafe { GetStockObject(DC_BRUSH) }.0)),
         AVISO_TITULO => (t.texto, t.fondo, t.pincel_fondo),
         AVISO_DETALLE => (t.apagado, t.fondo, t.pincel_fondo),
         CAMPO => (t.texto, t.barra, t.pincel_barra),
@@ -443,6 +496,7 @@ pub fn colorear(dc: HDC, control: HWND) -> LRESULT {
     unsafe {
         SetTextColor(dc, texto);
         SetBkColor(dc, fondo);
+        SetDCBrushColor(dc, fondo);
     }
     LRESULT(pincel.0 as isize)
 }

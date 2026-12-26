@@ -154,7 +154,7 @@ fn abandona_un_dibujo_que_ya_no_interesa() {
 }
 
 fn pedido(pagina: usize) -> Pedido {
-    Pedido { pagina, ajuste: Ajuste::Pagina, posicion: Posicion::Inicio, area: AREA }
+    Pedido { pagina, ajuste: Ajuste::Pagina, posicion: Posicion::Inicio, area: AREA, franja: 32 }
 }
 
 const ESPERA: Duration = Duration::from_secs(20);
@@ -207,4 +207,93 @@ fn de_una_rafaga_queda_lo_ultimo() {
     }
     assert!(dibujadas <= 60);
     assert!(rx.recv_timeout(Duration::from_millis(100)).is_err(), "no queda nada pendiente");
+}
+
+/// Un PDF que nombra fuentes sin traerlas, una por línea.
+fn con_fuentes(nombres: &[&str]) -> PathBuf {
+    let mut texto = String::new();
+    let mut fuentes = String::new();
+    let mut objetos = vec![String::new(); 4];
+    for (i, n) in nombres.iter().enumerate() {
+        let y = 780 - 34 * i;
+        texto += &format!("BT /F{i} 22 Tf 40 {y} Td (Veloz murcielago 0123 {i}) Tj ET\n");
+        fuentes += &format!("/F{i} {} 0 R ", 5 + i);
+        let tipo = if i % 2 == 0 { "TrueType" } else { "Type1" };
+        objetos
+            .push(format!("<</Type/Font/Subtype/{tipo}/BaseFont/{n}/Encoding/WinAnsiEncoding>>"));
+    }
+    objetos[0] = "<</Type/Catalog/Pages 2 0 R>>".into();
+    objetos[1] = "<</Type/Pages/Kids[3 0 R]/Count 1>>".into();
+    objetos[2] = format!(
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<<{fuentes}>>>>>>"
+    );
+    objetos[3] = format!("<</Length {}>>stream\n{texto}endstream", texto.len());
+    let mut pdf = String::from("%PDF-1.7\n");
+    let mut lugares = String::new();
+    for (i, o) in objetos.iter().enumerate() {
+        lugares += &format!("{:010} 00000 n \n", pdf.len());
+        pdf += &format!("{} 0 obj\n{o}\nendobj\n", i + 1);
+    }
+    let (n, x) = (objetos.len() + 1, pdf.len());
+    pdf += &format!(
+        "xref\n0 {n}\n0000000000 65535 f \n{lugares}trailer<</Size {n}/Root 1 0 R>>\nstartxref\n{x}\n%%EOF"
+    );
+    let ruta = std::env::temp_dir().join(format!("pidi-fuentes-{n}-{}.pdf", std::process::id()));
+    std::fs::write(&ruta, pdf).unwrap();
+    ruta
+}
+
+/// En Windows, Pidi evita la lista de fuentes del sistema. Las páginas tienen que salir idénticas.
+#[test]
+fn sin_la_lista_de_fuentes_se_ve_igual() {
+    let basicas = con_fuentes(&[
+        "Helvetica",
+        "Helvetica-Bold",
+        "Arial",
+        "ArialMT",
+        "Arial-BoldMT",
+        "Arial,Italic",
+        "Times-Roman",
+        "TimesNewRomanPSMT",
+        "TimesNewRoman,Bold",
+        "Courier",
+        "CourierNew",
+        "CourierNewPS-BoldMT",
+        "Symbol",
+        "ZapfDingbats",
+    ]);
+    let raras = con_fuentes(&[
+        "Helvetica",
+        "SegoeUI",
+        "Verdana",
+        "DejaVuSans-Bold",
+        "Georgia-Bold",
+        "ComicSansMS",
+        "Calibri",
+        "Tahoma",
+        "MS-Gothic",
+        "NoExiste-Italic",
+        "ABCDEF+Consolas",
+    ]);
+    let mut casos: Vec<PathBuf> =
+        ["factura", "factura-sin-fuentes", "escaneo", "informe", "formulario", "tamanos"]
+            .map(|n| muestra(&format!("{n}.pdf")))
+            .into();
+    casos.extend(["valida", "dos-firmas"].map(|n| muestra(&format!("firmas/{n}.pdf"))));
+    casos.extend([basicas.clone(), raras.clone()]);
+    let paginas = |con_lista: bool, ruta: &PathBuf| {
+        // Un motor nuevo por documento: la lista, una vez pedida, queda.
+        let m = motor();
+        if con_lista {
+            m.listar_fuentes();
+        }
+        let mut d = m.abrir(ruta).unwrap();
+        let n = d.paginas().min(3);
+        (0..n).map(|i| dibujar(&mut d, i, Ajuste::Ancho).pixeles).collect::<Vec<_>>()
+    };
+    for ruta in &casos {
+        assert!(paginas(false, ruta) == paginas(true, ruta), "{}", ruta.display());
+    }
+    std::fs::remove_file(basicas).unwrap();
+    std::fs::remove_file(raras).unwrap();
 }

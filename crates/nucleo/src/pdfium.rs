@@ -38,6 +38,25 @@ pub struct AccionesDeFormulario {
     pub nada: [usize; 48],
 }
 
+/// `FPDF_SYSFONTINFO`, hasta donde Pidi lo toca. PDFium lo crea y es más largo.
+#[repr(C)]
+pub struct FuentesDelSistema {
+    pub version: c_int,
+    soltar: Puntero,
+    enumerar: Puntero,
+    pub elegir: ElegirFuente,
+}
+
+pub type ElegirFuente = unsafe extern "C" fn(
+    *mut FuentesDelSistema,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    *const c_char,
+    *mut c_int,
+) -> Puntero;
+
 pub const DIBUJAR_ANOTACIONES: c_int = 0x01;
 pub const MAPA_BGRX: c_int = 3;
 pub const ERROR_CLAVE: c_ulong = 4;
@@ -87,6 +106,13 @@ funciones! {
     FORM_OnAfterLoadPage: fn(Puntero, Puntero);
     FORM_OnBeforeClosePage: fn(Puntero, Puntero);
     FPDF_FFLDraw: fn(Puntero, Puntero, Puntero, c_int, c_int, c_int, c_int, c_int, c_int);
+    FPDF_GetDefaultSystemFontInfo: fn() -> *mut FuentesDelSistema;
+    FPDF_SetSystemFontInfo: fn(*mut FuentesDelSistema);
+    FPDF_GetSignatureCount: fn(Puntero) -> c_int;
+    FPDF_GetSignatureObject: fn(Puntero, c_int) -> Puntero;
+    FPDFSignatureObj_GetContents: fn(Puntero, Puntero, c_ulong) -> c_ulong;
+    FPDFSignatureObj_GetByteRange: fn(Puntero, *mut c_int, c_ulong) -> c_ulong;
+    FPDFSignatureObj_GetSubFilter: fn(Puntero, *mut c_char, c_ulong) -> c_ulong;
 }
 
 #[cfg(windows)]

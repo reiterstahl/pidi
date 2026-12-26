@@ -6,12 +6,13 @@
 |---|---|---|
 | Compila | Sí, cruzado desde Linux | El núcleo pasa `cargo check`; no hay ventana |
 | Pruebas del núcleo | En Linux x64, con PDFium 8230 | Pendiente |
-| Uso con ventana | En Wine: 7 escenas | Pendiente |
+| Uso con ventana | En Wine: 8 escenas | Pendiente |
 | Windows real | Windows 11, 4K a 150 %: pasa `tools/probar-windows.ps1` | — |
 
 Pendientes y cómo comprobarlos:
 
 - **Windows real:** faltan arrastrar y soltar, «Abrir con» desde Explorer y pasar la ventana a una pantalla con otra escala.
+- **Firmas y fuentes en Windows real:** copiar `muestras/`, `terceros/pdfium/win-x64` y los `.exe` de `.cache/pruebas-windows` (los deja `tools/probar-exe.sh`) y correrlos por SSH, sin pantalla. Los sellos de tiempo solo se comprueban ahí.
 - **Núcleo en un Mac:** `tools/pdfium.sh mac-arm64 && cargo test -p pidi-nucleo`.
 - **Ventana de macOS:** falta escribirla, con `application:openURLs:` para Finder, tanto al lanzarse como estando abierta.
 
@@ -39,6 +40,8 @@ Milisegundos desde que Windows creó el proceso, con reloj monotónico. Están o
 | `pagina_interpretada` | Primera página cargada, con su tamaño |
 | `dibujo_inicio` / `dibujo_fin` | Rasterización, incluida la reserva del mapa |
 | `ventana_creada` | Ventana creada, todavía oculta |
+| `ventana_preparada` | Ya mostrada, pero tapada por el compositor |
+| `lista_de_fuentes_pedida` | Solo si el documento nombra una fuente poco común |
 | `respuesta_recibida` | La ventana recibió el mapa |
 | `cuadro_entregado_a_gdi` | Página pintada y `GdiFlush` hecho |
 | `ventana_destapada` | Se le pidió al compositor mostrarla |
@@ -65,6 +68,8 @@ Salida real, **en Wine**. Sirve como ejemplo del formato, no como tiempo:
 | `largo.pdf` | 800 páginas |
 | `tamanos.pdf` | Siete tamaños, con rotaciones de 90, 180 y 270 |
 | `formulario.pdf`, `protegido.pdf` (contraseña `pidi`), `danado.pdf`, `cortado.pdf`, `vacio.pdf` | Compatibilidad y errores |
+
+`muestras/firmas/` tiene los firmados, con certificados inventados cuyas claves no se guardaron. `raiz.cer` es la autoridad que solo aceptan las pruebas: nunca hay que instalarla en una computadora.
 
 Los cinco primeros llevan el mismo patrón en la primera página: bloque magenta de 150 × 50 puntos en (170, 130), quince barras de 2 puntos y la línea `TOTAL 1 234 567,89`.
 
@@ -103,7 +108,9 @@ Dónde se va el tiempo de la factura, según sus marcas:
 | Dibujo | 4 |
 | De recibir el mapa a entregarlo a GDI | 17 |
 
-Interpretar la página es el tramo más largo y toma unos 5 ms en `dibujar.exe`, sin ventana y por SSH. Falta saber de dónde sale la diferencia. En el escaneo se suman 37,5 ms de dibujo.
+En el escaneo se suman 37,5 ms de dibujo.
+
+Después de esa medición se atacaron los tres tramos: PDFium ya no enumera las fuentes, la ventana se muestra tapada mientras él trabaja, y `pidi.exe` dejó de cargar `oleaut32` (`windows_slim_errors`). **Falta medir cuánto se ganó.**
 
 ## Primera tarea: completar y validar el medidor
 

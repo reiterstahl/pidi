@@ -29,6 +29,8 @@ QUÉ PROBAR (unos 5 minutos)
   5. Compara un documento con tu lector de siempre: ¿falta texto o algo se ve distinto?
   6. muestras\danado.pdf y muestras\protegido.pdf: el mensaje debe entenderse, y Ctrl+O
      debe abrir otro enseguida.
+  7. Un PDF con firma digital: arriba debe salir una franja con quién lo firmó. Verde es válida,
+     ámbar es que algo no se pudo confirmar y rojo es que el documento cambió.
   Todavía no hay: pedir contraseñas, scroll continuo, buscar ni seleccionar texto.
 
 MEDIR

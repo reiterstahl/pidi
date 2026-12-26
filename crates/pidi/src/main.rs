@@ -13,6 +13,8 @@ mod barra;
 #[cfg(windows)]
 mod dinamico;
 #[cfg(windows)]
+mod firmas;
+#[cfg(windows)]
 mod informe;
 #[cfg(windows)]
 mod tema;

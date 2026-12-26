@@ -1,0 +1,3 @@
+# Sin esto, los errores de `windows` arrastran oleaut32 y todo COM al arrancar.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["--cfg", "windows_slim_errors"]

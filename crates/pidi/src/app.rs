@@ -1,9 +1,10 @@
 //! Lo que se está viendo y cómo responde a cada acción. No espera nunca a PDFium.
 
 use crate::barra::{self, Barra, Estado};
-use crate::tema::{self, PAPEL};
+use crate::tema::{self, PAPEL, Tono};
 use crate::textos;
 use crate::ventana::T_ESPERA;
+use pidi_nucleo::firmas::{Dictamen, Estado as Firma};
 use pidi_nucleo::vista::{self, Ajuste, Area, Encuadre, Posicion, encuadrar};
 use pidi_nucleo::{Fallo, Mapa, Pedido, Respuesta, Trabajador};
 use std::path::PathBuf;
@@ -64,7 +65,12 @@ struct Lamina {
 pub struct App {
     hwnd: HWND,
     trabajador: Trabajador,
+    /// Lo que hay debajo de la barra.
+    libre: Area,
+    /// Lo que queda para la página: lo mismo, menos la franja de la firma.
     area: Area,
+    /// Lo que dice la franja, si el documento trae una firma.
+    firma: Option<(Tono, String)>,
     doc: Option<Abierto>,
     lamina: Option<Lamina>,
     barra: Option<Barra>,
@@ -84,8 +90,12 @@ fn nombre_de(ruta: &std::path::Path) -> String {
     ruta.file_name().unwrap_or(ruta.as_os_str()).to_string_lossy().into_owned()
 }
 
+fn pedido(area: Area, pagina: usize, ajuste: Ajuste, posicion: Posicion) -> Pedido {
+    Pedido { pagina, ajuste, posicion, area, franja: barra::alto_franja(area.ppp) as u32 }
+}
+
 pub fn primer_pedido(area: Area) -> Pedido {
-    Pedido { pagina: 0, ajuste: Ajuste::Legible, posicion: Posicion::Inicio, area }
+    pedido(area, 0, Ajuste::Legible, Posicion::Inicio)
 }
 
 impl App {
@@ -99,7 +109,9 @@ impl App {
         let mut app = Self {
             hwnd,
             trabajador,
+            libre: area,
             area,
+            firma: None,
             doc: None,
             lamina: None,
             barra: None,
@@ -116,6 +128,7 @@ impl App {
 
     fn empezar(&mut self, nombre: String, turno: u64) {
         (self.turno, self.apertura) = (turno, turno);
+        self.decir_firma(None);
         self.titular(&nombre);
         self.doc = Some(Abierto {
             nombre,
@@ -132,9 +145,46 @@ impl App {
         let nombre = nombre_de(&ruta);
         // Absoluta: la carpeta de trabajo puede cambiar.
         let ruta = std::path::absolute(&ruta).unwrap_or(ruta);
-        let turno = self.trabajador.abrir(ruta, primer_pedido(self.area));
+        let turno = self.trabajador.abrir(ruta, primer_pedido(self.libre));
         self.empezar(nombre, turno);
         self.actualizar();
+    }
+
+    /// Cambia la franja de la firma y le hace lugar.
+    fn decir_firma(&mut self, firma: Option<(Tono, String)>) {
+        let cambia = self.firma.is_some() != firma.is_some();
+        self.firma = firma;
+        self.area = self.area_libre();
+        if self.barra.is_some() {
+            barra::mostrar_franja(self.hwnd, self.firma.as_ref().map(|f| (f.0, f.1.as_str())));
+            barra::colocar_franja(self.hwnd, self.area.ancho as i32, self.area.ppp);
+        }
+        if cambia || self.firma.is_some() {
+            self.repintar();
+        }
+    }
+
+    fn area_libre(&self) -> Area {
+        let franja = self.firma.as_ref().map_or(0, |_| barra::alto_franja(self.libre.ppp));
+        self.libre.sin_franja(franja as u32)
+    }
+
+    /// Dónde empieza la página.
+    fn arriba(&self) -> i32 {
+        barra::alto(self.libre.ppp) + (self.libre.alto - self.area.alto) as i32
+    }
+
+    /// Terminaron de comprobarse las firmas del documento que se abrió en ese turno.
+    pub fn firma_comprobada(&mut self, turno: u64, d: &Dictamen) {
+        if turno < self.apertura || self.firma.is_none() {
+            return;
+        }
+        let tono = match d.estado {
+            Firma::Valida => Tono::Verde,
+            Firma::Alterada | Firma::Revocada => Tono::Rojo,
+            _ => Tono::Ambar,
+        };
+        self.decir_firma(Some((tono, textos::firma(d))));
     }
 
     pub fn dar_bienvenida(&mut self) {
@@ -161,6 +211,8 @@ impl App {
     pub fn poner_barra(&mut self) {
         if self.barra.is_none() {
             self.barra = Some(Barra::nueva(self.hwnd));
+            let firma = self.firma.take();
+            self.decir_firma(firma);
             self.acomodar();
             self.actualizar();
             self.repintar(); // el marco del campo lo pinta la ventana
@@ -171,16 +223,19 @@ impl App {
         let (ancho, ppp) = (self.area.ancho as i32, self.area.ppp);
         if let Some(b) = &self.barra {
             b.colocar(ancho, ppp);
+            barra::colocar_franja(self.hwnd, ancho, ppp);
         }
-        barra::colocar_aviso(self.hwnd, ancho, self.area.alto as i32 + barra::alto(ppp), ppp);
+        barra::colocar_aviso(self.hwnd, ancho, self.libre.alto as i32 + barra::alto(ppp), ppp);
     }
 
     /// La ventana cambió de tamaño o de pantalla.
     pub fn medir(&mut self, area: Area) {
-        if area == self.area || area.ancho == 0 || area.alto == 0 {
+        if area == self.libre || area.ancho == 0 || area.alto == 0 {
             return;
         }
-        self.area = area;
+        self.libre = area;
+        self.area = self.area_libre();
+        let area = self.area;
         self.acomodar();
         let Some(d) = &self.doc else { return self.repintar() };
         // Se conserva la parte de la página que se estaba leyendo.
@@ -198,12 +253,7 @@ impl App {
     fn mirar(&mut self, posicion: Posicion) {
         let Some(d) = &mut self.doc else { return };
         d.encuadre = d.hoja.map(|h| encuadrar(h, d.ajuste, posicion, self.area));
-        self.turno = self.trabajador.pedir(Pedido {
-            pagina: d.pagina,
-            ajuste: d.ajuste,
-            posicion,
-            area: self.area,
-        });
+        self.turno = self.trabajador.pedir(pedido(self.libre, d.pagina, d.ajuste, posicion));
         self.repintar();
         self.actualizar();
     }
@@ -234,7 +284,8 @@ impl App {
     pub fn recibir(&mut self, r: Respuesta) {
         // Lo que se pidió antes de lo último ya no interesa, salvo saber que el documento abrió.
         match r {
-            Respuesta::Abierto { turno, paginas } if turno >= self.apertura => {
+            Respuesta::Abierto { turno, paginas, firmado } if turno >= self.apertura => {
+                self.decir_firma(firmado.then(|| (Tono::Neutro, textos::COMPROBANDO.into())));
                 if let Some(d) = &mut self.doc {
                     d.paginas = paginas;
                 }
@@ -264,6 +315,7 @@ impl App {
             {
                 self.fallar(&fallo);
                 self.doc = None;
+                self.decir_firma(None);
                 self.actualizar();
             }
             _ => {}
@@ -393,7 +445,7 @@ impl App {
         if zoom {
             let Some(e) = self.doc.as_ref().and_then(|d| d.encuadre) else { return };
             let z = e.zoom(self.area) * 1.2f32.powf(delta as f32 / 120.0);
-            let y = y - barra::alto(self.area.ppp);
+            let y = y - self.arriba();
             return self.ampliar(z, Some((x as f32, y as f32)));
         }
         let paso = PASO_RUEDA * self.area.ppp as i32 / 96;
@@ -420,8 +472,8 @@ impl App {
 
     pub fn pintar(&self, dc: HDC) {
         let t = tema::actual();
-        let (ancho, arriba) = (self.area.ancho as i32, barra::alto(self.area.ppp));
-        barra::pintar_fondo(dc, self.hwnd, ancho, self.area.ppp);
+        let (ancho, arriba) = (self.area.ancho as i32, self.arriba());
+        barra::pintar_fondo(dc, self.hwnd, ancho, self.area.ppp, self.firma.is_some());
         // Cada cosa se pinta una sola vez, de adelante hacia atrás: así nada parpadea.
         unsafe {
             IntersectClipRect(dc, 0, arriba, ancho, arriba + self.area.alto as i32);

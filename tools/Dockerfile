@@ -30,3 +30,9 @@ FROM debian:trixie-slim AS muestras
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-reportlab python3-pil python3-pypdf fonts-dejavu-core qpdf \
     && rm -rf /var/lib/apt/lists/*
+
+# Los PDF firmados de muestras/firmas, con certificados inventados.
+FROM muestras AS firmas
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /venv && /venv/bin/pip install --no-cache-dir -q pyHanko==0.38.2 reportlab==4.4.4

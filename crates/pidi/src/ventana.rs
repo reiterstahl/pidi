@@ -1,7 +1,8 @@
 //! La ventana de Windows: la crea, traduce mensajes en acciones y decide cuándo aparece.
 
 use crate::app::{Accion, App, area_de, primer_pedido};
-use crate::{barra, dinamico, informe, tema, textos};
+use crate::{barra, dinamico, firmas, informe, tema, textos};
+use pidi_nucleo::firmas::Dictamen;
 use pidi_nucleo::tiempos::{self, marcar};
 use pidi_nucleo::{Respuesta, Trabajador};
 use std::cell::{Cell, RefCell};
@@ -26,6 +27,13 @@ const ESTILO: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPEDWINDOW.0 | WS_CLIPCHILDRE
 
 static VENTANA: AtomicIsize = AtomicIsize::new(0);
 
+/// Lo que llega de otros hilos.
+enum Aviso {
+    Motor(Respuesta),
+    /// Con el turno en que se abrió el documento.
+    Firma(u64, Dictamen),
+}
+
 #[derive(Default)]
 struct Opciones {
     documento: Option<PathBuf>,
@@ -35,9 +43,11 @@ struct Opciones {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
-    static RECIBIDOS: RefCell<Option<mpsc::Receiver<Respuesta>>> = const { RefCell::new(None) };
+    static RECIBIDOS: RefCell<Option<mpsc::Receiver<Aviso>>> = const { RefCell::new(None) };
     static OPCIONES: RefCell<Opciones> = RefCell::default();
     static VISIBLE: Cell<bool> = const { Cell::new(false) };
+    /// Ya está en la pantalla, pero el compositor la tiene tapada.
+    static LISTA: Cell<bool> = const { Cell::new(false) };
     /// Última posición del ratón mientras arrastra la página.
     static ARRASTRE: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
 }
@@ -87,12 +97,14 @@ pub fn ejecutar() {
     RECIBIDOS.set(Some(rx));
     let pdfium = std::env::current_exe().unwrap_or_default().with_file_name("pdfium.dll");
     let trabajador = Trabajador::nuevo(pdfium, move |r| {
-        _ = tx.send(r);
-        // Antes de que exista la ventana alcanza con encolarlo: se revisa al empezar.
-        let hwnd = VENTANA.load(Ordering::SeqCst);
-        if hwnd != 0 {
-            unsafe { _ = PostMessageW(Some(HWND(hwnd as _)), WM_RESPUESTA, WPARAM(0), LPARAM(0)) };
-        }
+        let Respuesta::Firmas { turno, firmas, archivo } = r else {
+            return mandar(&tx, Aviso::Motor(r));
+        };
+        // Leer el archivo entero puede tardar: que no frene ni a PDFium ni a la ventana.
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            mandar(&tx, Aviso::Firma(turno, firmas::revisar(&firmas, archivo)));
+        });
     });
 
     // El documento se empieza a abrir antes de crear la ventana, con las medidas que va a tener.
@@ -129,6 +141,10 @@ pub fn ejecutar() {
     }
     APP.set(Some(App::nueva(hwnd, trabajador, supuesta, abierto)));
     con_app(|a| a.medir(area));
+    // Mostrarla cuesta: se hace mientras PDFium trabaja, para que al llegar la página solo falte
+    // pintarla.
+    preparar(hwnd);
+    marcar("ventana_preparada");
     if sin_documento {
         con_app(App::dar_bienvenida);
         aparecer(hwnd);
@@ -147,6 +163,15 @@ pub fn ejecutar() {
     // Cerrar también es instantáneo: no espera a que PDFium termine una página ni a que libere
     // memoria. Pidi solo lee, así que no hay nada por guardar.
     unsafe { _ = TerminateProcess(GetCurrentProcess(), 0) };
+}
+
+fn mandar(tx: &mpsc::Sender<Aviso>, a: Aviso) {
+    _ = tx.send(a);
+    // Antes de que exista la ventana alcanza con encolarlo: se revisa al empezar.
+    let hwnd = VENTANA.load(Ordering::SeqCst);
+    if hwnd != 0 {
+        unsafe { _ = PostMessageW(Some(HWND(hwnd as _)), WM_RESPUESTA, WPARAM(0), LPARAM(0)) };
+    }
 }
 
 /// Centrada en la pantalla del cursor, que es donde se hizo doble clic.
@@ -200,10 +225,10 @@ fn crear(r: &RECT) -> Result<HWND> {
     }
 }
 
-fn atributo(hwnd: HWND, cual: DWMWINDOWATTRIBUTE, valor: bool) {
+fn atributo(hwnd: HWND, cual: DWMWINDOWATTRIBUTE, valor: bool) -> bool {
     let v = BOOL::from(valor);
     let largo = size_of::<BOOL>() as u32;
-    unsafe { _ = DwmSetWindowAttribute(hwnd, cual, (&raw const v).cast(), largo) };
+    unsafe { DwmSetWindowAttribute(hwnd, cual, (&raw const v).cast(), largo).is_ok() }
 }
 
 fn icono(lado: SYSTEM_METRICS_INDEX) -> HICON {
@@ -227,15 +252,26 @@ fn area_real(hwnd: HWND) -> Option<pidi_nucleo::vista::Area> {
     }
 }
 
-/// Muestra la ventana ya pintada. Mientras tanto el compositor la tiene tapada, así que el primer
-/// cuadro que se ve es el de la página y no una ventana en blanco.
+/// Pone la ventana en la pantalla, tapada por el compositor: nadie la ve todavía. Si no se puede
+/// tapar, espera a tener algo que mostrar.
+fn preparar(hwnd: HWND) {
+    if !LISTA.get() && atributo(hwnd, DWMWA_CLOAK, true) {
+        LISTA.set(true);
+        unsafe { _ = ShowWindow(hwnd, SW_SHOWDEFAULT) };
+    }
+}
+
+/// Pinta la ventana y la destapa, así que el primer cuadro que se ve es el de la página y no una
+/// ventana en blanco.
 fn aparecer(hwnd: HWND) {
     if VISIBLE.replace(true) {
         return;
     }
     unsafe {
-        atributo(hwnd, DWMWA_CLOAK, true);
-        _ = ShowWindow(hwnd, SW_SHOWDEFAULT);
+        if !LISTA.replace(true) {
+            _ = ShowWindow(hwnd, SW_SHOWDEFAULT);
+        }
+        _ = InvalidateRect(Some(hwnd), None, false);
         _ = UpdateWindow(hwnd);
         _ = GdiFlush();
         if con_app(|a| a.hay_pagina()) == Some(true) {
@@ -250,9 +286,16 @@ fn aparecer(hwnd: HWND) {
 
 /// Atiende las respuestas del hilo de PDFium.
 fn recibir(hwnd: HWND) {
-    let nuevas: Vec<Respuesta> =
+    let nuevas: Vec<Aviso> =
         RECIBIDOS.with_borrow(|r| r.as_ref().map(|r| r.try_iter().collect()).unwrap_or_default());
-    for r in nuevas {
+    for a in nuevas {
+        let r = match a {
+            Aviso::Motor(r) => r,
+            Aviso::Firma(turno, d) => {
+                con_app(|a| a.firma_comprobada(turno, &d));
+                continue;
+            }
+        };
         let visible = !matches!(r, Respuesta::Abierto { .. });
         if matches!(r, Respuesta::Pagina { .. }) {
             marcar("respuesta_recibida");
@@ -391,7 +434,10 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_PAINT => unsafe {
             let mut p = PAINTSTRUCT::default();
             let dc = BeginPaint(h, &mut p);
-            con_app(|a| a.pintar(dc));
+            // Tapada no hace falta: se pinta entera al destaparla.
+            if VISIBLE.get() {
+                con_app(|a| a.pintar(dc));
+            }
             _ = EndPaint(h, &p);
         },
         WM_SIZE => {

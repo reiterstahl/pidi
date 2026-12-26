@@ -9,9 +9,9 @@ use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::Dialogs::*;
 use windows::core::{BOOL, Error, PCSTR, PCWSTR, PWSTR, Result, s, w};
 
-type Funcion = unsafe extern "system" fn() -> isize;
+pub type Funcion = unsafe extern "system" fn() -> isize;
 
-fn funcion(dll: PCWSTR, nombre: PCSTR) -> Result<Funcion> {
+pub fn funcion(dll: PCWSTR, nombre: PCSTR) -> Result<Funcion> {
     unsafe {
         // Solo desde System32: una DLL plantada junto a los documentos no se carga nunca.
         let dll = LoadLibraryExW(dll, None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;

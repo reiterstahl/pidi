@@ -2,6 +2,8 @@
 //! dibujarla en un hilo aparte. La ventana de cada sistema vive en su propio programa.
 
 mod archivo;
+pub mod firmas;
+mod fuentes;
 mod motor;
 mod pdfium;
 pub mod tiempos;

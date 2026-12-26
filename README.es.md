@@ -59,6 +59,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana
 - **Zoom:** de 5 % a 3200 %, hacia el cursor. La memoria no crece con el zoom: solo se dibuja lo que se ve.
 - **Documentos largos:** salta a cualquier página. El archivo se lee por partes, sin cargarlo entero.
 - **Cualquier página:** tamaños distintos en un mismo documento, páginas giradas y formularios llenos.
+- **Firmas digitales:** si el documento está firmado, una franja dice quién firmó y si cambió algo desde entonces. [Qué significa cada color](#firmas-digitales).
 - **Errores claros:** si un archivo no existe, está dañado o tiene contraseña, lo explica y permite abrir otro enseguida.
 - **Claro u oscuro**, según Windows.
 - **Teclado y lectores de pantalla:** la barra usa controles nativos de Windows.
@@ -86,6 +87,20 @@ Aún no hay una descarga publicada. Al [compilarlo](#compilar) queda una versió
 | Recorrer la barra | <kbd>Tab</kbd> | |
 | Cerrar | <kbd>Ctrl</kbd>+<kbd>W</kbd> | |
 
+## Firmas digitales
+
+Un documento sin firma no muestra nada. Si trae una, Pidi la comprueba después de mostrar la página:
+
+| Franja | Qué significa |
+|---|---|
+| **Verde** | Lo firmado no cambió, y Windows confía en quien emitió el certificado |
+| **Ámbar** | Hay una firma, pero algo no se pudo confirmar: la identidad, si el certificado estaba vigente, o qué se agregó después de firmar |
+| **Rojo** | El documento cambió después de la firma, o el certificado fue anulado |
+
+- **Todo ocurre en tu computadora.** Por eso Pidi no pregunta en línea si un certificado fue anulado: solo lo sabe si Windows ya lo tenía guardado.
+- **Una firma con sello de largo plazo agregado después** sale en ámbar, aunque sea correcta. Pidi todavía no distingue ese agregado de otro.
+- Solo cuentan las firmas digitales. La imagen de una firma no prueba nada, y Pidi no la señala.
+
 ## Cómo está hecho para ser rápido
 
 Son decisiones de diseño. Falta medir cuánto aporta cada una.
@@ -95,6 +110,8 @@ Son decisiones de diseño. Falta medir cuánto aporta cada una.
 3. **La ventana nunca se traba.** PDFium trabaja en su propio hilo y la ventana no lo espera.
 4. **Sin cola.** Solo importa el último pedido. Una página que ya dejaste se abandona a la mitad.
 5. **La barra viene después de la página.** Se arma cuando el primer cuadro ya salió.
+6. **No pide lo que no necesita.** PDFium pregunta por todas las fuentes instaladas antes de la primera página. Pidi lo evita, salvo que el documento nombre una poco común.
+7. **La ventana se prepara tapada.** Cuando llega la página, solo falta pintarla.
 
 ## Seguridad y privacidad
 
@@ -111,6 +128,8 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 |---|---|---|
 | Documentos de muestra | Factura, escaneo, gráficos, 800 páginas, siete tamaños con rotaciones, formulario, archivos dañados y protegidos | Pasa |
 | Ráfagas | Decenas de cambios seguidos de página y de documento: siempre queda el último | Pasa |
+| Fuentes | Con la lista de fuentes de Windows y sin ella, las páginas salen idénticas, píxel por píxel | Pasa en Wine |
+| Firmas | Once documentos: válidos, alterados, falsificados, con agregados, vencidos y de una autoridad desconocida | Pasa en Wine. Los sellos de tiempo, que Wine no admite, faltan en Windows |
 | Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, se recupera de errores y se usa solo con el teclado | Pasa |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
 | Windows real | Abre, navega, amplía, maximiza y cierra en Windows 11, a 4K y con escala de 150 % | Pasa |
@@ -124,6 +143,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) | Su biblioteca compilada, en una versión fija y con SHA-256 comprobado |
 | [windows-rs](https://github.com/microsoft/windows-rs) | Acceso directo a la API de Windows |
 | Win32 y GDI | Ventana, barra y dibujo |
+| CryptoAPI de Windows | Comprobar firmas digitales |
 | Direct3D 11 y Desktop Duplication | Con lo que el medidor mira la pantalla |
 | Docker, MinGW-w64 y Wine | Compilar y probar para Windows desde Linux |
 
@@ -146,7 +166,9 @@ Solo hacen falta Linux y Docker:
 ```bash
 tools/compilar.sh --pruebas   # pruebas, clippy y compilación; deja todo en dist/
 tools/probar-wine.sh          # usa el lector y el medidor en Wine y guarda capturas
+tools/probar-exe.sh           # corre en Wine las pruebas compiladas para Windows
 tools/muestras.sh             # vuelve a generar los PDF de prueba
+tools/firmas.sh               # vuelve a generar los PDF firmados, con certificados nuevos
 ```
 
 `tools/pdfium.sh` baja PDFium la primera vez. La versión portable ya lo incluye: Pidi no descarga nada al abrirse.
@@ -156,6 +178,7 @@ tools/muestras.sh             # vuelve a generar los PDF de prueba
 - [x] Prototipo: abrir, navegar y ampliar
 - [x] Medidor y documentos de muestra
 - [x] Primeras pruebas en un Windows real
+- [x] Reconocer documentos firmados
 - [ ] Primera comparación completa, con ventanas alineadas
 - [ ] Contraseñas
 - [ ] Scroll continuo

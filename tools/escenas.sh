@@ -85,6 +85,36 @@ teclado() {
   cierra
 }
 
+# Cuántos píxeles hay de un color, en tres números de 0 a 255.
+color() {
+  import -window root -depth 8 rgb:- | python3 -c '
+import sys; d = sys.stdin.buffer.read(); c = bytes(map(int, sys.argv[1:]))
+print(sum(d[i:i + 3] == c for i in range(0, len(d), 3)))' "$@"
+}
+franja() {
+  local n
+  for _ in $(seq 40); do n=$(color $2); [ "$n" -gt 15000 ] && return; sleep 0.1; done
+  falla "$1: la franja no tiene el color $2 ($n)"
+}
+
+firmas() {
+  local verde='207 239 219' ambar='252 235 192' rojo='250 215 217'
+  while read -r nombre tono; do
+    abre "Z:\\firmas\\$nombre.pdf"; espera_titulo "$nombre.pdf - Pidi"; franja "$nombre" "${!tono}"
+    foto "firmas-$nombre" 0.2; [ "$nombre" = agregada ] || cierra
+  done <<<'valida verde
+dos-firmas verde
+alterada rojo
+desconocida ambar
+vencida ambar
+agregada ambar'
+  # Al pasar a un documento sin firma, la franja se va.
+  tecla 2; foto firmas-ancho; tecla ctrl+o; sleep 1.5; xdotool type 'Z:\tmp\pidi\muestras\factura.pdf'; tecla Return
+  espera_titulo 'factura.pdf - Pidi'; espera_magenta 'sin firma' 8000 14000
+  [ "$(color $ambar)" -lt 100 ] || falla 'la franja quedó en un documento sin firma'
+  foto firmas-ninguna; cierra
+}
+
 mediciones() {
   abre --tiempos 'Z:\salida\mediciones-marcas.jsonl' --salir 'muestras\factura.pdf'
   for _ in $(seq 100); do [ -s /salida/mediciones-marcas.jsonl ] && break; sleep 0.1; done

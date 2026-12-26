@@ -59,6 +59,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 7 
 - **Zoom:** from 5% to 3200%, towards the cursor. Memory use does not grow with zoom: only what you see is drawn.
 - **Long documents:** jump to any page. The file is read in parts instead of being loaded whole.
 - **Any page:** different sizes in the same document, rotated pages and filled-in forms.
+- **Digital signatures:** if the document is signed, a strip tells you who signed it and whether anything changed since. [What each color means](#digital-signatures).
 - **Clear errors:** a missing, damaged or password-protected file gets an explanation, and you can open another one right away.
 - **Light or dark**, following Windows.
 - **Keyboard and screen readers:** the toolbar uses native Windows controls.
@@ -86,6 +87,20 @@ There is no published download yet. [Build it](#build) and you get a portable `P
 | Move through the toolbar | <kbd>Tab</kbd> | |
 | Close | <kbd>Ctrl</kbd>+<kbd>W</kbd> | |
 
+## Digital signatures
+
+A document with no signature shows nothing. If it has one, Pidi checks it after showing the page:
+
+| Strip | What it means |
+|---|---|
+| **Green** | What was signed has not changed, and Windows trusts whoever issued the certificate |
+| **Amber** | There is a signature, but something could not be confirmed: the identity, whether the certificate was valid, or what was added after signing |
+| **Red** | The document changed after it was signed, or the certificate was revoked |
+
+- **Everything happens on your computer.** That is why Pidi doesn't ask online whether a certificate was revoked: it only knows if Windows had already stored it.
+- **A signature with a long-term timestamp added later** shows in amber even when it is correct. Pidi can't yet tell that addition from any other.
+- Only digital signatures count. A picture of a signature proves nothing, and Pidi doesn't point it out.
+
 ## How it is built to be fast
 
 These are design choices. How much each one helps still has to be measured.
@@ -95,6 +110,8 @@ These are design choices. How much each one helps still has to be measured.
 3. **The window is never blocked.** PDFium works on its own thread, and the window never waits for it.
 4. **No queue.** Only the latest request matters. A page you already left is abandoned halfway through.
 5. **The toolbar comes after the page.** It is built once the first frame is out.
+6. **It doesn't ask for what it doesn't need.** PDFium asks for every installed font before the first page. Pidi avoids that unless the document names an uncommon one.
+7. **The window gets ready under cover.** When the page arrives, it only has to be painted.
 
 ## Security and privacy
 
@@ -111,6 +128,8 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 |---|---|---|
 | Sample documents | Invoice, scan, charts, 800 pages, seven page sizes with rotations, form, damaged and protected files | Pass |
 | Bursts | Dozens of page and document changes in a row: the last one always wins | Pass |
+| Fonts | With and without the Windows font list, pages come out identical, pixel by pixel | Pass under Wine |
+| Signatures | Eleven documents: valid, altered, forged, with additions, expired, and from an unknown authority | Pass under Wine. Timestamps, which Wine doesn't support, still have to be tested on Windows |
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, recovers from errors, uses only the keyboard | Pass |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |
 | Real Windows | Opens, navigates, zooms, maximizes and closes on Windows 11, at 4K and 150% scaling | Passes |
@@ -124,6 +143,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) | Its compiled library, at a fixed version with a verified SHA-256 |
 | [windows-rs](https://github.com/microsoft/windows-rs) | Direct access to the Windows API |
 | Win32 and GDI | Window, toolbar and drawing |
+| Windows CryptoAPI | Checking digital signatures |
 | Direct3D 11 and Desktop Duplication | How the benchmark watches the screen |
 | Docker, MinGW-w64 and Wine | Building and testing for Windows from Linux |
 
@@ -148,6 +168,8 @@ You only need Linux and Docker:
 ```bash
 tools/compilar.sh --pruebas   # tests, lints and builds; leaves everything in dist/
 tools/probar-wine.sh          # uses the reader and the benchmark under Wine, saves screenshots
+tools/probar-exe.sh           # runs the tests built for Windows under Wine
+tools/firmas.sh               # generates the signed sample PDFs again, with new certificates
 tools/muestras.sh             # generates the sample PDFs again
 ```
 
@@ -158,6 +180,7 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Prototype: open, navigate and zoom
 - [x] Benchmark tool and sample documents
 - [x] First tests on real Windows
+- [x] Recognize signed documents
 - [ ] First full comparison, with aligned windows
 - [ ] Passwords
 - [ ] Continuous scrolling

@@ -29,6 +29,31 @@ const fn rgb(c: u32) -> COLORREF {
     COLORREF((c & 0xFF) << 16 | c & 0xFF00 | c >> 16)
 }
 
+/// Color de la franja de la firma.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tono {
+    Neutro,
+    Verde,
+    Ambar,
+    Rojo,
+}
+
+impl Tono {
+    /// Texto y fondo.
+    pub fn colores(self) -> (COLORREF, COLORREF) {
+        let t = actual();
+        match (self, t.oscuro) {
+            (Self::Neutro, _) => (t.apagado, t.barra),
+            (Self::Verde, false) => (rgb(0x0F5132), rgb(0xCFEFDB)),
+            (Self::Verde, true) => (rgb(0xB9F0CD), rgb(0x14432A)),
+            (Self::Ambar, false) => (rgb(0x5F4300), rgb(0xFCEBC0)),
+            (Self::Ambar, true) => (rgb(0xFBE3A6), rgb(0x4A3808)),
+            (Self::Rojo, false) => (rgb(0x7A1620), rgb(0xFAD7D9)),
+            (Self::Rojo, true) => (rgb(0xFFC9CD), rgb(0x5A1A20)),
+        }
+    }
+}
+
 thread_local! {
     static ACTUAL: Cell<Tema> = Cell::new(Tema::default());
 }

@@ -4,7 +4,7 @@ Todas se pueden revertir. Las que dependen del rendimiento esperan mediciones en
 
 ## Enlaces propios con PDFium, no `pdfium-render`
 
-Se evaluó `pdfium-render` 0.9.8. Pidi usa 22 funciones de PDFium y las declara en `crates/nucleo/src/pdfium.rs`.
+Se evaluó `pdfium-render` 0.9.8. Pidi usa 29 funciones de PDFium y las declara en `crates/nucleo/src/pdfium.rs`.
 
 - `pdfium-render` resuelve la API entera al cargar la biblioteca; Pidi, solo lo que usa.
 - Su versión más nueva de la API es la 8179 y el binario es el 8230. Con enlaces propios, la versión se cambia en un solo lugar.
@@ -27,8 +27,27 @@ Como en Zas: sin framework, para cuidar el arranque. Los botones y el campo son 
 ## Orden de arranque
 
 1. El hilo de PDFium arranca antes que la ventana y recibe el documento con las medidas que la ventana va a tener.
-2. La ventana se crea oculta y aparece ya pintada. Si la página tarda más de 150 ms, aparece sin ella.
+2. La ventana se crea y se muestra tapada por el compositor (`DWMWA_CLOAK`) mientras PDFium trabaja. Al llegar la página se pinta y se destapa. Si tarda más de 150 ms, se destapa sin ella.
 3. La barra se arma después del primer cuadro.
+
+## Sin la lista de fuentes de Windows
+
+Antes de buscar la primera fuente que un PDF no trae, PDFium enumera todas las instaladas. En la primera medición, interpretar la página tardaba unos 35 ms incluso con un escaneo sin texto; es la causa probable, y falta confirmarlo midiendo.
+
+`fuentes.rs` usa la interfaz pública de PDFium en su versión 2, que no enumera. Helvetica, Times, Courier y sus equivalentes se resuelven igual. Si el documento nombra otra fuente, se arma la lista y el documento se abre de nuevo. Una prueba compara los píxeles de los dos caminos.
+
+## Firmas digitales
+
+- **Quién decide.** PDFium solo entrega los datos. La criptografía y la confianza las pone Windows (`crypt32`, que se carga recién cuando hay una firma).
+- **El resumen lo compara Pidi.** En Wine, `CryptMsgControl` da por buena una firma aunque el documento haya cambiado. No se depende de que Windows lo haga.
+- **El hueco del `ByteRange`** tiene que contener solo la firma. Si no, podría esconder un cambio.
+- **Verde exige que la última firma de una persona llegue al final del archivo.** Un sello de tiempo no alcanza: cualquiera puede alterar un documento y pedir uno.
+- **Con varias firmas**, la franja dice desde cuál no hay cambios. Quien firma último responde por lo que se ve.
+- **Sin conexión.** Ni revocaciones en línea ni descarga de autoridades. Una autoridad que Windows todavía no tenga guardada sale en ámbar.
+- **No valen** los certificados de sitio web, ni los resúmenes MD5 o SHA-1.
+- **Un certificado vencido** vale si un sello de tiempo confiable prueba que se usó antes.
+
+Pendiente: distinguir los datos de validación a largo plazo (DSS) de otros agregados, y las firmas en campos anidados, que PDFium no informa.
 
 ## Un hilo y sin cola
 
