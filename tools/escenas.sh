@@ -103,3 +103,13 @@ medidor() {
   grep -q 'Falso;1;;;;;;no se pudo abrir' resultados/medidas.csv || falla 'no quedó anotado el fallo'
   grep -q 'dibujo_fin' resultados/resumen.md || falla 'faltan las marcas internas'
 }
+
+# Las capturas del README. No entra en la corrida normal: ESCENAS=capturas tools/probar-wine.sh
+capturas() {
+  ventana() { sleep 0.8; import -window root -crop 976x1002+472+52 +repage "/salida/capturas-$1.png"; }
+  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; sleep 1
+  tecla Right Right; ventana claro; cierra
+  wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
+  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; sleep 1
+  tecla Right; tecla 2; ventana oscuro; cierra
+}

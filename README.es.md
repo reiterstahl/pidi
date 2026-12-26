@@ -1,0 +1,157 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="arte/pidi-animado-fondo-oscuro.svg">
+  <img src="arte/pidi-animado.svg" width="360" alt="Pidi">
+</picture>
+
+**Doble clic en una factura. Ya puedes leer el total.**
+
+Un lector de PDF sencillo para Windows, con una sola obsesión: que la página aparezca *ya*.
+
+Hermano de **[Zas](https://github.com/reiterstahl/zas)**, el visor de imágenes.
+
+[English](README.md) · **Español**
+
+</div>
+
+![Pidi mostrando un informe, en sus temas claro y oscuro](docs/img/pidi.png)
+
+<div align="center"><sub>Captura hecha en Wine: la letra de la interfaz no es la que verás en Windows.</sub></div>
+
+## La meta
+
+**Hacer el lector de PDF más rápido del mundo.**
+
+Es una meta, no una afirmación. Solo lo diremos cuando lo demuestre una [medición pública que cualquiera pueda repetir](docs/medicion.es.md). Esa herramienta ya es parte de este repositorio.
+
+## Resultados
+
+Todavía no hay. Pidi no se ha medido en un Windows real, y los tiempos de Wine no dicen nada sobre él. La primera comparación será contra SumatraPDF, con todas las aperturas publicadas, también las que fallen.
+
+## La consigna
+
+**Si no ayuda a leer la página, queda afuera.**
+
+- Abrir, leer, saltar, ampliar, cerrar. Nada más.
+- Sin edición, sin cuentas, sin nube.
+- Sin ninguna conexión a Internet: tus documentos no salen de tu computadora.
+- Nada puede demorar la primera página. Ni siquiera nuestro propio logo.
+
+## Qué hace
+
+- **Directo a la lectura:** la ventana aparece con la página ya dibujada, no vacía.
+- **Legible desde el principio:** abre en la página entera o, si el texto quedaría muy chico, a todo el ancho.
+- **Zoom:** de 5 % a 3200 %, hacia el cursor. La memoria no crece con el zoom: solo se dibuja lo que se ve.
+- **Documentos largos:** salta a cualquier página. El archivo se lee por partes, sin cargarlo entero.
+- **Cualquier página:** tamaños distintos en un mismo documento, páginas giradas y formularios llenos.
+- **Errores claros:** si un archivo no existe, está dañado o tiene contraseña, lo explica y permite abrir otro enseguida.
+- **Claro u oscuro**, según Windows.
+- **Teclado y lectores de pantalla:** la barra usa controles nativos de Windows.
+
+Todavía no hay: contraseñas, scroll continuo, ni buscar o seleccionar texto.
+
+## Estado
+
+**Prototipo:** versión 0.1.0, para Windows 10 o posterior de 64 bits. Hasta ahora solo se ha usado en Wine; lo siguiente es probarlo en un Windows real. La interfaz está en español.
+
+Aún no hay una descarga publicada. Al [compilarlo](#compilar) queda una versión portable, `Pidi-portable-0.1.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`.
+
+## Controles
+
+| Para | Teclado | Ratón |
+|---|---|---|
+| Bajar / subir y, al llegar al borde, cambiar de página | <kbd>Espacio</kbd> / <kbd>Mayús</kbd>+<kbd>Espacio</kbd>, <kbd>AvPág</kbd> / <kbd>RePág</kbd>, <kbd>↓</kbd> / <kbd>↑</kbd> | Rueda |
+| Página siguiente / anterior | <kbd>→</kbd> / <kbd>←</kbd> | Botones <kbd>›</kbd> <kbd>‹</kbd> |
+| Primera / última página | <kbd>Inicio</kbd> / <kbd>Fin</kbd> | |
+| Ir a una página | <kbd>Ctrl</kbd>+<kbd>G</kbd>, número, <kbd>Enter</kbd> | Clic en el número de página |
+| Zoom | <kbd>+</kbd> <kbd>-</kbd> | <kbd>Ctrl</kbd>+rueda |
+| Página entera / tamaño real / todo el ancho | <kbd>0</kbd> / <kbd>1</kbd> / <kbd>2</kbd> | Botones Página y Ancho |
+| Moverse por una página ampliada | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Arrastrar |
+| Abrir otro documento | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarlo sobre la ventana |
+| Recorrer la barra | <kbd>Tab</kbd> | |
+| Cerrar | <kbd>Ctrl</kbd>+<kbd>W</kbd> | |
+
+## Cómo está hecho para ser rápido
+
+Son decisiones de diseño. Falta medir cuánto aporta cada una.
+
+1. **Todo empieza a la vez.** PDFium carga y abre el documento mientras se crea la ventana.
+2. **El primer cuadro no espera a la tarjeta gráfica.** Se pinta con GDI.
+3. **La ventana nunca se traba.** PDFium trabaja en su propio hilo y la ventana no lo espera.
+4. **Sin cola.** Solo importa el último pedido. Una página que ya dejaste se abandona a la mitad.
+5. **La barra viene después de la página.** Se arma cuando el primer cuadro ya salió.
+
+## Seguridad y privacidad
+
+- Usa un PDFium compilado sin V8 ni XFA: el JavaScript de un PDF no tiene con qué ejecutarse.
+- Los documentos no pueden abrir enlaces, enviar formularios ni lanzar nada.
+- Pidi nunca escribe en tus documentos.
+- El registro de tiempos es opcional y nunca incluye la ruta ni el contenido de un documento.
+
+PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [una decisión abierta](docs/decisiones.md).
+
+## Cómo lo probamos
+
+| Prueba | Qué comprueba | Resultado |
+|---|---|---|
+| Documentos de muestra | Factura, escaneo, gráficos, 800 páginas, siete tamaños con rotaciones, formulario, archivos dañados y protegidos | Pasa |
+| Ráfagas | Decenas de cambios seguidos de página y de documento: siempre queda el último | Pasa |
+| Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, se recupera de errores y se usa solo con el teclado | Pasa |
+| El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
+| Windows real | | Pendiente |
+
+## Tecnologías
+
+| Tecnología | Para qué se usa |
+|---|---|
+| [Rust](https://www.rust-lang.org) | Todo el programa, compilado a código nativo, sin runtime ni framework de interfaz |
+| [PDFium](https://pdfium.googlesource.com/pdfium/) | Lee y dibuja el PDF. Es el motor de Chrome |
+| [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) | Su biblioteca compilada, en una versión fija y con SHA-256 comprobado |
+| [windows-rs](https://github.com/microsoft/windows-rs) | Acceso directo a la API de Windows |
+| Win32 y GDI | Ventana, barra y dibujo |
+| Direct3D 11 y Desktop Duplication | Con lo que el medidor mira la pantalla |
+| Docker, MinGW-w64 y Wine | Compilar y probar para Windows desde Linux |
+
+## Estructura
+
+| Carpeta | Contenido |
+|---|---|
+| `crates/nucleo` | Núcleo: PDFium, su hilo de trabajo y el encuadre de la página. No depende del sistema operativo |
+| `crates/pidi` | El lector para Windows |
+| `crates/medidor` | La herramienta de medición |
+| `muestras` | PDF de prueba, inventados y redistribuibles |
+| `arte` | Logo, icono y animación |
+| `tools` | Compilación y pruebas |
+| `docs` | [Cómo se mide](docs/medicion.es.md), [decisiones](docs/decisiones.md) y [traspaso técnico](docs/handoff-codex.md) |
+
+## Compilar
+
+Solo hacen falta Linux y Docker:
+
+```bash
+tools/compilar.sh --pruebas   # pruebas, clippy y compilación; deja todo en dist/
+tools/probar-wine.sh          # usa el lector y el medidor en Wine y guarda capturas
+tools/muestras.sh             # vuelve a generar los PDF de prueba
+```
+
+`tools/pdfium.sh` baja PDFium la primera vez. La versión portable ya lo incluye: Pidi no descarga nada al abrirse.
+
+## Hoja de ruta
+
+- [x] Prototipo: abrir, navegar y ampliar
+- [x] Medidor y documentos de muestra
+- [ ] Pruebas en un Windows real
+- [ ] Primera comparación publicada, contra SumatraPDF
+- [ ] Contraseñas
+- [ ] Scroll continuo
+- [ ] Buscar y seleccionar texto
+- [ ] Interfaz en inglés
+- [ ] Instalador y lector predeterminado
+- [ ] Versión para macOS
+
+## Licencia
+
+Pidi es software libre bajo la [GPL-3.0](LICENSE): puedes usarlo, estudiarlo, compartirlo y modificarlo. Si distribuyes tu propia versión, tienes que compartir su código con la misma licencia.
+
+PDFium y las demás bibliotecas conservan las suyas, incluidas en la carpeta `licencias` de la versión portable.

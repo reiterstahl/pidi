@@ -15,6 +15,8 @@ Pendientes y cómo comprobarlos:
 - **Núcleo en un Mac:** `tools/pdfium.sh mac-arm64 && cargo test -p pidi-nucleo`.
 - **Ventana de macOS:** falta escribirla, con `application:openURLs:` para Finder, tanto al lanzarse como estando abierta.
 
+**Alcance actual: solo Windows.** Rolando decidió dejar macOS para después.
+
 ## Lanzar
 
 ```
@@ -94,7 +96,6 @@ tools/en-docker.sh cargo run --release -p pidi-nucleo --example dibujar -- \
 2. Alinear el área visible. Hoy se informa el zoom de cada lector, pero cada uno abre con su tamaño de ventana.
 3. Agregar las condiciones que faltan: caché de archivos fría verificada y aplicación ya abierta.
 4. Agregar latencia de página y de zoom, y comparar fidelidad con el mismo recorte y ppp.
-5. En macOS, el mismo protocolo contra Vista Previa.
 
 ## Segunda tarea: Hayro, si el perfil señala al motor
 
