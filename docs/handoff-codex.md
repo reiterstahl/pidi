@@ -7,11 +7,11 @@
 | Compila | Sí, cruzado desde Linux | El núcleo pasa `cargo check`; no hay ventana |
 | Pruebas del núcleo | En Linux x64, con PDFium 8230 | Pendiente |
 | Uso con ventana | En Wine: 7 escenas | Pendiente |
-| Windows real | **Pendiente** | — |
+| Windows real | Windows 11, 4K a 150 %: pasa `tools/probar-windows.ps1` | — |
 
 Pendientes y cómo comprobarlos:
 
-- **Windows real:** `pidi.exe muestras\factura.pdf` y `medidor.exe`. Faltan ver el primer cuadro sin destello, el cambio de pantalla con otra escala, «Abrir con» desde Explorer y Desktop Duplication.
+- **Windows real:** faltan arrastrar y soltar, «Abrir con» desde Explorer y pasar la ventana a una pantalla con otra escala.
 - **Núcleo en un Mac:** `tools/pdfium.sh mac-arm64 && cargo test -p pidi-nucleo`.
 - **Ventana de macOS:** falta escribirla, con `application:openURLs:` para Finder, tanto al lanzarse como estando abierta.
 
@@ -90,9 +90,24 @@ tools/en-docker.sh cargo run --release -p pidi-nucleo --example dibujar -- \
   terceros/pdfium/linux-x64/lib/libpdfium.so muestras/escaneo.pdf 1 1900 2000 144
 ```
 
+## Primera medición en Windows real
+
+Ryzen 9 9900X, 4K a 240 Hz: [informe](resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.md). Pidi tardó 80 ms con la factura y 115 con el escaneo. Se repite con `tools/en-windows.sh <equipo> "--corridas 8 --detalle"`; `--cuadros` guarda lo que vio el detector.
+
+Dónde se va el tiempo de la factura, según sus marcas:
+
+| Tramo | ms |
+|---|---:|
+| Antes de la primera línea de Pidi | 17,5 |
+| De documento abierto a página interpretada | 37,5 |
+| Dibujo | 4 |
+| De recibir el mapa a entregarlo a GDI | 17 |
+
+Interpretar la página es el tramo más largo y toma unos 5 ms en `dibujar.exe`, sin ventana y por SSH. Falta saber de dónde sale la diferencia. En el escaneo se suman 37,5 ms de dibujo.
+
 ## Primera tarea: completar y validar el medidor
 
-1. Correrlo en Windows real con Pidi y SumatraPDF, y revisar a mano, con una grabación, que el cuadro elegido sea el correcto.
+1. Contrastar con una grabación que el cuadro elegido sea el correcto, para cada lector.
 2. Alinear el área visible. Hoy se informa el zoom de cada lector, pero cada uno abre con su tamaño de ventana.
 3. Agregar las condiciones que faltan: caché de archivos fría verificada y aplicación ya abierta.
 4. Agregar latencia de página y de zoom, y comparar fidelidad con el mismo recorte y ppp.

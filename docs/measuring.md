@@ -35,6 +35,7 @@ Put `medidor.exe` next to `pidi.exe`, close your PDF readers, run it and leave t
 | `--corridas 8` | Runs per reader and document |
 | `--completo` | All five documents, 21 runs |
 | `--detalle` | Also measure the final page and memory |
+| `--cuadros` | Save what the detector saw, as images |
 | `--documento file.pdf` | Measure another document. It must carry the pattern; can be repeated |
 | `--solo Name` | Only readers whose name contains this text |
 | `--lector "Name=C:\path\reader.exe\|options"` | Add a reader; can be repeated |
@@ -45,4 +46,4 @@ Results are saved to `resultados/`: `resumen.md`, `medidas.csv` and Pidi's own `
 
 - Each reader opens at its own window size. The zoom is reported so you can tell when they differ.
 - Opening with a cold file cache, or with the reader already running, is not measured yet.
-- The detector has been tested on rendered pages and under Wine, not yet against a recording on real Windows.
+- The detector still has to be checked against a recording.

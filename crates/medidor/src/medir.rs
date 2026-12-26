@@ -14,6 +14,8 @@ const PAUSA: Duration = Duration::from_millis(250);
 const SEGUIR: Duration = Duration::from_secs(2);
 /// Fallos seguidos que alcanzan para dejar de esperar a un lector.
 const FALLOS: usize = 2;
+/// Por debajo de este zoom, lo que se ve es una miniatura.
+const MINIATURA: f64 = 0.4;
 const CORRIDAS_MARCAS: usize = 5;
 
 const RAPIDAS: [&str; 2] = ["factura.pdf", "escaneo.pdf"];
@@ -21,7 +23,7 @@ const TODAS: [&str; 5] =
     ["factura.pdf", "factura-sin-fuentes.pdf", "escaneo.pdf", "informe.pdf", "largo.pdf"];
 
 const USO: &str = "Uso: medidor [--corridas 8] [--completo] [--detalle] [--documento archivo.pdf]... \
-[--solo Nombre] [--lector \"Nombre=C:\\ruta.exe|opciones\"]...";
+[--solo Nombre] [--cuadros] [--lector \"Nombre=C:\\ruta.exe|opciones\"]...";
 
 #[derive(Clone, Copy, Default)]
 struct Vista {
@@ -51,7 +53,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
         .ok_or("no se pudo ubicar el medidor")?;
     let mut lista = lectores::encontrar(&carpeta);
     let (mut corridas, mut elegidas) = (None, false);
-    let (mut completo, mut detalle) = (false, false);
+    let (mut completo, mut detalle, mut cuadros) = (false, false, false);
     let mut documentos: Vec<PathBuf> = Vec::new();
     let mut args = args.iter();
     while let Some(a) = args.next() {
@@ -63,6 +65,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             }
             "--completo" => completo = true,
             "--detalle" => detalle = true,
+            "--cuadros" => cuadros = true,
             "--documento" => documentos.push(PathBuf::from(valor()?)),
             "--solo" => {
                 let parte = valor()?;
@@ -116,6 +119,8 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
     );
     println!("No uses el equipo mientras mide.\n");
 
+    let salida = carpeta.join("resultados");
+    std::fs::create_dir_all(&salida).map_err(|e| e.to_string())?;
     let mut medidas: Vec<Medida> = Vec::new();
     let mut seguidos = vec![0; lista.len()];
     for (d, documento) in documentos.iter().enumerate() {
@@ -128,7 +133,11 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
                 if seguidos[l] >= FALLOS {
                     continue;
                 }
-                let r = medir(&lista[l], documento, &mut vigia, detalle);
+                let guardar = cuadros.then(|| {
+                    let n = format!("{}-{}-{}", nombre(documento), lista[l].nombre, corrida + 1);
+                    salida.join(n)
+                });
+                let r = medir(&lista[l], documento, &mut vigia, detalle, guardar.as_deref());
                 let (vista, motivo) = match r {
                     Ok(v) if v.legible.is_some() => (v, None),
                     Ok(v) if v.visible.is_some() => {
@@ -160,8 +169,6 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
         }
     }
 
-    let salida = carpeta.join("resultados");
-    std::fs::create_dir_all(&salida).map_err(|e| e.to_string())?;
     let mut informe = informe(&lista, &documentos, &medidas, corridas, detalle, vigia.metodo());
     for a in &avisos {
         _ = writeln!(informe, "\n- {a}");
@@ -178,12 +185,31 @@ fn guardar(ruta: &Path, texto: &str) -> Result<(), String> {
     std::fs::write(ruta, texto).map_err(|e| format!("{}: {e}", ruta.display()))
 }
 
+/// La zona del patrón, tal como estaba en pantalla.
+fn guardar_bmp(ruta: &Path, ancho: usize, puntos: &[u8]) -> Result<(), String> {
+    let alto = puntos.len() / 4 / ancho.max(1);
+    let mut b = b"BM".to_vec();
+    for v in [54 + puntos.len() as u32, 0, 54, 40, ancho as u32, (alto as u32).wrapping_neg()] {
+        b.extend(v.to_le_bytes());
+    }
+    b.extend([1, 0, 32, 0]);
+    b.extend([0; 24]);
+    b.extend(puntos);
+    std::fs::write(ruta, b).map_err(|e| format!("{}: {e}", ruta.display()))
+}
+
 fn nombre(documento: &Path) -> String {
     documento.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// Abre el documento y espera a que se pueda leer.
-fn medir(l: &Lector, documento: &Path, vigia: &mut Vigia, detalle: bool) -> Result<Vista, String> {
+fn medir(
+    l: &Lector,
+    documento: &Path,
+    vigia: &mut Vigia,
+    detalle: bool,
+    cuadros: Option<&Path>,
+) -> Result<Vista, String> {
     esperar_pantalla_limpia(vigia)?;
     std::thread::sleep(PAUSA);
     // Lo que haya cambiado en la pausa ya no cuenta.
@@ -198,15 +224,27 @@ fn medir(l: &Lector, documento: &Path, vigia: &mut Vigia, detalle: bool) -> Resu
     let proceso = Proceso::abrir(l, documento).map_err(|e| format!("no se pudo abrir: {e}"))?;
     let ms = |t: i64| (t - inicio) as f64 * 1e3 / por_segundo as f64;
     let mut ultimo = None;
+    let mut vistos = Vec::new();
     while v.legible.is_none() && Instant::now() < limite {
         let Some(c) = vigia.mirar().filter(|c| c.momento >= inicio) else { continue };
-        let Some(p) = c.patron else { continue };
+        // Una miniatura no es la página: SumatraPDF las muestra en su pantalla de inicio.
+        let Some(p) = c.patron.filter(|p| p.escala as f64 >= MINIATURA * natural) else { continue };
         v.visible.get_or_insert(ms(c.momento));
+        if let Some(base) = cuadros {
+            vistos.push((base, ms(c.momento), p, c.recorte.clone()));
+        }
         if p.legible {
             v.legible = Some(ms(c.momento));
             v.zoom = Some(p.escala as f64 / natural);
             ultimo = Some((ms(c.momento), c.recorte));
         }
+    }
+    // Se escriben al final: guardar por el camino demoraría la medición.
+    for (base, ms, p, recorte) in vistos {
+        let ancho = recorte.len() / 4 / ((80.0 * p.escala) as usize).max(1);
+        let estado = if p.legible { "legible" } else { "visible" };
+        let ruta = format!("{}-{ms:07.1}-{estado}.bmp", base.display());
+        guardar_bmp(Path::new(&ruta), ancho, &recorte)?;
     }
     if let (true, Some(mut u)) = (detalle, ultimo) {
         let limite = Instant::now() + SEGUIR;

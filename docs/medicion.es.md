@@ -35,6 +35,7 @@ Pon `medidor.exe` junto a `pidi.exe`, cierra tus lectores de PDF, ejecútalo y n
 | `--corridas 8` | Corridas por lector y documento |
 | `--completo` | Los cinco documentos, 21 corridas |
 | `--detalle` | Mide también la página definitiva y la memoria |
+| `--cuadros` | Guarda en imágenes lo que vio el detector |
 | `--documento archivo.pdf` | Mide otro documento. Debe llevar el patrón; se puede repetir |
 | `--solo Nombre` | Solo los lectores cuyo nombre contenga ese texto |
 | `--lector "Nombre=C:\ruta\lector.exe\|opciones"` | Agrega un lector; se puede repetir |
@@ -45,4 +46,4 @@ Los resultados quedan en `resultados/`: `resumen.md`, `medidas.csv` y las marcas
 
 - Cada lector abre con su tamaño de ventana. Se informa el zoom para saber cuándo difieren.
 - Todavía no se mide con la caché de archivos fría ni con el lector ya abierto.
-- El detector se probó con páginas dibujadas y en Wine; falta contrastarlo con una grabación en un Windows real.
+- Falta contrastar el detector con una grabación.

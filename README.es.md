@@ -27,7 +27,21 @@ Es una meta, no una afirmación. Solo lo diremos cuando lo demuestre una [medici
 
 ## Resultados
 
-Todavía no hay. Pidi no se ha medido en un Windows real, y los tiempos de Wine no dicen nada sobre él. La primera comparación será contra SumatraPDF, con todas las aperturas publicadas, también las que fallen.
+**Exploratorios.** Son de la primera corrida del prototipo, en una sola PC. Todavía no es la comparación que queremos publicar.
+
+Milisegundos desde que se lanza el lector hasta que la página se puede leer. Menos es mejor.
+
+| Lector | Factura | Escaneo |
+|---|---:|---:|
+| **Pidi 0.1.0** | **80** | **115** |
+| SumatraPDF 3.6.1 portable | 372 | 455 |
+| Adobe Acrobat 26.1 | 694 | 735 |
+| PDF-XChange 10.4 | 735 | 778 |
+| Edge 159 | 847 | 696 |
+
+Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 26 de diciembre de 2026. Mediana de 7 aperturas, cada una con un proceso nuevo y el archivo ya en la caché de Windows; la primera queda fuera. Ninguna falló.
+
+**Hay que leerlos con cuidado:** es una sola PC y son pocas corridas, cada lector abrió con su tamaño de ventana y su zoom, y falta contrastar el detector con una grabación. Nosotros hacemos Pidi y nosotros hicimos la prueba. [Informe completo](docs/resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.md) · [Todas las aperturas](docs/resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.csv)
 
 ## La consigna
 
@@ -53,7 +67,7 @@ Todavía no hay: contraseñas, scroll continuo, ni buscar o seleccionar texto.
 
 ## Estado
 
-**Prototipo:** versión 0.1.0, para Windows 10 o posterior de 64 bits. Hasta ahora solo se ha usado en Wine; lo siguiente es probarlo en un Windows real. La interfaz está en español.
+**Prototipo:** versión 0.1.0, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
 
 Aún no hay una descarga publicada. Al [compilarlo](#compilar) queda una versión portable, `Pidi-portable-0.1.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`.
 
@@ -99,7 +113,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Ráfagas | Decenas de cambios seguidos de página y de documento: siempre queda el último | Pasa |
 | Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, se recupera de errores y se usa solo con el teclado | Pasa |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
-| Windows real | | Pendiente |
+| Windows real | Abre, navega, amplía, maximiza y cierra en Windows 11, a 4K y con escala de 150 % | Pasa |
 
 ## Tecnologías
 
@@ -141,8 +155,8 @@ tools/muestras.sh             # vuelve a generar los PDF de prueba
 
 - [x] Prototipo: abrir, navegar y ampliar
 - [x] Medidor y documentos de muestra
-- [ ] Pruebas en un Windows real
-- [ ] Primera comparación publicada, contra SumatraPDF
+- [x] Primeras pruebas en un Windows real
+- [ ] Primera comparación completa, con ventanas alineadas
 - [ ] Contraseñas
 - [ ] Scroll continuo
 - [ ] Buscar y seleccionar texto

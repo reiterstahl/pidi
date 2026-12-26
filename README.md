@@ -27,7 +27,21 @@ It is a goal, not a claim. We will only say it once a [public benchmark that any
 
 ## Results
 
-There are none yet. Pidi has not been measured on real Windows, and the timings from Wine say nothing about it. The first comparison will be against SumatraPDF, with every opening published, including the ones that fail.
+**Exploratory.** First run of the prototype, on one PC. It is not the comparison we want to publish yet.
+
+Milliseconds from launching the reader until the page can be read. Lower is better.
+
+| Reader | Invoice | Scan |
+|---|---:|---:|
+| **Pidi 0.1.0** | **80** | **115** |
+| SumatraPDF 3.6.1 portable | 372 | 455 |
+| Adobe Acrobat 26.1 | 694 | 735 |
+| PDF-XChange 10.4 | 735 | 778 |
+| Edge 159 | 847 | 696 |
+
+Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 26, 2026. Median of 7 openings, each one a new process with the file already in the Windows cache; the first opening is left out. None failed.
+
+**Read them with care:** it is a single PC and few runs, each reader opened at its own window size and zoom, and the detector still has to be checked against a recording. We make Pidi and we ran the test. [Full report](docs/resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.md) · [Every opening](docs/resultados/2026-12-26-pidi-0.1.0-ryzen-9900x.csv)
 
 ## The rule
 
@@ -53,7 +67,7 @@ Not there yet: passwords, continuous scrolling, and searching or selecting text.
 
 ## Status
 
-**Prototype:** version 0.1.0, for 64-bit Windows 10 or later. It has only been used under Wine so far, and testing on real Windows is next. The interface is in Spanish.
+**Prototype:** version 0.1.0, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
 
 There is no published download yet. [Build it](#build) and you get a portable `Pidi-portable-0.1.0.zip`: unzip the whole folder and drop a PDF on `pidi.exe`.
 
@@ -99,7 +113,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Bursts | Dozens of page and document changes in a row: the last one always wins | Pass |
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, recovers from errors, uses only the keyboard | Pass |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |
-| Real Windows | | Pending |
+| Real Windows | Opens, navigates, zooms, maximizes and closes on Windows 11, at 4K and 150% scaling | Passes |
 
 ## Technology
 
@@ -143,8 +157,8 @@ tools/muestras.sh             # generates the sample PDFs again
 
 - [x] Prototype: open, navigate and zoom
 - [x] Benchmark tool and sample documents
-- [ ] Tests on real Windows
-- [ ] First published comparison, against SumatraPDF
+- [x] First tests on real Windows
+- [ ] First full comparison, with aligned windows
 - [ ] Passwords
 - [ ] Continuous scrolling
 - [ ] Searching and selecting text
