@@ -70,7 +70,10 @@ Todavía no hay: contraseñas, scroll continuo, ni buscar o seleccionar texto.
 
 **Prototipo:** versión 0.1.0, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
 
-Aún no hay una descarga publicada. Al [compilarlo](#compilar) queda una versión portable, `Pidi-portable-0.1.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`.
+Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
+
+- **Instalador**, `Instalar-Pidi-0.1.0.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
+- **Versión portable**, `Pidi-portable-0.1.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
 
 ## Controles
 
@@ -137,6 +140,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Firmas | Catorce documentos: válidos, alterados, falsificados, con agregados, vencidos, anulados y de una autoridad desconocida | Pasa en Wine. Faltan en Windows los sellos de tiempo, que Wine no admite |
 | Consulta en línea | Con un emisor de prueba en la misma computadora: vigente, anulado, lento y sin respuesta. A una autoridad desconocida no se le pide nada | Pasa en Wine. Falta en Windows, igual que la lista de autoridades, que Wine no actualiza |
 | Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, se recupera de errores y se usa solo con el teclado | Pasa |
+| Instalador | Instala, abre un PDF por su tipo, actualiza con Pidi abierto y desinstala sin dejar rastro ni tocar a otros lectores | Pasa en Wine. Falta en Windows |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
 | Windows real | Abre, navega, amplía, maximiza y cierra en Windows 11, a 4K y con escala de 150 % | Pasa |
 
@@ -151,6 +155,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Win32 y GDI | Ventana, barra y dibujo |
 | CryptoAPI de Windows | Comprobar firmas digitales |
 | Direct3D 11 y Desktop Duplication | Con lo que el medidor mira la pantalla |
+| [NSIS](https://nsis.sourceforge.io) | Instalador |
 | Docker, MinGW-w64 y Wine | Compilar y probar para Windows desde Linux |
 
 ## Estructura
@@ -161,6 +166,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | `crates/pidi` | El lector para Windows |
 | `crates/medidor` | La herramienta de medición |
 | `muestras` | PDF de prueba, inventados y redistribuibles |
+| `instalador` | Guion del instalador |
 | `arte` | Logo, icono y animación |
 | `tools` | Compilación y pruebas |
 | `docs` | [Cómo se mide](docs/medicion.es.md), [decisiones](docs/decisiones.md) y [traspaso técnico](docs/handoff-codex.md) |
@@ -171,7 +177,7 @@ Solo hacen falta Linux y Docker:
 
 ```bash
 tools/compilar.sh --pruebas   # pruebas, clippy y compilación; deja todo en dist/
-tools/probar-wine.sh          # usa el lector y el medidor en Wine y guarda capturas
+tools/probar-wine.sh          # usa el lector, el instalador y el medidor en Wine y guarda capturas
 tools/probar-exe.sh           # corre en Wine las pruebas compiladas para Windows
 tools/muestras.sh             # vuelve a generar los PDF de prueba
 tools/firmas.sh               # vuelve a generar los PDF firmados, con certificados nuevos
@@ -197,4 +203,4 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 
 Pidi es software libre bajo la [GPL-3.0](LICENSE): puedes usarlo, estudiarlo, compartirlo y modificarlo. Si distribuyes tu propia versión, tienes que compartir su código con la misma licencia.
 
-PDFium y las demás bibliotecas conservan las suyas, incluidas en la carpeta `licencias` de la versión portable.
+PDFium y las demás bibliotecas conservan las suyas, incluidas en la carpeta `licencias` de la versión portable y en el `LICENCIAS.txt` del instalador.

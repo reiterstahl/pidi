@@ -158,3 +158,55 @@ capturas() {
   abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; sleep 1
   tecla Right; tecla 2; ventana oscuro; cierra
 }
+
+# El valor de una clave del registro tiene que terminar así.
+valor() {
+  local v; v=$(wine reg query "$1" /v "$2" 2>/dev/null | tr -d '\r' | grep REG_ | sed 's/.*REG_[A-Z]* *//')
+  [[ "$v" == *"$3" ]] || falla "$1 $2: «$v» en vez de «$3»"
+}
+orden() {
+  wine reg query "$1" /ve 2>/dev/null | grep -qF '\Programs\Pidi\pidi.exe" "%1"' || falla "$1: no abre con Pidi"
+}
+no_existe() { ! wine reg query "$@" >/dev/null 2>&1 || falla "quedó en el registro: $*"; }
+
+instalador() {
+  local c='HKCU\Software\Classes' dir="$HOME/.wine/drive_c/users/$(whoami 2>/dev/null || echo "$USER")/AppData/Local/Programs/Pidi"
+  wine reg add "$c\\.pdf\\OpenWithProgids" /v Otro.Lector /f >/dev/null 2>&1
+  # Con ventanas: bienvenida, avance y final, sin abrir la Configuración.
+  (wine /tmp/instalar.exe >/dev/null 2>&1 &)
+  for _ in $(seq 100); do xdotool search --name '^Instalación de Pidi' >/dev/null 2>&1 && break; sleep 0.1; done
+  foto instalador-1 1; tecla Return
+  for _ in $(seq 100); do [ -e "$dir/Desinstalar.exe" ] && break; sleep 0.1; done
+  foto instalador-2 3; tecla Return; sleep 1
+  [ -f "$dir/pidi.exe" ] || dir=$(dirname "$(find "$HOME/.wine/drive_c/users" -name pidi.exe | head -1)")
+  for f in pidi.exe pdfium.dll LICENCIAS.txt Desinstalar.exe; do [ -f "$dir/$f" ] || falla "falta $f"; done
+  valor "$c\\.pdf\\OpenWithProgids" Pidi.PDF ''
+  wine reg query "$c\\.pdf\\OpenWithProgids" /v Pidi.PDF >/dev/null 2>&1 || falla 'no sale en «Abrir con»'
+  orden "$c\\Pidi.PDF\\shell\\open\\command"; orden "$c\\Applications\\pidi.exe\\shell\\open\\command"
+  valor 'HKCU\Software\Pidi\Capabilities\FileAssociations' .pdf Pidi.PDF
+  valor 'HKCU\Software\RegisteredApplications' Pidi 'Software\Pidi\Capabilities'
+
+  # Abrir por el tipo registrado, como el Explorador cuando Pidi es el predeterminado. Wine no suma a
+  # HKCR las clases del usuario y Windows sí: se copian tal cual a donde las lee.
+  wine reg copy "$c\\Pidi.PDF" 'HKLM\Software\Classes\Pidi.PDF' /s /f >/dev/null 2>&1
+  (wine start /progIDOpen Pidi.PDF 'Z:\tmp\pidi\muestras\factura.pdf' >/dev/null 2>&1 &)
+  espera_titulo 'factura.pdf - Pidi'
+  # Sin ventanas, Wine cierra su escritorio, y tarda unos 3 s en levantarlo otra vez.
+  for _ in $(seq 20); do [ "$(magenta)" -gt 0 ] && break; sleep 0.1; done; espera_magenta instalado 8000 14000
+
+  # Actualizar con Pidi abierto: lo cierra y reemplaza el programa.
+  echo viejo >"$dir/LICENCIAS.txt"
+  timeout 30 wine /tmp/instalar.exe /S || falla 'no se pudo actualizar'
+  [ -z "$(titulo)" ] || falla 'no cerró Pidi'
+  [ "$(stat -c %s "$dir/LICENCIAS.txt")" -gt 1000 ] || falla 'no reemplazó los archivos'
+  cmp -s "$dir/pidi.exe" /dist/pidi.exe || falla 'pidi.exe no es el nuevo'
+
+  # Al desinstalar no queda nada de Pidi, y sigue lo ajeno.
+  touch "$dir/ajeno.txt"; timeout 30 wine "$dir/Desinstalar.exe" /S
+  for _ in $(seq 50); do [ -e "$dir/pidi.exe" ] || [ -e "$dir/Desinstalar.exe" ] || break; sleep 0.1; done
+  [ "$(ls "$dir")" = ajeno.txt ] || falla "quedó: $(ls "$dir")"
+  no_existe 'HKCU\Software\Pidi'; no_existe "$c\\Pidi.PDF"; no_existe "$c\\Applications\\pidi.exe"
+  no_existe 'HKCU\Software\RegisteredApplications' /v Pidi; no_existe "$c\\.pdf\\OpenWithProgids" /v Pidi.PDF
+  no_existe 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Pidi'
+  wine reg query "$c\\.pdf\\OpenWithProgids" /v Otro.Lector >/dev/null 2>&1 || falla 'borró a otro lector'
+}

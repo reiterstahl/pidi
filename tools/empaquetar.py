@@ -1,4 +1,7 @@
-"""Arma dist/Pidi-<versión>/ y su zip: el programa, PDFium, el medidor, los PDF de prueba y las licencias."""
+"""Arma dist/Pidi-<versión>/ y su zip: el programa, PDFium, el medidor, los PDF de prueba y las licencias.
+
+El instalador lleva las licencias juntas, en dist/LICENCIAS.txt.
+"""
 
 import shutil
 import sys
@@ -34,6 +37,11 @@ for crate in sorted(registro.iterdir()):
             if a.is_file() and a.name.upper().startswith("LICENSE"):
                 partes.append(f"{'=' * 80}\n{crate.name}: {a.name}\n{'=' * 80}\n\n{a.read_text('utf-8')}")
 (carpeta / "licencias/RUST.txt").write_text("\n".join(partes), "utf-8")
+
+licencias = sorted(d for _, d in copias if d.startswith("licencias/")) + ["licencias/RUST.txt"]
+Path("dist/LICENCIAS.txt").write_text("\n\n".join(
+    f"{'#' * 80}\n{Path(d).relative_to('licencias')}\n{'#' * 80}\n\n{(carpeta / d).read_text('utf-8', 'replace')}"
+    for d in licencias), "utf-8-sig", newline="\r\n")
 
 archivo = Path(f"dist/Pidi-portable-{version}.zip")
 with zipfile.ZipFile(archivo, "w", zipfile.ZIP_DEFLATED) as z:

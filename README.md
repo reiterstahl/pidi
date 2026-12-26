@@ -70,7 +70,10 @@ Not there yet: passwords, continuous scrolling, and searching or selecting text.
 
 **Prototype:** version 0.1.0, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
 
-There is no published download yet. [Build it](#build) and you get a portable `Pidi-portable-0.1.0.zip`: unzip the whole folder and drop a PDF on `pidi.exe`.
+There is no published download yet. [Build it](#build) and you get two:
+
+- **Installer**, `Instalar-Pidi-0.1.0.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
+- **Portable version**, `Pidi-portable-0.1.0.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
 
 ## Controls
 
@@ -137,6 +140,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Signatures | Fourteen documents: valid, altered, forged, with additions, expired, revoked, and from an unknown authority | Pass under Wine. Timestamps, which Wine doesn't support, still have to be tested on Windows |
 | Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass under Wine. Still to be tested on Windows, like the list of authorities, which Wine doesn't update |
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, recovers from errors, uses only the keyboard | Pass |
+| Installer | Installs, opens a PDF by file type, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine. Still to be tested on Windows |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |
 | Real Windows | Opens, navigates, zooms, maximizes and closes on Windows 11, at 4K and 150% scaling | Passes |
 
@@ -151,6 +155,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Win32 and GDI | Window, toolbar and drawing |
 | Windows CryptoAPI | Checking digital signatures |
 | Direct3D 11 and Desktop Duplication | How the benchmark watches the screen |
+| [NSIS](https://nsis.sourceforge.io) | Installer |
 | Docker, MinGW-w64 and Wine | Building and testing for Windows from Linux |
 
 ## Project layout
@@ -161,6 +166,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | `crates/pidi` | The Windows reader |
 | `crates/medidor` | The benchmark tool |
 | `muestras` | Sample PDFs, made up and free to redistribute |
+| `instalador` | Installer script |
 | `arte` | Logo, icon and animation |
 | `tools` | Build and test scripts |
 | `docs` | [How we measure](docs/measuring.md) and, in Spanish, [design decisions](docs/decisiones.md) and [technical handoff](docs/handoff-codex.md) |
@@ -173,7 +179,7 @@ You only need Linux and Docker:
 
 ```bash
 tools/compilar.sh --pruebas   # tests, lints and builds; leaves everything in dist/
-tools/probar-wine.sh          # uses the reader and the benchmark under Wine, saves screenshots
+tools/probar-wine.sh          # uses the reader, the installer and the benchmark under Wine, saves screenshots
 tools/probar-exe.sh           # runs the tests built for Windows under Wine
 tools/firmas.sh               # generates the signed sample PDFs again, with new certificates
 tools/muestras.sh             # generates the sample PDFs again
@@ -199,4 +205,4 @@ tools/muestras.sh             # generates the sample PDFs again
 
 Pidi is free software under the [GPL-3.0](LICENSE): you can use, study, share and modify it. If you distribute your own version, you must share its source code under the same license.
 
-PDFium and the other libraries keep their own licenses, included in the `licencias` folder of the portable version.
+PDFium and the other libraries keep their own licenses, included in the `licencias` folder of the portable version and in the installer's `LICENCIAS.txt`.

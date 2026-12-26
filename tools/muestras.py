@@ -259,10 +259,51 @@ def icono():
     img.resize((256, 256), Image.LANCZOS).save("arte/pidi-icono.png")
 
 
+
+def instalador():
+    """El costado del instalador: el logo de Pidi sobre la tinta de la marca."""
+    ancho, alto, k = 328, 628, 4
+    fondo, blanco = "#16181D", "#FFFFFF"
+    img = Image.new("RGB", (ancho * k, alto * k), fondo)
+    d = ImageDraw.Draw(img)
+    e = 231 / 336 * k  # el mismo ancho que el logo de Zas en el suyo
+    x0, y0 = (ancho * k - 336 * e) / 2, (alto * k - 124 * e) / 2
+
+    def figura(color, *puntos):
+        """Rectas (x, y) y curvas (x1, y1, x2, y2, x, y), como en el SVG."""
+        linea = [puntos[0]]
+        for q in puntos[1:]:
+            if len(q) == 2:
+                linea.append(q)
+                continue
+            a, b, c, f = linea[-1], q[:2], q[2:4], q[4:]
+            for i in range(1, 41):
+                t, u = i / 40, 1 - i / 40
+                linea.append(tuple(u**3 * a[j] + 3 * u * u * t * b[j] + 3 * u * t * t * c[j] + t**3 * f[j]
+                                   for j in (0, 1)))
+        d.polygon([(x0 + x * e, y0 + y * e) for x, y in linea], fill=color)
+
+    def punto(color, x):
+        d.ellipse([x0 + (x - 17) * e, y0, x0 + (x + 17) * e, y0 + 34 * e], fill=color)
+
+    figura(blanco, (0, 0), (59, 0), (86, 0, 104, 16, 104, 42), (104, 68, 86, 84, 59, 84), (28, 84),
+           (28, 124), (0, 124))
+    figura(fondo, (28, 26), (28, 58), (58, 58), (69, 58, 76, 52, 76, 42), (76, 32, 69, 26, 58, 26))
+    figura(blanco, (260, 0), (288, 0), (288, 124), (260, 124), (260, 113), (251, 121, 239, 124, 224, 124),
+           (191, 124, 168, 106, 168, 80), (168, 54, 191, 36, 224, 36), (239, 36, 251, 40, 260, 48))
+    figura(fondo, (260, 80), (260, 68, 245, 62, 225, 62), (207, 62, 195, 69, 195, 80),
+           (195, 91, 207, 98, 225, 98), (245, 98, 260, 92, 260, 80))
+    for x in (121, 308):
+        figura(blanco, (x, 43), (x + 28, 43), (x + 28, 124), (x, 124))
+    punto(blanco, 135)
+    punto("#FF4F2E", 322)
+    img.resize((ancho, alto), Image.LANCZOS).save("arte/instalador.bmp")
+
+
 TAREAS = [
     (factura, "factura.pdf", "Texto", "Negrita"),
     (factura, "factura-sin-fuentes.pdf", "Helvetica", "Helvetica-Bold"),
-    (escaneo,), (informe,), (largo,), (tamanos,), (icono,),
+    (escaneo,), (informe,), (largo,), (tamanos,), (icono,), (instalador,),
 ]
 
 

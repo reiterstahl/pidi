@@ -8,14 +8,14 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 dist=$PWD/dist/Pidi-$version; [[ -d $dist ]] || { echo "Falta compilar"; exit 1; }
 salida=$PWD/.cache/humo; mkdir -p "$salida"
 openssl x509 -inform der -in muestras/firmas/raiz.cer -out .cache/raiz.pem || exit 1
-read -ra escenas <<<"${ESCENAS:-leer zoom errores tamanos teclado firmas enlinea mediciones medidor}"
+read -ra escenas <<<"${ESCENAS:-leer zoom errores tamanos teclado firmas enlinea mediciones medidor instalador}"
 for e in "${escenas[@]}"; do
   rm -rf "${salida:?}/${e:?}"*
   timeout -k 5 90 docker run --rm --init --network none --memory=1500m --cpus=2 --user "$(id -u):$(id -g)" \
-    -e HOME=/tmp/casa -e LC_ALL=C.UTF-8 -e ESCENA="$e" -e WINEDEBUG=-all -v "$dist:/dist:ro" -v "$salida:/salida" \
+    -e HOME=/tmp/casa -e LC_ALL=C.UTF-8 -e ESCENA="$e" -e WINEDEBUG=-all -v "$dist:/dist:ro" -v "$PWD/dist/Instalar-Pidi-$version.exe:/instalar.exe:ro" -v "$salida:/salida" \
     -v "$PWD/tools:/tools:ro" -v "$PWD/muestras/firmas:/firmas:ro" \
     -v "$PWD/.cache/raiz.pem:/etc/ssl/certs/ca-certificates.crt:ro" pidi-probar bash -c '
-      mkdir -p $HOME; cp -r /dist /tmp/pidi; cd /tmp/pidi
+      mkdir -p $HOME; cp -r /dist /tmp/pidi; cp /instalar.exe /tmp; cd /tmp/pidi
       (Xvfb :9 -screen 0 1920x1080x24 >/dev/null 2>&1 &); export DISPLAY=:9; sleep 1
       wineboot -i >/dev/null 2>&1; . /tools/escenas.sh; '"$e"'; echo LISTO' >"$salida/$e.txt" 2>&1 &
 done
