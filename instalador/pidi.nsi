@@ -76,16 +76,16 @@ Var Casilla
 
 ${FRASE} TITULO "Install Pidi" "Instalar Pidi"
 ${FRASE} BIENVENIDA "A simple and very fast PDF reader.$\r$\n$\r$\nIt installs for your user only, without administrator permissions. Your usual reader remains the default until you change it." \
-  "Un lector de PDF simple y muy rápido.$\r$\n$\r$\nSe instala solo para tu usuario, sin permisos de administrador. Tu lector de siempre sigue siendo el predeterminado hasta que tú lo cambies."
+  "Un lector de PDF simple y muy rápido.$\r$\n$\r$\nSe instala solo para tu usuario, sin permisos de administrador. Tu lector de siempre sigue siendo el predeterminado hasta que vos lo cambies."
 ${FRASE} FIRMAR "Also install document signing" "Instalar también la firma de documentos"
 ${FRASE} FIRMAR_QUE "Optional. For Costa Rica's digital signature, with your card or your phone (GAUDI)." \
   "Opcional. Para la firma digital de Costa Rica, con tarjeta o con el teléfono (GAUDI)."
 ${FRASE} LISTO "Pidi is ready" "Pidi está listo"
 ${FRASE} FINAL "To try it: right-click a PDF, Open with, Pidi.$\r$\n$\r$\nIf you want all your PDFs to open with Pidi, check the box. Windows Settings will open so you can confirm it." \
-  "Para probarlo: clic derecho en un PDF, Abrir con, Pidi.$\r$\n$\r$\nSi quieres que todos tus PDF se abran con Pidi, marca la casilla. Se abre la Configuración de Windows para que lo confirmes."
+  "Para probarlo: clic derecho en un PDF, Abrir con, Pidi.$\r$\n$\r$\nSi querés que todos tus PDF se abran con Pidi, marcá la casilla. Se abre la Configuración de Windows para que lo confirmes."
 ${FRASE} ELEGIR "Choose Pidi as the default reader" "Elegir Pidi como lector predeterminado"
 ${FRASE} ABIERTO "Pidi is open and will be closed to continue." "Pidi está abierto y se va a cerrar para continuar."
-${FRASE} SIGUE_ABIERTO "Pidi is still open. Close it and try again." "Pidi sigue abierto. Ciérralo y prueba de nuevo."
+${FRASE} SIGUE_ABIERTO "Pidi is still open. Close it and try again." "Pidi sigue abierto. Cerralo y probá de nuevo."
 ${FRASE} NECESITA "Pidi needs 64-bit Windows 10 or later." "Pidi necesita Windows 10 o posterior, de 64 bits."
 ${FRASE} DOCUMENTO "PDF document" "Documento PDF"
 ${FRASE} DESCRIPCION "A simple and very fast PDF reader." "Lector de PDF simple y muy rápido."

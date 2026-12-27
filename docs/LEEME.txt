@@ -1,15 +1,15 @@
 ﻿PIDI 1.1.0 - versión portable para Windows 10 y 11 (x64)
 
-Descomprime la carpeta completa antes de usarla: pidi.exe necesita pdfium.dll al lado.
+Descomprimí la carpeta completa antes de usarla: pidi.exe necesita pdfium.dll al lado.
 No instala nada y nunca modifica tus documentos. Solo usa Internet para confirmar firmas
 digitales, y el documento no sale de tu computadora.
 Como todavía no está firmado, Windows puede avisar la primera vez:
 "Más información" y luego "Ejecutar de todas formas".
 
 ABRIR UN PDF
-  - Arrástralo sobre pidi.exe, o abre pidi.exe y usa Ctrl+O.
+  - Arrastralo sobre pidi.exe, o abrí pidi.exe y usá Ctrl+O.
   - Para probar el doble clic: clic derecho en un PDF, Abrir con, Elegir otra aplicación,
-    y busca pidi.exe. No marques "Siempre" si no quieres cambiar tu lector.
+    y buscá pidi.exe. No marques "Siempre" si no querés cambiar tu lector.
 
 TECLAS
   Espacio, Av Pág        bajar; al final, página siguiente (Mayús+Espacio, Re Pág: subir)
@@ -24,7 +24,7 @@ TECLAS
                          grande que la ventana. Con el botón del medio, siempre la mueve
   Clic derecho           elegir hoja a hoja, continuas o de a dos; Pidi lo recuerda
                          También activa o apaga el desplazamiento suave y el efecto de apertura
-                         El último renglón dice qué versión tienes y abre la página que avisa
+                         El último renglón dice qué versión tenés y abre la página que avisa
                          si hay una nueva
   Clic en un enlace      abrirlo; abajo se ve a dónde lleva
   P                      imprimir
@@ -33,32 +33,32 @@ TECLAS
 
 QUÉ PROBAR (unos 5 minutos)
   1. Una factura tuya: ¿abre de una vez en la página, sin destello blanco?
-  2. Un PDF largo: Ctrl+G y salta de página; deja apretada la flecha derecha.
+  2. Un PDF largo: Ctrl+G y saltá de página; dejá apretada la flecha derecha.
   3. Zoom con Ctrl+rueda sobre un número: ¿se queda debajo del cursor?
-  4. Cambia el tamaño de la ventana, maximízala y pásala a otra pantalla: ¿algo parpadea?
-  5. Compara un documento con tu lector de siempre: ¿falta texto o algo se ve distinto?
+  4. Cambiá el tamaño de la ventana, maximizala y pasala a otra pantalla: ¿algo parpadea?
+  5. Compará un documento con tu lector de siempre: ¿falta texto o algo se ve distinto?
   6. muestras\danado.pdf: el mensaje debe entenderse, y Ctrl+O debe abrir otro enseguida.
      muestras\protegido.pdf pide una contraseña: es "pidi".
   7. Un PDF con firma digital: arriba debe salir una franja con quién lo firmó. Verde es válida,
      ámbar es que algo no se pudo confirmar y rojo es que el documento cambió o que
      anularon el certificado. Un clic en la franja muestra el certificado.
-  8. Clic derecho, Hojas continuas, y baja con la rueda por un documento largo.
-  9. Imprime una hoja con P: ¿sale igual que en la pantalla?
-  10. Clic derecho, Efecto de apertura, y abre un PDF con doble clic: la hoja debe crecer desde
+  8. Clic derecho, Hojas continuas, y bajá con la rueda por un documento largo.
+  9. Imprimí una hoja con P: ¿sale igual que en la pantalla?
+  10. Clic derecho, Efecto de apertura, y abrí un PDF con doble clic: la hoja debe crecer desde
      ahí. Viene apagado.
-  11. Ctrl+F en un documento largo: escribe una palabra sin tildes. ¿La encuentra enseguida?
-  12. Arrastra sobre un párrafo, Ctrl+C, y pégalo en otro programa: ¿llega bien?
-  13. Haz clic en un enlace: ¿abre lo que decía la esquina de abajo?
+  11. Ctrl+F en un documento largo: escribí una palabra sin tildes. ¿La encuentra enseguida?
+  12. Arrastrá sobre un párrafo, Ctrl+C, y pegalo en otro programa: ¿llega bien?
+  13. Hacé clic en un enlace: ¿abre lo que decía la esquina de abajo?
 
 FIRMAR
   La firma digital de Costa Rica es un complemento y no viene en esta versión portable. Está en
   el instalador, en una casilla.
 
 MEDIR
-  1. Cierra los lectores de PDF que tengas abiertos.
+  1. Cerrá los lectores de PDF que tengas abiertos.
   2. Doble clic en medidor.exe y no toques nada durante más o menos un minuto.
      Abre y cierra varias veces Pidi y los lectores que encuentre: SumatraPDF, Acrobat, Foxit,
-     PDF-XChange y Edge. Si no tienes SumatraPDF, pon su versión portable en esta carpeta.
+     PDF-XChange y Edge. Si no tenés SumatraPDF, poné su versión portable en esta carpeta.
      Edge usa un perfil temporal aparte, así que tus pestañas no se tocan.
   3. El resumen queda en resultados\resumen.md y cada medida en resultados\medidas.csv.
 

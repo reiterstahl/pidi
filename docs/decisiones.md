@@ -147,7 +147,7 @@ Pendiente: copiar con formato. Hoy va solo el texto. Rolando lo notó al probar 
 
 ## Idioma
 
-El de Windows: español si está en español, y si no, inglés. Sin opción en el menú. `--idioma es|en` existe para las pruebas.
+El de Windows: español si está en español, y si no, inglés. Sin opción en el menú. En español trata de vos, como se habla en Costa Rica (Rolando, 27/12/2026); hasta la 1.1.0 trataba de tú. En lo que se pide que no se haga queda la forma común: «No saques la tarjeta». `--idioma es|en` existe para las pruebas.
 
 ## Versiones nuevas
 
