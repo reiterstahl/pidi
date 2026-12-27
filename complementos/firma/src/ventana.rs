@@ -38,6 +38,10 @@ static TANDA: AtomicU64 = AtomicU64::new(0);
 const WM_EVENTO: u32 = WM_APP;
 /// Medidas a 96 ppp.
 const ANCHO: i32 = 420;
+/// El encabezado, que dibuja Pidi: el de Windows pone el título casi en el borde, y no se puede correr.
+const ENCABEZADO: i32 = 32;
+const ANCHO_CERRAR: i32 = 46;
+/// Lo que va debajo del encabezado.
 const ALTO: i32 = 306;
 /// Cuando alcanza con el número.
 const ALTO_CORTO: i32 = 240;
@@ -182,7 +186,9 @@ struct Estado {
 
 thread_local! {
     static ESTADO: RefCell<Option<Estado>> = const { RefCell::new(None) };
-    static LETRAS: Cell<[HFONT; 2]> = const { Cell::new([HFONT(std::ptr::null_mut()); 2]) };
+    static LETRAS: Cell<[HFONT; 3]> = const { Cell::new([HFONT(std::ptr::null_mut()); 3]) };
+    /// Si el ratón está sobre la cruz de cerrar.
+    static EN_LA_CRUZ: Cell<bool> = const { Cell::new(false) };
     /// Lo último que se dijo es un problema: va en rojo.
     static MAL: Cell<bool> = const { Cell::new(false) };
     static MODO: Cell<Modo> = const { Cell::new(Modo::Pin) };
@@ -972,7 +978,6 @@ fn crear(pidi: HWND) -> windows::core::Result<HWND> {
             (&raw const oscuro).cast(),
             4,
         );
-        _ = DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, (&raw const t.barra).cast(), 4);
         // El rótulo va justo antes del campo: así los lectores de pantalla saben qué se pide.
         for (id, clase, texto, estilo) in [
             (QUIEN, w!("STATIC"), "", SS_NOPREFIX | SS_ENDELLIPSIS),
@@ -1086,6 +1091,7 @@ fn lugares(ppp: u32) -> Vec<(u16, RECT)> {
     };
     let k = |v: i32| v * ppp as i32 / 96;
     let en = |&(id, x, y, w, h): &(u16, i32, i32, i32, i32)| {
+        let y = y + ENCABEZADO;
         (id, RECT { left: k(x), top: k(y), right: k(x + w), bottom: k(y + h) })
     };
     cuales.iter().map(en).collect()
@@ -1139,10 +1145,10 @@ fn acomodar(hwnd: HWND) {
         _ = GetWindowRect(hwnd, &mut v);
         _ = GetClientRect(hwnd, &mut c);
         let corto = MODO.get() == Modo::Datos && !PIDE.get();
-        let alto = k(if corto { ALTO_CORTO } else { ALTO });
+        let alto = k(ENCABEZADO + if corto { ALTO_CORTO } else { ALTO });
         let (w, h) = (v.right - v.left - c.right + k(ANCHO), v.bottom - v.top - c.bottom + alto);
         _ = SetWindowPos(hwnd, None, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        let letra = |puntos: i32, peso: i32| {
+        let letra = |puntos: i32, peso: i32, cual: PCWSTR| {
             CreateFontW(
                 -(puntos * ppp as i32 / 72),
                 0,
@@ -1157,11 +1163,13 @@ fn acomodar(hwnd: HWND) {
                 CLIP_DEFAULT_PRECIS,
                 CLEARTYPE_QUALITY,
                 0,
-                w!("Segoe UI"),
+                cual,
             )
         };
-        let antes = LETRAS.replace([letra(10, 400), letra(12, 600)]);
-        let [comun, fuerte] = LETRAS.get();
+        let (texto, signos) = (w!("Segoe UI"), w!("Segoe MDL2 Assets"));
+        let nuevas = [letra(10, 400, texto), letra(12, 600, texto), letra(8, 400, signos)];
+        let antes = LETRAS.replace(nuevas);
+        let [comun, fuerte, _] = LETRAS.get();
         for (id, r) in lugares(ppp) {
             let c = control(hwnd, id);
             let f = if matches!(id, QUIEN | PASO) { fuerte } else { comun };
@@ -1289,6 +1297,46 @@ fn redondo(dc: HDC, r: RECT, radio: i32, relleno: COLORREF, borde: COLORREF) {
     }
 }
 
+fn cruz(h: HWND) -> RECT {
+    let ppp = unsafe { GetDpiForWindow(h) }.max(96) as i32;
+    let mut r = RECT::default();
+    unsafe { _ = GetClientRect(h, &mut r) };
+    RECT { left: r.right - ANCHO_CERRAR * ppp / 96, bottom: ENCABEZADO * ppp / 96, ..r }
+}
+
+fn resaltar_cruz(h: HWND, si: bool) {
+    if EN_LA_CRUZ.replace(si) != si {
+        unsafe { _ = InvalidateRect(Some(h), Some(&cruz(h)), true) };
+    }
+}
+
+/// El título, alineado con lo de abajo, y la cruz.
+fn pintar_encabezado(h: HWND, dc: HDC) {
+    let (t, x) = (tema::actual(), cruz(h));
+    let [comun, _, signos] = LETRAS.get();
+    let encima = EN_LA_CRUZ.get();
+    let mut titulo = RECT { left: 20 * x.bottom / ENCABEZADO, right: x.left, ..x };
+    let mut lugar = x;
+    unsafe {
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, t.texto);
+        let antes = SelectObject(dc, comun.into());
+        let modo = DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+        let mut texto: Vec<u16> = textos::titulo().encode_utf16().collect();
+        DrawTextW(dc, &mut texto, &mut titulo, modo);
+        if encima {
+            // El rojo que usa Windows en la suya.
+            let rojo = CreateSolidBrush(COLORREF(0x1C2BC4));
+            FillRect(dc, &x, rojo);
+            _ = DeleteObject(rojo.into());
+            SetTextColor(dc, COLORREF(0xFFFFFF));
+        }
+        SelectObject(dc, signos.into());
+        DrawTextW(dc, &mut [0xE8BB], &mut lugar, modo | DT_CENTER);
+        SelectObject(dc, antes);
+    }
+}
+
 fn pintar_boton(d: &DRAWITEMSTRUCT) {
     let tiene = |e: ODS_FLAGS| d.itemState.0 & e.0 != 0;
     let (t, id, apagado) = (tema::actual(), d.CtlID as u16, tiene(ODS_DISABLED));
@@ -1344,7 +1392,49 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 };
                 redondo(dc, marco, k(8), t.barra, t.borde);
             }
+            pintar_encabezado(h, dc);
             return LRESULT(1);
+        },
+        // El encabezado pasa a ser parte de lo que dibuja Pidi. Los demás bordes quedan como los da Windows, con su sombra.
+        // SAFETY: en sus dos formas, `lp` empieza con el RECT de la ventana.
+        WM_NCCALCSIZE => unsafe {
+            let r = lp.0 as *mut RECT;
+            let arriba = (*r).top;
+            DefWindowProcW(h, msg, wp, lp);
+            (*r).top = arriba;
+        },
+        WM_NCHITTEST => unsafe {
+            let mut p = POINT { x: lp.0 as i16 as i32, y: (lp.0 >> 16) as i16 as i32 };
+            _ = ScreenToClient(h, &mut p);
+            let x = cruz(h);
+            let donde = match () {
+                _ if !(0..x.right).contains(&p.x) || !(0..x.bottom).contains(&p.y) => {
+                    return DefWindowProcW(h, msg, wp, lp);
+                }
+                _ if p.x >= x.left => HTCLOSE,
+                _ => HTCAPTION,
+            };
+            return LRESULT(donde as isize);
+        },
+        WM_NCMOUSEMOVE => {
+            let si = wp.0 as u32 == HTCLOSE;
+            resaltar_cruz(h, si);
+            let mut e = TRACKMOUSEEVENT {
+                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE | TME_NONCLIENT,
+                hwndTrack: h,
+                dwHoverTime: 0,
+            };
+            unsafe {
+                _ = TrackMouseEvent(&mut e);
+                return DefWindowProcW(h, msg, wp, lp);
+            }
+        }
+        WM_NCMOUSELEAVE => resaltar_cruz(h, false),
+        // Windows dibujaría su propia cruz encima: se cierra al soltar, y nada más.
+        WM_NCLBUTTONDOWN if wp.0 as u32 == HTCLOSE => {}
+        WM_NCLBUTTONUP if wp.0 as u32 == HTCLOSE => unsafe {
+            _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
         },
         // SAFETY: con este mensaje, `lp` es un DRAWITEMSTRUCT.
         WM_DRAWITEM => pintar_boton(unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) }),
