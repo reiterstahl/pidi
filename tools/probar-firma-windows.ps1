@@ -55,6 +55,14 @@ if ($Entero -and $env:PIDI_PRUEBA_GAUDI) {
   $b = [W]::Captura($pin); $b.Save("$salida\35-telefono-cedula.png"); $b.Dispose(); EnPin 0x0D
   Exige (Espera 80 { (Pixeles 242 247 245) -gt 300 }) 'con la cédula alcanza para mostrar el aviso'; Foto 35-telefono-colocando
   Exige ((Recuerda Identificacion) -eq '1-0123-0456' -and (Recuerda Nombre) -eq 'ANDREA MUÑOZ VEGA') "el nombre sale de la firma digital ($(Recuerda Identificacion) $(Recuerda Nombre))"
+  # Cada cuadro desde que se pide hasta que espera la aprobación.
+  if ($env:PIDI_GRABADOR) {
+    foreach ($n in '35-enviar', '35-enviar-otra') {
+      $g = Start-Process $env:PIDI_GRABADOR -ArgumentList '--mirar', "`"$salida\$n`"" -PassThru -NoNewWindow -RedirectStandardOutput "$salida\$n.txt"
+      Exige (Espera 80 { Test-Path "$salida\$n\grabando" }) "$n`: graba"; Tecla 0x0D
+      [void]$g.WaitForExit(30000); Get-Content "$salida\$n.txt" -Encoding utf8 | ForEach-Object { Anota "  $_" }
+      $pin = VentanaPin; EnPin 0x1B; Exige (Espera 30 { (VentanaPin) -eq 0 }) "$n`: se cancela"; Start-Sleep -Milliseconds 300 }
+  }
   AbrePin 35-telefono; Start-Sleep 3
   $b = [W]::Captura($pin); $b.Save("$salida\35-telefono-espera.png"); $b.Dispose()
   Exige ((VentanaPin) -ne 0 -and -not (Test-Path "$salida\acta teléfono-firmado.pdf")) 'espera la aprobación en el teléfono'

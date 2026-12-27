@@ -12,6 +12,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::{ClientToScreen, UpdateWindow};
 use windows::Win32::System::Performance::QueryPerformanceFrequency;
+use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
@@ -66,6 +67,58 @@ pub fn ejecutar(
     tiempos.sort_by(f64::total_cmp);
     println!("Mediana hasta el cuadro definitivo: {:.1} ms", tiempos[tiempos.len() / 2]);
     println!("Cuadros intermedios al abrir: {total}");
+    Ok(())
+}
+
+/// Graba lo que se ve en la ventana de Pidi mientras otro la usa. Un parpadeo es lo que cambia y enseguida
+/// vuelve a ser lo que era. Deja `grabando` en la carpeta cuando ya se puede empezar.
+pub fn mirar(salida: &Path) -> Result<(), String> {
+    const RATO: Duration = Duration::from_millis(3500);
+    /// Lo que tarda más en volver ya no es un parpadeo.
+    const PRONTO: f64 = 1000.0;
+    unsafe { _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    std::fs::create_dir_all(salida).map_err(|e| e.to_string())?;
+    let h = unsafe { FindWindowW(w!("Pidi"), None) }.map_err(|_| "Pidi no está abierto")?;
+    let g = grabar(RATO, || _ = std::fs::write(salida.join("grabando"), ""));
+    let r = marco(h);
+    let x = r.left.clamp(0, g.ancho as i32) as usize..r.right.clamp(0, g.ancho as i32) as usize;
+    let y = r.top.clamp(0, g.alto as i32) as usize..r.bottom.clamp(0, g.alto as i32) as usize;
+    let mut frecuencia = 0;
+    unsafe { _ = QueryPerformanceFrequency(&mut frecuencia) };
+    let ms = |t: i64| (t - g.inicio) as f64 * 1e3 / frecuencia as f64;
+    let recortar = |c: &[u8]| -> Vec<u8> {
+        y.clone()
+            .flat_map(|y| &c[(y * g.ancho + x.start) * 4..(y * g.ancho + x.end) * 4])
+            .copied()
+            .collect()
+    };
+    let cuadros: Vec<_> = g.cuadros.iter().map(|(t, c)| (ms(*t), recortar(c))).collect();
+    let mut total = 0;
+    for i in 1..cuadros.len() {
+        let (t, c) = &cuadros[i];
+        let puntos = |c: &Vec<u8>, p: usize| [c[p * 4], c[p * 4 + 1], c[p * 4 + 2]];
+        let antes: Vec<_> =
+            cuadros[..i - 1].iter().rev().take_while(|a| t - a.0 < PRONTO).collect();
+        let (mut cambian, mut vuelven) = (0, 0);
+        for p in 0..c.len() / 4 {
+            let este = puntos(c, p);
+            if este != puntos(&cuadros[i - 1].1, p) {
+                cambian += 1;
+                vuelven += antes.iter().any(|a| puntos(&a.1, p) == este) as usize;
+            }
+        }
+        if cambian > 0 {
+            println!("{t:7.1} ms: cambian {cambian} px, vuelven {vuelven}");
+            guardar_bmp(&salida.join(format!("{i:02}-{t:.0}ms.bmp")), x.len(), c)?;
+        }
+        total += vuelven;
+    }
+    println!(
+        "Vuelven: {total} px en {} cuadros ({}, {} sin ver)",
+        cuadros.len(),
+        g.metodo,
+        g.perdidos
+    );
     Ok(())
 }
 
