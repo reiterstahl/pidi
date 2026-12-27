@@ -27,21 +27,21 @@ It is a goal, not a claim. We will only say it once a [public benchmark that any
 
 ## Results
 
-**Exploratory.** An early prototype, on one PC. It is not the comparison we want to publish yet.
+**Exploratory.** A few openings, on one PC. It is not the comparison we want to publish yet.
 
 Milliseconds from launching the reader until the page can be read. Lower is better.
 
 | Reader | Invoice | Scan |
 |---|---:|---:|
-| **Pidi 0.3.1** | **36** | **59** |
-| SumatraPDF 3.6.1 portable | 328 | 396 |
-| PDF-XChange 10.4 | 399 | 409 |
-| Edge 159 | 589 | 539 |
-| Adobe Acrobat 26.1 | 676 | 624 |
+| **Pidi 1.0.0** | **37** | **59** |
+| PDF-XChange 10.4 | 377 | 434 |
+| SumatraPDF 3.6.1 portable | 428 | 517 |
+| Edge 159 | 578 | 585 |
+| Adobe Acrobat 26.1 | 621 | 647 |
 
 Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15 openings, each one a new process with the file already in the Windows cache; the first opening is left out.
 
-**Read them with care:** it is a single PC and few runs. Programs that change how Windows draws text, such as MacType, [delay Pidi by about 20 ms](docs/resultados/2026-12-26-pidi-0.3.0-ryzen-9900x.md). Also, each reader opened at its own window size and zoom, and the detector still has to be checked against a recording. We make Pidi and we ran the test. [Full report](docs/resultados/2026-12-27-pidi-0.3.1-ryzen-9900x.md) · [Every opening](docs/resultados/2026-12-27-pidi-0.3.1-ryzen-9900x.csv)
+**Read them with care:** it is a single PC and few runs. Programs that change how Windows draws text, such as MacType, [delay Pidi by about 20 ms](docs/resultados/2026-12-26-pidi-0.3.0-ryzen-9900x.md). Also, each reader opened at its own window size and zoom, and the detector still has to be checked against a recording. We make Pidi and we ran the test. [Full report](docs/resultados/2026-12-27-pidi-1.0.0-ryzen-9900x.md) · [Every opening](docs/resultados/2026-12-27-pidi-1.0.0-ryzen-9900x.csv)
 
 ## The rule
 
@@ -75,7 +75,7 @@ Scanned documents are images: there is no text to find or copy in them, and Pidi
 
 ## Status
 
-**Version 1.0.0**, for 64-bit Windows 10 or later. It has been tried on Windows Server and under Wine; earlier versions, also on a real Windows 11 PC.
+**Version 1.0.0**, for 64-bit Windows 10 or later. It has been tried on a Windows 11 PC, on Windows Server and under Wine.
 
 There is no published download yet. [Build it](#build) and you get two:
 

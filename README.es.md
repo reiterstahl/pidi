@@ -27,21 +27,21 @@ Es una meta, no una afirmación. Solo lo diremos cuando lo demuestre una [medici
 
 ## Resultados
 
-**Exploratorios.** Son de un prototipo temprano, en una sola PC. Todavía no es la comparación que queremos publicar.
+**Exploratorios.** Son pocas aperturas, en una sola PC. Todavía no es la comparación que queremos publicar.
 
 Milisegundos desde que se lanza el lector hasta que la página se puede leer. Menos es mejor.
 
 | Lector | Factura | Escaneo |
 |---|---:|---:|
-| **Pidi 0.3.1** | **36** | **59** |
-| SumatraPDF 3.6.1 portable | 328 | 396 |
-| PDF-XChange 10.4 | 399 | 409 |
-| Edge 159 | 589 | 539 |
-| Adobe Acrobat 26.1 | 676 | 624 |
+| **Pidi 1.0.0** | **37** | **59** |
+| PDF-XChange 10.4 | 377 | 434 |
+| SumatraPDF 3.6.1 portable | 428 | 517 |
+| Edge 159 | 578 | 585 |
+| Adobe Acrobat 26.1 | 621 | 647 |
 
 Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana de 15 aperturas, cada una con un proceso nuevo y el archivo ya en la caché de Windows; la primera queda fuera.
 
-**Hay que leerlos con cuidado:** es una sola PC y son pocas corridas. Los programas que cambian cómo Windows dibuja las letras, como MacType, [atrasan a Pidi unos 20 ms](docs/resultados/2026-12-26-pidi-0.3.0-ryzen-9900x.md). Además, cada lector abrió con su tamaño de ventana y su zoom, y falta contrastar el detector con una grabación. Nosotros hacemos Pidi y nosotros hicimos la prueba. [Informe completo](docs/resultados/2026-12-27-pidi-0.3.1-ryzen-9900x.md) · [Todas las aperturas](docs/resultados/2026-12-27-pidi-0.3.1-ryzen-9900x.csv)
+**Hay que leerlos con cuidado:** es una sola PC y son pocas corridas. Los programas que cambian cómo Windows dibuja las letras, como MacType, [atrasan a Pidi unos 20 ms](docs/resultados/2026-12-26-pidi-0.3.0-ryzen-9900x.md). Además, cada lector abrió con su tamaño de ventana y su zoom, y falta contrastar el detector con una grabación. Nosotros hacemos Pidi y nosotros hicimos la prueba. [Informe completo](docs/resultados/2026-12-27-pidi-1.0.0-ryzen-9900x.md) · [Todas las aperturas](docs/resultados/2026-12-27-pidi-1.0.0-ryzen-9900x.csv)
 
 ## La consigna
 
@@ -75,7 +75,7 @@ Los documentos escaneados son imágenes: ahí no hay texto para buscar ni copiar
 
 ## Estado
 
-**Versión 1.0.0**, para Windows 10 o posterior de 64 bits. Se ha probado en Windows Server y en Wine; las versiones anteriores, también en una PC con Windows 11.
+**Versión 1.0.0**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
 
 Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 
