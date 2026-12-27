@@ -99,7 +99,7 @@ firmar_telefono() {
   # Todavía no se aprueba: se puede cancelar, y corregir los datos.
   tecla Return; espera_pin aprobar; foto telefono-esperando 2; [ "$(solicitudes)" = 1 ] || falla "hay $(solicitudes) copias"
   tecla Escape; sin_pin cancelar; espera_aviso 'el aviso después de cancelar'; tecla Return; espera_pin 'otra vez'; sleep 1.5
-  tecla Tab; tecla Return; foto telefono-corregir 1; tecla Tab; xdotool type --delay 20 'Andrea Muñoz Vega'; tecla Return; sin_pin corregir
+  tecla Tab; tecla Return; foto telefono-corregir 1; tecla Tab; xdotool type --delay 20 'Andrea Munoz Vega'; tecla Return; sin_pin corregir
   espera_aviso 'el aviso corregido'; foto telefono-corregido; tecla Return; espera_pin tercera; sleep 1
   # Se aprueba: Pidi sigue solo.
   : >/autoridad/modo; firmado 'contrato ñandú-firmado'; sin_pin firmado; franja firmado "$VERDE"; foto telefono-listo 1
