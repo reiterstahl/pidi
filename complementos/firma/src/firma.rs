@@ -2,7 +2,7 @@
 //! guardarlo y qué decir cuando algo falla.
 
 use crate::mundo;
-use esign_motor::aviso::{Diseno, Estilo, Formato};
+use esign_motor::aviso::Diseno;
 use esign_motor::firmar::{self, Avance, AvisoEnPagina, Etapas, Opciones};
 use esign_motor::pagina::{Pagina, Recuadro, admite_firmas};
 use esign_motor::pdf::Pdf;
@@ -19,9 +19,6 @@ use std::time::Duration;
 
 /// El controlador de la tarjeta no admite dos usos a la vez.
 static LECTOR: Mutex<()> = Mutex::new(());
-
-/// Por ahora hay un solo diseño.
-pub const DISENO: Diseno = Diseno { estilo: Estilo::Roseta, formato: Formato::Estandar };
 
 /// Por qué no se pudo firmar. Cada uno tiene su texto en `textos`.
 #[derive(Clone, Debug, PartialEq)]
@@ -271,6 +268,7 @@ pub fn firmar(
     d: &Documento,
     leida: &Leida,
     pin: &str,
+    diseno: &Diseno,
     sitio: Sitio,
     destino: &Path,
     avance: &dyn Fn(Avance),
@@ -278,7 +276,8 @@ pub fn firmar(
     se_puede_guardar(destino)?;
     let _turno = LECTOR.lock().unwrap_or_else(PoisonError::into_inner);
     a_salvo(|| {
-        let firmado = con_tarjeta(d, leida, pin, sitio, avance).map_err(|e| Fallo::de(&*e))?;
+        let firmado =
+            con_tarjeta(d, leida, pin, diseno, sitio, avance).map_err(|e| Fallo::de(&*e))?;
         sistema::guardar_firmado(&firmado, destino, &d.ruta).map_err(|e| match Fallo::de(&*e) {
             Fallo::YaExiste => Fallo::YaExiste,
             _ => Fallo::NoSeGuarda,
@@ -290,6 +289,7 @@ fn con_tarjeta(
     d: &Documento,
     leida: &Leida,
     pin: &str,
+    diseno: &Diseno,
     s: Sitio,
     avance: &dyn Fn(Avance),
 ) -> R<Vec<u8>> {
@@ -299,19 +299,14 @@ fn con_tarjeta(
     }
     let medidas = Pagina::leer(&Pdf::abrir(d.contenido.clone())?, s.pagina)?.medidas();
     let (x, y, escala) = (s.x.into(), s.y.into(), s.escala.into());
-    let recuadro = Recuadro::ubicar(DISENO.formato, x, y, escala, medidas);
+    let recuadro = Recuadro::ubicar(diseno.formato, x, y, escala, medidas);
     let (red, raices, tsa) = (mundo::red(), mundo::raices()?, mundo::tsa());
     let opciones = Opciones {
         red: &red,
         raices: &raices,
         tsa: &tsa,
         razon: None,
-        aviso: Some(AvisoEnPagina {
-            diseno: &DISENO,
-            pagina: s.pagina,
-            recuadro,
-            mostrar_razon: false,
-        }),
+        aviso: Some(AvisoEnPagina { diseno, pagina: s.pagina, recuadro, mostrar_razon: false }),
         avance: Some(avance),
     };
     let (contenido, pin) = (d.contenido.clone(), firmar::pin(pin));

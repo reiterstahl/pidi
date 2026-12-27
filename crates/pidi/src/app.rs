@@ -3,12 +3,13 @@
 use crate::barra::{self, Barra, Estado};
 use crate::buscador;
 use crate::firmas::Firmante;
-use crate::panel_firma;
+use crate::lienzo::informar;
 use crate::preferencias::{self, Preferencias};
 use crate::tema::{self, PAPEL, Tono};
 use crate::textos;
 use crate::ventana::T_ESPERA;
-use pidi_nucleo::complemento::Edicion;
+use crate::{disenos, panel_firma};
+use pidi_nucleo::complemento::{Edicion, Medio};
 use pidi_nucleo::firmas::{Dictamen, Estado as Firma};
 use pidi_nucleo::vista::{
     self, Ajuste, Area, Disposicion, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes,
@@ -50,10 +51,15 @@ pub enum Accion {
     Certificado,
     Imprimir,
     Firmar,
-    /// El botón principal del panel de la firma.
+    /// El botón principal de la franja para firmar.
     SeguirFirma,
-    /// Con el teléfono en vez de la tarjeta, o al revés.
-    OtroMedio,
+    /// Con el teléfono o con la tarjeta.
+    ConMedio(Medio),
+    /// Muestra los diseños de la firma, o los esconde.
+    Disenos,
+    Diseno(usize),
+    /// Lo que se puede cambiar mientras se espera el teléfono.
+    OpcionesDeFirma,
     DejarDeFirmar,
     /// Hacia dónde, y si en vez de moverse cambia de tamaño.
     EmpujarAviso(i32, i32, bool),
@@ -128,7 +134,7 @@ pub struct App {
     gustos: Preferencias,
     /// Lo que hay debajo de la barra.
     libre: Area,
-    /// Lo que queda para la página: lo mismo, menos la franja de la firma.
+    /// Lo que queda para la página: lo mismo, menos la franja que haya.
     area: Area,
     /// Lo que dice la franja, si el documento trae una firma.
     firma: Option<barra::Firma>,
@@ -220,9 +226,9 @@ impl App {
     fn empezar(&mut self, apertura: Apertura, turno: u64) {
         (self.turno, self.apertura) = (turno, turno);
         self.frenar();
+        self.quitar_firma();
         self.decir_firma(None);
         self.olvidar_texto();
-        self.dejar_de_firmar();
         self.cerrado = None;
         let nombre = nombre_de(&apertura.ruta);
         self.titular(&nombre);
@@ -272,6 +278,8 @@ impl App {
             pedido = Pedido { pagina: d.pagina, ajuste: d.ajuste, posicion, ..pedido };
         }
         self.abrir_en(ruta.into(), pedido);
+        // Se sabe que está firmada: su franja ocupa el lugar de la otra sin esperar al documento.
+        self.decir_firma(Some(barra::Firma::comprobando()));
     }
 
     /// Prueba otra vez con el que pidió contraseña.
@@ -286,25 +294,36 @@ impl App {
         let cambia = self.firma.is_some() != firma.is_some();
         self.firma = firma;
         self.area = self.area_libre();
-        barra::decir_firma(self.firma.clone());
-        if self.barra.is_some() {
-            barra::poner_franja(self.hwnd, self.area.ancho as i32, self.area.ppp);
-            self.colocar_paneles();
-        }
+        self.poner_franja();
         if cambia || self.firma.is_some() {
             self.repintar();
         }
     }
 
-    /// Los que cuelgan de la barra.
+    /// Lo que se sabe de las firmas que ya tiene. Mientras se agrega otra, ese lugar es para eso.
+    fn poner_franja(&self) {
+        barra::decir_firma(self.firma.clone().filter(|_| !self.firmando()));
+        if self.barra.is_some() {
+            barra::poner_franja(self.hwnd, self.area.ancho as i32, self.area.ppp);
+            self.colocar_paneles();
+        }
+    }
+
+    /// Los que van debajo de la barra.
     pub fn colocar_paneles(&self) {
         let (ancho, arriba, ppp) = (self.area.ancho as i32, self.arriba(), self.area.ppp);
+        panel_firma::colocar(self.hwnd, ancho, ppp);
         buscador::colocar(self.hwnd, ancho, arriba, ppp);
-        panel_firma::colocar(self.hwnd, ancho, arriba, ppp);
+        disenos::colocar(self.hwnd, (ancho, self.area.alto as i32), arriba, ppp);
     }
 
     fn area_libre(&self) -> Area {
-        let franja = self.firma.as_ref().map_or(0, |_| barra::alto_franja(self.libre.ppp));
+        let Area { ancho, ppp, .. } = self.libre;
+        let franja = match () {
+            _ if self.firmando() => panel_firma::alto(self.hwnd, ancho as i32, ppp),
+            _ if self.firma.is_some() => barra::alto_franja(ppp),
+            _ => 0,
+        };
         self.libre.sin_franja(franja as u32)
     }
 
@@ -429,8 +448,13 @@ impl App {
         if area == self.libre || area.ancho == 0 || area.alto == 0 {
             return;
         }
-        self.frenar();
         self.libre = area;
+        self.hacer_lugar();
+    }
+
+    /// Cambió lo que queda para la página.
+    fn hacer_lugar(&mut self) {
+        self.frenar();
         self.area = self.area_libre();
         let area = self.area;
         let Some(d) = &self.doc else { return self.repintar() };
@@ -504,8 +528,9 @@ impl App {
             presentacion: self.gustos.presentacion,
             ajuste: d.ajuste,
             posicion,
-            area: self.libre,
-            franja: barra::alto_franja(self.libre.ppp) as u32,
+            // Firmando, la franja está aunque el documento no tenga ninguna firma.
+            area: if self.firmando() { self.area } else { self.libre },
+            franja: if self.firmando() { 0 } else { barra::alto_franja(self.libre.ppp) as u32 },
             tengo,
             alrededor: true,
         });
@@ -544,12 +569,7 @@ impl App {
             Respuesta::Abierto { turno, paginas, firmado, imprimible, copiable, edicion }
                 if turno >= self.apertura =>
             {
-                self.decir_firma(firmado.then(|| barra::Firma {
-                    tono: Tono::Neutro,
-                    texto: textos::comprobando().into(),
-                    detalle: String::new(),
-                    firmantes: Rc::default(),
-                }));
+                self.decir_firma(firmado.then(barra::Firma::comprobando));
                 if let Some(d) = &mut self.doc {
                     (d.paginas, d.imprimible, d.copiable) = (paginas, imprimible, copiable);
                     d.edicion = edicion;
@@ -697,6 +717,7 @@ impl App {
                     Ajuste::Pagina => barra::PAGINA,
                     _ => 0,
                 },
+                firmando: self.firmando(),
             },
             _ => Estado::default(),
         }
@@ -1089,21 +1110,6 @@ impl App {
                 RECT { left: 0, top: arriba, right: ancho, bottom: arriba + self.area.alto as i32 };
             FillRect(dc, &todo, t.pincel_fondo);
         }
-    }
-}
-
-fn informar(ancho: usize, alto: usize) -> BITMAPINFO {
-    BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: ancho as i32,
-            biHeight: -(alto as i32), // negativo: la primera fila es la de arriba
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
     }
 }
 

@@ -10,7 +10,7 @@ pub fn elegir_idioma(ingles: bool) {
     EN_INGLES.store(ingles, Ordering::Relaxed);
 }
 
-fn segun<T>(es: T, en: T) -> T {
+pub(crate) fn segun<T>(es: T, en: T) -> T {
     if EN_INGLES.load(Ordering::Relaxed) { en } else { es }
 }
 

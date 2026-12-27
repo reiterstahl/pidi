@@ -1,5 +1,6 @@
 //! Lo que Pidi recuerda entre una vez y otra, en `HKCU\\Software\\Pidi`.
 
+use pidi_nucleo::complemento::Medio;
 use pidi_nucleo::vista::Presentacion;
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -41,6 +42,26 @@ pub fn guardar(p: &Preferencias) {
     anotar(PRESENTACION, s.continua as u32 | (s.doble as u32) << 1);
     anotar(SUAVE, p.suave as u32);
     anotar(EFECTO, p.efecto as u32);
+}
+
+/// Con qué se firmó la última vez. Lo recuerda el complemento, que igual es quien decide: acá solo
+/// evita mostrar uno y cambiarlo enseguida por el otro.
+pub fn medio_de_firma() -> Medio {
+    let (mut b, mut largo) = ([0u16; 16], 32u32);
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Pidi\\Firma"),
+            w!("Medio"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(b.as_mut_ptr().cast()),
+            Some(&mut largo),
+        )
+    };
+    let n = b.iter().position(|&c| c == 0).unwrap_or(0);
+    let medio = String::from_utf16_lossy(&b[..n]).parse().ok();
+    medio.filter(|_| r.is_ok()).unwrap_or_default()
 }
 
 /// «Efectos de animación», en la configuración de Windows.

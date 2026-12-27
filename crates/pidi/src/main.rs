@@ -18,6 +18,8 @@ mod buscador;
 #[cfg(windows)]
 mod dinamico;
 #[cfg(windows)]
+mod disenos;
+#[cfg(windows)]
 mod firmador;
 #[cfg(windows)]
 mod firmas;

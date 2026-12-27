@@ -6,10 +6,11 @@
 
 use crate::firmas::Firmante;
 use crate::lienzo::Lienzo;
-use crate::panel_firma;
 use crate::tema::{self, ACENTO, Tono};
 use crate::textos;
-use std::cell::{Cell, RefCell};
+use crate::{firmador, panel_firma};
+use pidi_nucleo::complemento::DISENOS_MAXIMOS;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -22,7 +23,10 @@ use windows::core::{HSTRING, PCWSTR, w};
 /// Alto en píxeles a 96 ppp.
 const ALTO: i32 = 44;
 const ALTO_FRANJA: i32 = 36;
-pub const ANCHO_MINIMO: i32 = 660;
+const ANCHO_MINIMO: i32 = 660;
+/// Con el botón de firmar, que en una ventana angosta es solo su icono.
+const MINIMO_CON_FIRMA: i32 = 680;
+const DESDE_ENTERO: i32 = 744;
 
 pub const ABRIR: u16 = 1;
 pub const ANTERIOR: u16 = 2;
@@ -47,14 +51,23 @@ pub const CUENTA: u16 = 19;
 pub const PREVIO: u16 = 20;
 pub const PROXIMO: u16 = 21;
 pub const DEJAR: u16 = 22;
-/// Y lo que sigue, adentro del panel de la firma.
+/// Y lo que sigue, adentro de la franja para firmar.
 pub const PANEL_FIRMA: u16 = 23;
 pub const DICE: u16 = 24;
-pub const SEGUIR: u16 = 25;
-pub const OTRO_MEDIO: u16 = 26;
-pub const DESISTIR: u16 = 27;
+pub const CON_TELEFONO: u16 = 25;
+pub const CON_TARJETA: u16 = 26;
+pub const DISENO: u16 = 27;
+pub const OPCIONES: u16 = 28;
+pub const DESISTIR: u16 = 29;
+pub const SEGUIR: u16 = 30;
 /// A dónde lleva el enlace que está bajo el ratón.
-pub const LLEVA_A: u16 = 28;
+pub const LLEVA_A: u16 = 31;
+/// Empezar a firmar. Está en la barra si el complemento está instalado.
+pub const FIRMAR: u16 = 32;
+/// Los diseños de la firma, uno por botón, y el panel que los tiene.
+pub const PANEL_DISENOS: u16 = 33;
+pub const PRIMER_DISENO: u16 = 34;
+pub const ULTIMO_DISENO: u16 = PRIMER_DISENO + DISENOS_MAXIMOS as u16 - 1;
 
 /// Los controles de la barra, de izquierda a derecha.
 const DE_LA_BARRA: [u16; 11] =
@@ -81,10 +94,7 @@ fn boton(id: u16) -> Option<(&'static str, &'static str)> {
         PROXIMO => (t.resultado_siguiente, "↓"),
         DEJAR => (t.cerrar_busqueda, "×"),
         ENTRAR => (textos::entrar(), textos::entrar()),
-        SEGUIR | OTRO_MEDIO | DESISTIR => {
-            let dice = panel_firma::rotulo(id);
-            (dice, dice)
-        }
+        FIRMAR => (textos::firmar(), textos::firmar()),
         _ => return None,
     })
 }
@@ -99,10 +109,28 @@ thread_local! {
     static ESTADO: RefCell<Estado> = RefCell::default();
     static FIRMA: RefCell<Option<Firma>> = const { RefCell::new(None) };
     static LETRAS: Cell<Letras> = const { Cell::new(Letras::NINGUNA) };
+    /// Se está soltando el ratón sobre un botón.
+    static CON_RATON: Cell<bool> = const { Cell::new(false) };
+    static SE_FIRMA: OnceCell<bool> = const { OnceCell::new() };
+}
+
+/// Si está el complemento. Se mira una sola vez.
+fn se_firma() -> bool {
+    SE_FIRMA.with(|s| *s.get_or_init(|| firmador::instalado().is_some()))
+}
+
+/// Si lo que se está haciendo se pidió con el ratón, y no con el teclado.
+pub fn con_raton() -> bool {
+    CON_RATON.get()
+}
+
+/// Más angosta, los controles no entrarían.
+pub fn ancho_minimo() -> i32 {
+    if se_firma() { MINIMO_CON_FIRMA } else { ANCHO_MINIMO }
 }
 
 #[derive(Clone, Copy)]
-struct Letras {
+pub struct Letras {
     ppp: u32,
     normal: HFONT,
     fuerte: HFONT,
@@ -110,13 +138,64 @@ struct Letras {
     titulo: HFONT,
     firma: HFONT,
     detalle: HFONT,
+    grande: HFONT,
+    chica: HFONT,
+    chica_fuerte: HFONT,
+}
+
+/// Con qué se escribe en los paneles.
+#[derive(Clone, Copy)]
+pub enum Letra {
+    Normal,
+    Fuerte,
+    Grande,
+    Chica,
+    ChicaFuerte,
+}
+
+impl Letra {
+    fn suya(self) -> HFONT {
+        let l = LETRAS.get();
+        match self {
+            Self::Normal => l.normal,
+            Self::Fuerte => l.fuerte,
+            Self::Grande => l.grande,
+            Self::Chica => l.chica,
+            Self::ChicaFuerte => l.chica_fuerte,
+        }
+    }
 }
 
 impl Letras {
     const NINGUNA: Self = {
         let n = HFONT(std::ptr::null_mut());
-        Self { ppp: 0, normal: n, fuerte: n, signo: n, titulo: n, firma: n, detalle: n }
+        Self {
+            ppp: 0,
+            normal: n,
+            fuerte: n,
+            signo: n,
+            titulo: n,
+            firma: n,
+            detalle: n,
+            grande: n,
+            chica: n,
+            chica_fuerte: n,
+        }
     };
+
+    fn todas(&self) -> [HFONT; 9] {
+        [
+            self.normal,
+            self.fuerte,
+            self.signo,
+            self.titulo,
+            self.firma,
+            self.detalle,
+            self.grande,
+            self.chica,
+            self.chica_fuerte,
+        ]
+    }
 }
 
 /// Lo que muestra la barra.
@@ -129,12 +208,15 @@ pub struct Estado {
     pub hay_mas: bool,
     pub zoom: Option<u32>,
     pub elegido: u16,
+    /// Ya se está firmando: el botón descansa.
+    pub firmando: bool,
 }
 
 impl Estado {
     fn activo(&self, id: u16) -> bool {
         match id {
-            ABRIR | ENTRAR | DEJAR | SEGUIR | OTRO_MEDIO | DESISTIR => true,
+            ABRIR | ENTRAR | DEJAR => true,
+            FIRMAR => self.paginas > 0 && !self.firmando,
             ANTERIOR => self.pagina > 1,
             SIGUIENTE => self.hay_mas,
             _ => self.paginas > 0,
@@ -153,12 +235,37 @@ impl Estado {
     }
 }
 
+/// Los de la pantalla en la que está.
+pub fn ppp() -> u32 {
+    LETRAS.get().ppp.max(96)
+}
+
+pub fn a_medida(v: i32) -> i32 {
+    v * ppp() as i32 / 96
+}
+
 /// Cómo se ve un control según lo que se esté haciendo con él.
 #[derive(Clone, Copy, Default)]
-struct Toque {
-    encima: bool,
-    apretado: bool,
-    foco: bool,
+pub struct Toque {
+    pub encima: bool,
+    pub apretado: bool,
+    pub foco: bool,
+}
+
+impl Toque {
+    /// Al dibujar la ventana entera, solo se sabe si tiene el ratón encima.
+    pub fn suelto(c: HWND) -> Self {
+        Self { encima: !c.is_invalid() && ENCIMA.get() == c, ..Self::default() }
+    }
+
+    pub fn de(d: &DRAWITEMSTRUCT) -> Self {
+        let tiene = |e: ODS_FLAGS| d.itemState.0 & e.0 != 0;
+        Self {
+            encima: ENCIMA.get() == d.hwndItem,
+            apretado: tiene(ODS_SELECTED),
+            foco: tiene(ODS_FOCUS) && !tiene(ODS_NOFOCUSRECT),
+        }
+    }
 }
 
 pub struct Barra {
@@ -181,6 +288,14 @@ pub struct Firma {
     pub texto: String,
     pub detalle: String,
     pub firmantes: Rc<[Firmante]>,
+}
+
+impl Firma {
+    /// Tiene una, y todavía no se sabe más.
+    pub fn comprobando() -> Self {
+        let texto = textos::comprobando().into();
+        Self { tono: Tono::Neutro, texto, detalle: String::new(), firmantes: Rc::default() }
+    }
 }
 
 /// Cambia lo que dice la franja. Se ve en el próximo cuadro.
@@ -358,20 +473,8 @@ fn pintar_franja(dc: HDC, r: RECT, toque: Toque) {
     }
 }
 
-/// GDI no suaviza las líneas: se dibuja cuatro veces más grande y se reduce.
 fn pintar_icono(dc: HDC, x: i32, y: i32, lado: i32, tono: Tono, t: &tema::Franja) {
-    let n = lado * 4;
-    // Las medidas están en décimas, sobre un cuadro de 18.
-    let p = |x: i32, y: i32| POINT { x: x * n / 180, y: y * n / 180 };
-    unsafe {
-        let m = CreateCompatibleDC(Some(dc));
-        let mapa = CreateCompatibleBitmap(dc, n, n);
-        let pluma = CreatePen(PS_SOLID, 17 * n / 180, t.icono);
-        let antes = (SelectObject(m, mapa.into()), SelectObject(m, pluma.into()));
-        SelectObject(m, GetStockObject(NULL_BRUSH));
-        SetDCBrushColor(m, t.fondo);
-        let todo = RECT { left: 0, top: 0, right: n, bottom: n };
-        FillRect(m, &todo, HBRUSH(GetStockObject(DC_BRUSH).0));
+    trazar(dc, (x, y, lado), 17, t.icono, t.fondo, |m, p| unsafe {
         let (a, b) = (p(18, 18), p(162, 162));
         match tono {
             Tono::Verde => {
@@ -393,6 +496,42 @@ fn pintar_icono(dc: HDC, x: i32, y: i32, lado: i32, tono: Tono, t: &tema::Franja
                 _ = Arc(m, a.x, a.y, b.x, b.y, desde.x, desde.y, hasta.x, hasta.y);
             }
         }
+    });
+}
+
+/// Una lapicera.
+pub fn pintar_firma(dc: HDC, x: i32, y: i32, lado: i32, color: COLORREF, fondo: COLORREF) {
+    trazar(dc, (x, y, lado), 15, color, fondo, |m, p| unsafe {
+        let punta = [(27, 153), (36, 117), (120, 33), (133, 28), (147, 33), (152, 47), (147, 60)];
+        let vuelta = [(63, 144), (27, 153)];
+        let todos: Vec<POINT> = punta.into_iter().chain(vuelta).map(|(x, y)| p(x, y)).collect();
+        _ = Polyline(m, &todos);
+        _ = Polyline(m, &[p(108, 45), p(135, 72)]);
+    });
+}
+
+/// GDI no suaviza las líneas: se dibuja cuatro veces más grande y se reduce. `lugar` es la esquina y el
+/// lado. Las medidas de adentro, también la de la línea, están en décimas sobre un cuadro de 18.
+pub fn trazar(
+    dc: HDC,
+    (x, y, lado): (i32, i32, i32),
+    linea: i32,
+    color: COLORREF,
+    fondo: COLORREF,
+    dibujar: impl FnOnce(HDC, &dyn Fn(i32, i32) -> POINT),
+) {
+    let n = lado * 4;
+    let p = |x: i32, y: i32| POINT { x: x * n / 180, y: y * n / 180 };
+    unsafe {
+        let m = CreateCompatibleDC(Some(dc));
+        let mapa = CreateCompatibleBitmap(dc, n, n);
+        let pluma = CreatePen(PS_SOLID, linea * n / 180, color);
+        let antes = (SelectObject(m, mapa.into()), SelectObject(m, pluma.into()));
+        SelectObject(m, GetStockObject(NULL_BRUSH));
+        SetDCBrushColor(m, fondo);
+        let todo = RECT { left: 0, top: 0, right: n, bottom: n };
+        FillRect(m, &todo, HBRUSH(GetStockObject(DC_BRUSH).0));
+        dibujar(m, &p);
         SetStretchBltMode(dc, HALFTONE);
         _ = SetBrushOrgEx(dc, 0, 0, None);
         _ = StretchBlt(dc, x, y, lado, lado, Some(m), 0, 0, n, n, SRCCOPY);
@@ -407,7 +546,8 @@ fn pintar_icono(dc: HDC, x: i32, y: i32, lado: i32, tono: Tono, t: &tema::Franja
 pub fn control(padre: HWND, id: u16) -> HWND {
     let padre = match id {
         BUSCADO..=DEJAR => control(padre, PANEL),
-        DICE..=DESISTIR => control(padre, PANEL_FIRMA),
+        DICE..=SEGUIR => control(padre, PANEL_FIRMA),
+        PRIMER_DISENO..=ULTIMO_DISENO => control(padre, PANEL_DISENOS),
         _ => padre,
     };
     if padre.is_invalid() {
@@ -442,7 +582,7 @@ fn letra_de(pixeles: i32, peso: i32) -> HFONT {
 }
 
 /// Las letras para esa pantalla. Si es otra, los controles pasan a usarlas.
-fn letras(padre: HWND, ppp: u32) -> Letras {
+pub fn letras(padre: HWND, ppp: u32) -> Letras {
     let antes = LETRAS.get();
     if antes.ppp == ppp {
         return antes;
@@ -455,12 +595,15 @@ fn letras(padre: HWND, ppp: u32) -> Letras {
         titulo: letra(ppp, 18, 600),
         firma: letra_de(14 * ppp as i32 / 96, 600),
         detalle: letra_de(14 * ppp as i32 / 96, 400),
+        grande: letra_de(16 * ppp as i32 / 96, 600),
+        chica: letra_de(13 * ppp as i32 / 96, 400),
+        chica_fuerte: letra_de(13 * ppp as i32 / 96, 600),
     };
     LETRAS.set(l);
-    for id in ABRIR..=DESISTIR {
+    for id in ABRIR..=ULTIMO_DISENO {
         poner_letra(control(padre, id), id);
     }
-    for f in [antes.normal, antes.fuerte, antes.signo, antes.titulo, antes.firma, antes.detalle] {
+    for f in antes.todas() {
         unsafe { _ = DeleteObject(f.into()) };
     }
     l
@@ -508,10 +651,12 @@ pub fn crear_boton(padre: HWND, nombre: &str, id: u16) -> HWND {
 }
 
 /// Dónde va cada control a lo ancho de la ventana.
-fn lugares(ancho: i32, ppp: u32) -> [(u16, RECT); 11] {
+fn lugares(ancho: i32, ppp: u32) -> Vec<(u16, RECT)> {
     let k = |v: i32| v * ppp as i32 / 96;
     let total = ancho * 96 / ppp as i32;
-    let derecha = total - 8;
+    // El de firmar va en la punta, y corre a los demás.
+    let firmar = se_firma().then_some(if total < DESDE_ENTERO { 36 } else { 100 });
+    let derecha = total - 8 - firmar.map_or(0, |w| w + 10);
     // La navegación va al centro, pero sin tocar los grupos de los lados.
     let medio = (total / 2 - 106).clamp(150, (derecha - 254 - 222).max(150));
     [
@@ -527,18 +672,26 @@ fn lugares(ancho: i32, ppp: u32) -> [(u16, RECT); 11] {
         (ANCHO, derecha - 126, 62),
         (PAGINA, derecha - 62, 62),
     ]
+    .into_iter()
+    .chain(firmar.map(|w| (FIRMAR, derecha + 10, w)))
     .map(|(id, x, w)| {
         // El campo de una línea escribe pegado arriba: se le da justo el alto de la letra.
         let h = k(if id == CAMPO { 18 } else { 30 });
         let (x, y) = (k(x), (k(ALTO) - h) / 2);
         (id, RECT { left: x, top: y, right: x + k(w), bottom: y + h })
     })
+    .collect()
+}
+
+/// Los que tiene: el de firmar, solo si se puede.
+fn de_la_barra() -> impl Iterator<Item = u16> {
+    DE_LA_BARRA.into_iter().chain(se_firma().then_some(FIRMAR))
 }
 
 impl Barra {
     pub fn nueva(padre: HWND, ancho: i32, ppp: u32, estado: Estado) -> Self {
         letras(padre, ppp);
-        for id in DE_LA_BARRA {
+        for id in de_la_barra() {
             if let Some((nombre, _)) = boton(id) {
                 crear_boton(padre, nombre, id);
             }
@@ -551,7 +704,7 @@ impl Barra {
         let b = Self { padre };
         b.colocar(ancho, ppp);
         b.escribir();
-        for id in DE_LA_BARRA {
+        for id in de_la_barra() {
             mostrar_encima(control(padre, id));
         }
         b
@@ -579,7 +732,7 @@ impl Barra {
                 _ = SetWindowTextW(control(self.padre, id), &HSTRING::from(e.texto(id)));
             }
         }
-        for id in DE_LA_BARRA {
+        for id in de_la_barra() {
             let c = control(self.padre, id);
             if !matches!(id, TOTAL | ZOOM) {
                 if !e.activo(id) {
@@ -618,14 +771,41 @@ pub fn numero(padre: HWND) -> Option<usize> {
 
 /// Pasa el foco al control siguiente, o de vuelta a la página.
 pub fn tabular(padre: HWND, atras: bool) {
-    const ORDEN: [u16; 19] = [
-        ABRIR, BUSCAR, ANTERIOR, CAMPO, SIGUIENTE, ALEJAR, ACERCAR, ANCHO, PAGINA, FRANJA, CLAVE,
-        ENTRAR, BUSCADO, PREVIO, PROXIMO, DEJAR, SEGUIR, OTRO_MEDIO, DESISTIR,
+    const ORDEN: [u16; 22] = [
+        ABRIR,
+        BUSCAR,
+        ANTERIOR,
+        CAMPO,
+        SIGUIENTE,
+        ALEJAR,
+        ACERCAR,
+        ANCHO,
+        PAGINA,
+        FIRMAR,
+        FRANJA,
+        CLAVE,
+        ENTRAR,
+        BUSCADO,
+        PREVIO,
+        PROXIMO,
+        DEJAR,
+        CON_TELEFONO,
+        CON_TARJETA,
+        DISENO,
+        // Con los diseños a la vista, siguen al botón que los abre.
+        PRIMER_DISENO,
+        OPCIONES,
     ];
+    let orden = ORDEN.into_iter().flat_map(|id| match id {
+        PRIMER_DISENO => PRIMER_DISENO..=ULTIMO_DISENO,
+        // Los dos últimos.
+        OPCIONES => OPCIONES..=SEGUIR,
+        _ => id..=id,
+    });
     unsafe {
         let foco = GetFocus();
         let paradas: Vec<HWND> = std::iter::once(padre)
-            .chain(ORDEN.map(|id| control(padre, id)))
+            .chain(orden.map(|id| control(padre, id)))
             .filter(|&c| !c.is_invalid() && IsWindowEnabled(c).as_bool())
             .collect();
         let i = paradas.iter().position(|&c| c == foco).unwrap_or(0);
@@ -648,10 +828,7 @@ pub fn pintar(dc: HDC, padre: HWND, ancho: i32, ppp: u32, e: &Estado) {
     letras(padre, ppp);
     let t = tema::actual();
     let k = |v: i32| v * ppp as i32 / 96;
-    let toque = |id| {
-        let c = control(padre, id);
-        Toque { encima: !c.is_invalid() && ENCIMA.get() == c, ..Toque::default() }
-    };
+    let toque = |id| Toque::suelto(control(padre, id));
     let r = RECT { left: 0, top: 0, right: ancho, bottom: alto(ppp) };
     let barra = Lienzo::nuevo(dc, r, |dc| {
         unsafe { FillRect(dc, &r, t.pincel_barra) };
@@ -667,6 +844,7 @@ pub fn pintar(dc: HDC, padre: HWND, ancho: i32, ppp: u32, e: &Estado) {
         let r = lugar_franja(ancho, ppp);
         Lienzo::nuevo(dc, r, |dc| pintar_franja(dc, r, toque(FRANJA))).entregar(dc);
     }
+    panel_firma::pintar(dc, padre, ancho, ppp);
 }
 
 /// El borde de un campo para escribir, alrededor de su control.
@@ -678,7 +856,14 @@ pub fn marco(r: &RECT, ppp: u32) -> RECT {
 /// Dibuja la barra en ningún lado. La primera vez, Windows tarda en cargar las letras.
 pub fn ensayar(dc: HDC, padre: HWND, ancho: i32, ppp: u32) {
     let r = RECT { left: 0, top: 0, right: ancho, bottom: alto(ppp) };
-    let e = Estado { pagina: 1, paginas: 2, hay_mas: true, zoom: Some(100), elegido: PAGINA };
+    let e = Estado {
+        pagina: 1,
+        paginas: 2,
+        hay_mas: true,
+        zoom: Some(100),
+        elegido: PAGINA,
+        firmando: false,
+    };
     Lienzo::nuevo(dc, r, |dc| pintar(dc, padre, ancho, ppp, &e));
 }
 
@@ -696,12 +881,7 @@ pub fn redondo(dc: HDC, r: RECT, radio: i32, relleno: COLORREF, borde: COLORREF)
 
 /// Dibuja lo que Windows deja en manos de Pidi: los botones, los textos y la franja.
 pub fn pintar_control(d: &DRAWITEMSTRUCT) {
-    let tiene = |e: ODS_FLAGS| d.itemState.0 & e.0 != 0;
-    let toque = Toque {
-        encima: ENCIMA.get() == d.hwndItem,
-        apretado: tiene(ODS_SELECTED),
-        foco: tiene(ODS_FOCUS) && !tiene(ODS_NOFOCUSRECT),
-    };
+    let toque = Toque::de(d);
     let (id, r) = (d.CtlID as u16, d.rcItem);
     let l = Lienzo::nuevo(d.hDC, r, |dc| match id {
         FRANJA => pintar_franja(dc, r, toque),
@@ -748,9 +928,10 @@ fn pintar_pieza(dc: HDC, mut r: RECT, id: u16, e: &Estado, toque: Toque) {
     match id {
         CAMPO => modo = DT_CENTER | DT_SINGLELINE | DT_NOPREFIX,
         TOTAL | ZOOM => color = t.apagado,
+        FIRMAR => return pintar_firmar(dc, r, &dice, e.activo(id), toque),
         _ => {
             let (activo, elegido) = (e.activo(id), e.elegido == id);
-            let relleno = if toque.apretado || elegido || matches!(id, ENTRAR | SEGUIR) {
+            let relleno = if toque.apretado || elegido || id == ENTRAR {
                 t.elegido
             } else if toque.encima && activo {
                 t.encima
@@ -773,9 +954,57 @@ fn pintar_pieza(dc: HDC, mut r: RECT, id: u16, e: &Estado, toque: Toque) {
     texto(dc, &dice, fuente, color, &mut r, modo);
 }
 
-/// Un texto común de los paneles.
-pub fn escribir_texto(dc: HDC, s: &str, r: &mut RECT, modo: DRAW_TEXT_FORMAT) {
-    texto(dc, s, LETRAS.get().normal, tema::actual().texto, r, modo);
+/// El único botón con color: es lo que se vino a buscar. Sin lugar para el texto, queda el icono.
+fn pintar_firmar(dc: HDC, r: RECT, dice: &str, activo: bool, toque: Toque) {
+    let (t, l) = (tema::actual(), LETRAS.get());
+    let k = |v: i32| v * l.ppp as i32 / 96;
+    let (relleno, tinta) = match activo {
+        true if toque.encima || toque.apretado => (tema::ACENTO_ENCIMA, tema::TINTA),
+        true => (ACENTO, tema::TINTA),
+        false => (t.encima, t.borde),
+    };
+    redondo(dc, r, k(8), relleno, if toque.foco { t.texto } else { relleno });
+    let entero = r.right - r.left > k(60);
+    pintar_con_icono(dc, r, if entero { dice } else { "" }, Letra::Fuerte, tinta, |x, y, lado| {
+        pintar_firma(dc, x, y, lado, tinta, relleno)
+    });
+}
+
+/// Un icono y un texto, centrados juntos.
+pub fn pintar_con_icono(
+    dc: HDC,
+    r: RECT,
+    dice: &str,
+    letra: Letra,
+    tinta: COLORREF,
+    icono: impl FnOnce(i32, i32, i32),
+) {
+    let k = |v: i32| v * LETRAS.get().ppp as i32 / 96;
+    let lado = k(17);
+    let ancho = if dice.is_empty() { 0 } else { k(7) + medir(dc, dice, letra) };
+    let x = (r.left + r.right - lado - ancho) / 2;
+    icono(x, (r.top + r.bottom - lado) / 2, lado);
+    let mut caja = RECT { left: x + lado + k(7), ..r };
+    escribir(dc, dice, letra, tinta, &mut caja, DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+}
+
+/// Un texto de los paneles.
+pub fn escribir(
+    dc: HDC,
+    s: &str,
+    letra: Letra,
+    color: COLORREF,
+    r: &mut RECT,
+    modo: DRAW_TEXT_FORMAT,
+) {
+    texto(dc, s, letra.suya(), color, r, modo);
+}
+
+/// Cuánto ocupa en un renglón.
+pub fn medir(dc: HDC, s: &str, letra: Letra) -> i32 {
+    let mut r = RECT::default();
+    texto(dc, s, letra.suya(), COLORREF(0), &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    r.right
 }
 
 fn texto(dc: HDC, s: &str, f: HFONT, color: COLORREF, r: &mut RECT, modo: DRAW_TEXT_FORMAT) {
@@ -819,8 +1048,12 @@ extern "system" fn procedimiento_boton(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         },
         _ => {}
     }
+    if msg == WM_LBUTTONUP {
+        CON_RATON.set(true);
+    }
     let r = unsafe { CallWindowProcW(ORIGINAL.get(), h, msg, wp, lp) };
     if msg == WM_LBUTTONUP {
+        CON_RATON.set(false);
         // Después de un clic, el teclado vuelve a la página. El botón pudo haberse ido con el clic.
         unsafe {
             let ventana = GetAncestor(h, GA_ROOT);

@@ -2,13 +2,16 @@
 //! autoridad encendida no hay nada que probar.
 #![cfg(all(feature = "pruebas", target_os = "linux"))]
 
+use pidi_firma::dibujo::Aviso;
+use pidi_firma::disenos::{self, cual};
 use pidi_firma::firma::{Documento, Fallo, Intentos, destino_para, firmar, leer_tarjeta};
-use pidi_firma::{dibujo, textos};
+use pidi_firma::textos;
 use pidi_nucleo::complemento::Sitio;
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+const DISENO: usize = 0;
 const SITIO: Sitio = Sitio { pagina: 0, x: 60.0, y: 600.0, escala: 1.0 };
 
 struct Mesa(PathBuf);
@@ -43,7 +46,7 @@ impl Mesa {
 fn probar(ruta: &Path, pin: &str) -> Result<PathBuf, Fallo> {
     let (d, l) = (Documento::leer(ruta, None)?, leer_tarjeta()?);
     let destino = destino_para(ruta);
-    firmar(&d, &l, pin, SITIO, &destino, &|_| ()).map(|()| destino)
+    firmar(&d, &l, pin, &cual(DISENO), SITIO, &destino, &|_| ()).map(|()| destino)
 }
 
 #[test]
@@ -61,7 +64,8 @@ fn firma_y_no_toca_el_original() {
         assert_eq!(l.persona.nombre.to_uppercase(), "ANDREA MUÑOZ VEGA");
         assert_eq!(l.pin, Intentos::Todos);
         let (pasos, destino) = (RefCell::new(vec![]), destino_para(&ruta));
-        firmar(&d, &l, "123456", SITIO, &destino, &|a| pasos.borrow_mut().push(a)).unwrap();
+        firmar(&d, &l, "123456", &cual(DISENO), SITIO, &destino, &|a| pasos.borrow_mut().push(a))
+            .unwrap();
         assert!(!pasos.borrow().is_empty());
         assert!(pasos.borrow().iter().all(|&a| !textos::avance(Some(a)).is_empty()));
         assert_eq!(fs::read(&ruta).unwrap(), antes, "{nombre}");
@@ -104,20 +108,23 @@ fn si_no_se_puede_no_gasta_el_pin() {
     let (crt, guardado) = (m.0.join("tarjeta/firma.crt"), m.0.join("tarjeta/guardado.crt"));
     fs::copy(&crt, &guardado).unwrap();
     fs::copy(m.0.join("tarjeta/vecina.crt"), &crt).unwrap();
-    let r = firmar(&d, &l, "123456", SITIO, &destino_para(&ruta), &|_| ());
+    let r = firmar(&d, &l, "123456", &cual(DISENO), SITIO, &destino_para(&ruta), &|_| ());
     fs::rename(&guardado, &crt).unwrap();
     assert_eq!(r, Err(Fallo::OtraTarjeta));
 
     m.tarjeta("sin-tarjeta", Some(""));
     assert_eq!(leer_tarjeta().err(), Some(Fallo::SinTarjeta));
     assert_eq!(
-        firmar(&d, &l, "123456", SITIO, &destino_para(&ruta), &|_| ()),
+        firmar(&d, &l, "123456", &cual(DISENO), SITIO, &destino_para(&ruta), &|_| ()),
         Err(Fallo::SinTarjeta)
     );
     m.tarjeta("sin-tarjeta", None);
 
     let ocupado = m.copia("factura.pdf", "ocupado.pdf");
-    assert_eq!(firmar(&d, &l, "123456", SITIO, &ocupado, &|_| ()), Err(Fallo::YaExiste));
+    assert_eq!(
+        firmar(&d, &l, "123456", &cual(DISENO), SITIO, &ocupado, &|_| ()),
+        Err(Fallo::YaExiste)
+    );
     assert!(intactos());
 
     // El sello se pide después de firmar: acá sí se usó el PIN, pero no queda ninguna copia a medias.
@@ -134,7 +141,8 @@ fn dibuja_el_aviso() {
     let ruta = m.copia("factura.pdf", "aviso.pdf");
     let (d, l) = (Documento::leer(&ruta, None).unwrap(), leer_tarjeta().unwrap());
     let pdfium = std::env::var("PIDI_PRUEBA_PDFIUM").unwrap();
-    let (medidas, a) = dibujo::del_aviso(Path::new(&pdfium), &d, &l).unwrap();
+    let aviso = Aviso::con_tarjeta(&d, &l);
+    let (medidas, a) = aviso.dibujar(Path::new(&pdfium), DISENO).unwrap();
     assert_eq!((a.ancho, a.alto), ((medidas.0 * 4.0) as usize, (medidas.1 * 4.0) as usize));
     // Ocupa todo el recuadro: no queda papel a la vista en las esquinas.
     let punto = |x: usize, y: usize| &a.pixeles[(y * a.ancho + x) * 4..][..3];
@@ -145,4 +153,25 @@ fn dibuja_el_aviso() {
     let mut ppm = format!("P6 {} {} 255\n", a.ancho, a.alto).into_bytes();
     a.pixeles.as_chunks::<4>().0.iter().for_each(|p| ppm.extend([p[2], p[1], p[0]]));
     fs::write(m.0.join("aviso.ppm"), ppm).unwrap();
+    // Las muestras son los doce, en chico, y no hay dos iguales.
+    let antes = std::time::Instant::now();
+    let todas: Vec<_> =
+        (0..disenos::CUANTOS).map(|n| aviso.muestra(Path::new(&pdfium), n).unwrap()).collect();
+    println!("{} muestras en {:?}", todas.len(), antes.elapsed());
+    for (n, d) in todas.iter().enumerate() {
+        assert_eq!((d.ancho, d.alto), (399, 144));
+        assert!(!todas[..n].contains(d), "{n}");
+    }
+}
+
+/// Después los revisa pyHanko, como a los demás.
+#[test]
+fn firma_con_cualquier_diseno() {
+    let Some(m) = Mesa::nueva() else { return };
+    let l = leer_tarjeta().unwrap();
+    for n in 0..disenos::CUANTOS {
+        let ruta = m.copia("factura.pdf", &format!("diseno-{}.pdf", disenos::clave(n)));
+        let d = Documento::leer(&ruta, None).unwrap();
+        firmar(&d, &l, "123456", &cual(n), SITIO, &destino_para(&ruta), &|_| ()).unwrap();
+    }
 }

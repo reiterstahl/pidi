@@ -1,7 +1,8 @@
 //! El aviso de la firma, como imagen: lo que Pidi muestra mientras se elige dónde va.
 
-use crate::firma::{DISENO, Documento, Leida, huella};
-use esign_motor::aviso::{Datos, Momento, dibujar};
+use crate::disenos::{self, FORMATO};
+use crate::firma::{Documento, Leida, huella};
+use esign_motor::aviso::{Datos, Diseno, Momento, dibujar};
 use esign_motor::pdf::{Cambio, flujo, nuevo};
 use esign_motor::persona::Persona;
 use esign_motor::{R, ahora};
@@ -15,11 +16,13 @@ use std::path::Path;
 
 /// Más grande de lo que casi siempre se ve: achicarlo se nota menos que agrandarlo.
 const PIXELES_POR_PUNTO: f32 = 4.0;
+/// Para elegir entre todos se ven chicos.
+const DE_MUESTRA: f32 = 1.5;
 
 /// Un PDF de una página con solo el aviso, que ocupa todo el recuadro.
-fn pagina_suelta(datos: &Datos) -> R<Vec<u8>> {
-    let (ancho, alto) = DISENO.formato.medidas();
-    let mut objetos = dibujar(&DISENO, datos, 0).objetos(5)?;
+fn pagina_suelta(diseno: &Diseno, datos: &Datos) -> R<Vec<u8>> {
+    let (ancho, alto) = diseno.formato.medidas();
+    let mut objetos = dibujar(diseno, datos, 0).objetos(5)?;
     let pagina = format!(
         "<</Type /Page /Parent 2 0 R /MediaBox [0 0 {ancho} {alto}] /Contents 4 0 R \
          /Resources <</XObject <</Aviso 5 0 R>>>>>>"
@@ -45,49 +48,63 @@ fn sin_nombre(contenido: &[u8]) -> std::io::Result<File> {
     Ok(f)
 }
 
-fn pixeles(motor: &Motor, pdf: &[u8]) -> Result<Dibujo, Fallo> {
+fn pixeles(motor: &Motor, pdf: &[u8], escala: f32) -> Result<Dibujo, Fallo> {
     let f = sin_nombre(pdf).map_err(|e| Fallo::Lectura(e.to_string()))?;
     let mut d = motor.abrir_archivo(f, None)?;
     let (w, h) = d.hoja(0)?;
-    let medida = |v: f32| (v * PIXELES_POR_PUNTO).round() as i32;
-    let (ancho, alto, escala) = (medida(w), medida(h), PIXELES_POR_PUNTO);
+    let medida = |v: f32| (v * escala).round() as i32;
+    let (ancho, alto) = (medida(w), medida(h));
     let puesto = Puesto { pagina: 0, lugar: Encuadre { escala, x: 0, y: 0, ancho, alto } };
     let pieza = Pieza { pagina: 0, escala, x: 0, y: 0, ancho, alto };
     let m = d.dibujar(&puesto, &pieza, &|| false)?.ok_or(Fallo::Pagina(0))?;
     Ok(Dibujo { ancho: m.ancho, alto: m.alto, pixeles: m.pixeles })
 }
 
-/// Cómo se va a ver, con los datos de la tarjeta y la hora de ahora. La definitiva la pone la firma.
-pub fn del_aviso(pdfium: &Path, d: &Documento, leida: &Leida) -> R<((f32, f32), Dibujo)> {
-    dibujado(pdfium, d, &leida.persona, Momento::Firma(ahora()), &leida.cadena)
-}
+/// Lo que el aviso dice, y con eso se lo puede dibujar en cualquier diseño.
+#[derive(Clone)]
+pub struct Aviso(Datos);
 
-/// Lo mismo, para firmar con el teléfono: con lo que escribió la persona.
-pub fn para_telefono(pdfium: &Path, d: &Documento, p: &Persona) -> R<((f32, f32), Dibujo)> {
-    // La misma cadena que pone el motor al preparar la copia.
-    let cadena = ["Raíz nacional de Costa Rica", "Política persona física", "CA SINPE"];
-    dibujado(pdfium, d, p, Momento::Solicitud(ahora()), &cadena.map(String::from))
-}
+impl Aviso {
+    /// Con los datos de la tarjeta y la hora de ahora. La definitiva la pone la firma.
+    pub fn con_tarjeta(d: &Documento, leida: &Leida) -> Self {
+        Self::nuevo(d, &leida.persona, Momento::Firma(ahora()), leida.cadena.clone())
+    }
 
-fn dibujado(
-    pdfium: &Path,
-    d: &Documento,
-    persona: &Persona,
-    momento: Momento,
-    cadena: &[String],
-) -> R<((f32, f32), Dibujo)> {
-    let datos = Datos {
-        nombre: persona.nombre.clone(),
-        identificacion: persona.identificacion.clone(),
-        tipo: persona.tipo.clone(),
-        huella: huella(d),
-        momento,
-        razon: String::new(),
-        cadena: cadena.to_vec(),
-        muestra: false,
-    };
-    let motor = Motor::cargar(pdfium).map_err(|e| format!("{e:?}"))?;
-    let dibujo = pixeles(&motor, &pagina_suelta(&datos)?).map_err(|e| format!("{e:?}"))?;
-    let (ancho, alto) = DISENO.formato.medidas();
-    Ok(((ancho as f32, alto as f32), dibujo))
+    /// Lo mismo, para firmar con el teléfono: con lo que escribió la persona.
+    pub fn con_telefono(d: &Documento, p: &Persona) -> Self {
+        // La misma cadena que pone el motor al preparar la copia.
+        let cadena = ["Raíz nacional de Costa Rica", "Política persona física", "CA SINPE"];
+        Self::nuevo(d, p, Momento::Solicitud(ahora()), cadena.map(String::from).to_vec())
+    }
+
+    fn nuevo(d: &Documento, p: &Persona, momento: Momento, cadena: Vec<String>) -> Self {
+        Self(Datos {
+            nombre: p.nombre.clone(),
+            identificacion: p.identificacion.clone(),
+            tipo: p.tipo.clone(),
+            huella: huella(d),
+            momento,
+            razon: String::new(),
+            cadena,
+            muestra: false,
+        })
+    }
+
+    /// Como se va a ver sobre la página, con lo que mide en puntos.
+    pub fn dibujar(&self, pdfium: &Path, diseno: usize) -> R<((f32, f32), Dibujo)> {
+        let (ancho, alto) = FORMATO.medidas();
+        Ok(((ancho as f32, alto as f32), self.a_escala(pdfium, diseno, PIXELES_POR_PUNTO)?))
+    }
+
+    /// En chico, para elegirlo.
+    pub fn muestra(&self, pdfium: &Path, diseno: usize) -> R<Dibujo> {
+        self.a_escala(pdfium, diseno, DE_MUESTRA)
+    }
+
+    fn a_escala(&self, pdfium: &Path, diseno: usize, escala: f32) -> R<Dibujo> {
+        let pdf = pagina_suelta(&disenos::cual(diseno), &self.0)?;
+        // Uno a la vez: quien necesite otro espera solo por este.
+        let motor = Motor::cargar(pdfium).map_err(|e| format!("{e:?}"))?;
+        pixeles(&motor, &pdf, escala).map_err(|e| format!("{e:?}").into())
+    }
 }

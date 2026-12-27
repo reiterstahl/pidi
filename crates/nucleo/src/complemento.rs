@@ -11,6 +11,8 @@ use std::time::UNIX_EPOCH;
 pub const ESCALAS: (f32, f32) = (0.6, 2.0);
 /// Ningún dibujo del aviso se acerca a esto.
 const PIXELES_MAXIMOS: usize = 16 << 20;
+/// Cuántos diseños del aviso se pueden ofrecer.
+pub const DISENOS_MAXIMOS: usize = 12;
 
 /// Con qué contenido se abrió un archivo. Si después es otro, no es lo que la persona leyó.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,8 +128,14 @@ pub enum Orden {
     Leer,
     /// Firmar con otra cosa.
     Con(Medio),
+    /// Dibujar el aviso con ese diseño, contando desde cero en el orden de `Noticia::Disenos`.
+    Diseno(usize),
     /// Firmar con el aviso ahí.
     Firmar(Sitio),
+    /// Mostrar su ventana mientras se espera el teléfono: corregir los datos, enviarla otra vez.
+    Opciones,
+    /// Dejar de esperar. El aviso sigue donde estaba.
+    Desistir,
 }
 
 /// El aviso ya dibujado, en BGRA y opaco.
@@ -176,13 +184,28 @@ impl Dibujo {
     }
 }
 
+impl Dibujo {
+    /// Los píxeles vienen después del renglón que dice cuánto mide.
+    fn leer(r: &mut impl Read, ancho: &str, alto: &str) -> io::Result<Self> {
+        let (ancho, alto): (usize, usize) = (valor(ancho)?, valor(alto)?);
+        let total = ancho.checked_mul(alto).filter(|t| (1..=PIXELES_MAXIMOS).contains(t));
+        let mut pixeles = vec![0; total.ok_or_else(mal)? * 4];
+        r.read_exact(&mut pixeles)?;
+        Ok(Self { ancho, alto, pixeles })
+    }
+}
+
 /// Lo que el complemento cuenta.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Noticia {
     /// Con qué va a firmar. Es lo primero que dice, y lo repite si cambia.
     Medio(Medio),
-    /// Ya sabe quién firma. El aviso mide eso en puntos.
-    Aviso { medidas: (f32, f32), dibujo: Dibujo },
+    /// Cómo se llaman los diseños que hay.
+    Disenos(Vec<String>),
+    /// Ya sabe quién firma. El aviso mide eso en puntos, y está hecho con ese diseño.
+    Aviso { diseno: usize, medidas: (f32, f32), dibujo: Dibujo },
+    /// Cómo se vería con ese diseño, en chico. Van llegando después del aviso.
+    Muestra { diseno: usize, dibujo: Dibujo },
     /// No se puede seguir. `insistir` si vale la pena probar otra vez.
     Problema { texto: String, insistir: bool },
     /// La persona cerró la ventana del complemento sin firmar.
@@ -221,11 +244,19 @@ fn medida(s: &str) -> io::Result<f32> {
     valor(s).and_then(|n: f32| if n.is_finite() { Ok(n) } else { Err(mal()) })
 }
 
+/// El número de un diseño.
+fn diseno(s: &str) -> io::Result<usize> {
+    valor(s).and_then(|n| if n < DISENOS_MAXIMOS { Ok(n) } else { Err(mal()) })
+}
+
 impl Orden {
     pub fn escribir(&self, w: &mut impl Write) -> io::Result<()> {
         match self {
             Self::Leer => writeln!(w, "leer")?,
             Self::Con(m) => writeln!(w, "con\t{}", m.nombre())?,
+            Self::Diseno(n) => writeln!(w, "diseno\t{n}")?,
+            Self::Opciones => writeln!(w, "opciones")?,
+            Self::Desistir => writeln!(w, "desistir")?,
             Self::Firmar(s) => writeln!(w, "firmar\t{}\t{}\t{}\t{}", s.pagina, s.x, s.y, s.escala)?,
         }
         w.flush()
@@ -237,6 +268,9 @@ impl Orden {
         Ok(Some(match campos[..] {
             ["leer"] => Self::Leer,
             ["con", medio] => Self::Con(valor(medio)?),
+            ["diseno", n] => Self::Diseno(diseno(n)?),
+            ["opciones"] => Self::Opciones,
+            ["desistir"] => Self::Desistir,
             ["firmar", pagina, x, y, escala] => Self::Firmar(Sitio {
                 pagina: valor(pagina)?,
                 x: medida(x)?,
@@ -252,8 +286,16 @@ impl Noticia {
     pub fn escribir(&self, w: &mut impl Write) -> io::Result<()> {
         match self {
             Self::Medio(m) => writeln!(w, "medio\t{}", m.nombre())?,
-            Self::Aviso { medidas: (a, b), dibujo: d } => {
-                writeln!(w, "aviso\t{a}\t{b}\t{}\t{}", d.ancho, d.alto)?;
+            Self::Disenos(nombres) => {
+                let nombres: Vec<String> = nombres.iter().map(|n| campo(n)).collect();
+                writeln!(w, "disenos\t{}", nombres.join("\t"))?
+            }
+            Self::Aviso { diseno, medidas: (a, b), dibujo: d } => {
+                writeln!(w, "aviso\t{diseno}\t{a}\t{b}\t{}\t{}", d.ancho, d.alto)?;
+                w.write_all(&d.pixeles)?;
+            }
+            Self::Muestra { diseno, dibujo: d } => {
+                writeln!(w, "muestra\t{diseno}\t{}\t{}", d.ancho, d.alto)?;
                 w.write_all(&d.pixeles)?;
             }
             Self::Problema { texto, insistir } => {
@@ -270,16 +312,19 @@ impl Noticia {
         let campos: Vec<&str> = campos.iter().map(String::as_str).collect();
         Ok(Some(match campos[..] {
             ["medio", medio] => Self::Medio(valor(medio)?),
-            ["aviso", a, b, ancho, alto] => {
-                let medidas = (medida(a)?, medida(b)?);
-                let (ancho, alto): (usize, usize) = (valor(ancho)?, valor(alto)?);
-                let total = ancho.checked_mul(alto).filter(|t| (1..=PIXELES_MAXIMOS).contains(t));
-                let mut pixeles = vec![0; total.ok_or_else(mal)? * 4];
-                r.read_exact(&mut pixeles)?;
+            ["disenos", ref nombres @ ..] if nombres.len() <= DISENOS_MAXIMOS => {
+                Self::Disenos(nombres.iter().map(|n| n.to_string()).collect())
+            }
+            ["aviso", n, a, b, ancho, alto] => {
+                let (diseno, medidas) = (diseno(n)?, (medida(a)?, medida(b)?));
+                let dibujo = Dibujo::leer(r, ancho, alto)?;
                 if medidas.0 <= 0.0 || medidas.1 <= 0.0 {
                     return Err(mal());
                 }
-                Self::Aviso { medidas, dibujo: Dibujo { ancho, alto, pixeles } }
+                Self::Aviso { diseno, medidas, dibujo }
+            }
+            ["muestra", n, ancho, alto] => {
+                Self::Muestra { diseno: diseno(n)?, dibujo: Dibujo::leer(r, ancho, alto)? }
             }
             ["problema", insistir, texto] => {
                 Self::Problema { texto: texto.into(), insistir: valor(insistir)? }
@@ -301,6 +346,9 @@ mod pruebas {
             Orden::Leer,
             Orden::Con(Medio::Telefono),
             Orden::Con(Medio::Tarjeta),
+            Orden::Diseno(11),
+            Orden::Opciones,
+            Orden::Desistir,
             Orden::Firmar(Sitio { pagina: 7, x: 0.1, y: 612.75, escala: 1.333_333_4 }),
         ];
         let mut b = vec![];
@@ -316,10 +364,13 @@ mod pruebas {
         let noticias = [
             Noticia::Medio(Medio::default()),
             Noticia::Medio(Medio::default().otro()),
+            Noticia::Disenos(vec!["Roseta".into(), "Línea".into()]),
             Noticia::Aviso {
+                diseno: 1,
                 medidas: (266.0, 96.0),
-                dibujo: Dibujo { ancho: 3, alto: 2, pixeles },
+                dibujo: Dibujo { ancho: 3, alto: 2, pixeles: pixeles.clone() },
             },
+            Noticia::Muestra { diseno: 0, dibujo: Dibujo { ancho: 2, alto: 3, pixeles } },
             Noticia::Problema { texto: "Sin tarjeta: ñandú".into(), insistir: true },
             Noticia::Desistio,
             Noticia::Firmado(r"C:\Año 2026\contrato «uno»-firmado.pdf".into()),
@@ -368,6 +419,8 @@ mod pruebas {
             "",
             "otra\n",
             "con\tfax\n",
+            "diseno\t12\n",
+            "diseno\t-1\n",
             "firmar\t1\n",
             "firmar\t1\tNaN\t0\t1\n",
             "firmar\t-1\t0\t0\t1\n",
@@ -377,10 +430,13 @@ mod pruebas {
             assert!(if s.is_empty() { matches!(r, Ok(None)) } else { r.is_err() }, "{s:?}");
         }
         for s in [
-            "aviso\t1\t1\t99999999\t99999999\n",
-            "aviso\t1\t1\t0\t5\n",
-            "aviso\t0\t1\t1\t1\n    ",
-            "aviso\t1\t1\t2\t2\ncorto",
+            "aviso\t0\t1\t1\t99999999\t99999999\n",
+            "aviso\t0\t1\t1\t0\t5\n",
+            "aviso\t0\t0\t1\t1\t1\n    ",
+            "aviso\t0\t1\t1\t2\t2\ncorto",
+            "aviso\t12\t1\t1\t1\t1\n    ",
+            "muestra\t0\t2\t2\ncorto",
+            "disenos\t1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12\t13\n",
             "firmado\n",
         ] {
             assert!(Noticia::leer(&mut s.as_bytes()).is_err(), "{s:?}");
