@@ -20,6 +20,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Las imágenes de Docker y lo compilado no caben en el disco del equipo de GitHub. Esto viene instalado y no se usa.
+      - name: Hacer lugar
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
       - name: Compilar, pruebas, clippy y formato
         run: |
           docker build -q --target probar -t pidi-probar tools >/dev/null & imagen=$!
@@ -28,7 +33,7 @@ jobs:
       - name: Pruebas compiladas para Windows, en Wine
         run: tools/probar-exe.sh
       - name: Usar Pidi en Wine
-        run: tools/probar-wine.sh
+        run: df -h / | tail -1; tools/probar-wine.sh
       - name: Guardar las capturas si algo falló
         if: failure()
         uses: actions/upload-artifact@v4
