@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Compila el complemento de firma. Va después de compilar.sh.
+# Compila el complemento de firma. Usa lo que deja compilar.sh, que lo llama antes de armar el instalador.
 #   --pruebas   el que acepta una tarjeta y una autoridad de mentira, en .cache/firma-pruebas. Nunca se entrega.
-#   sin nada    el de verdad, en dist/firma, y dist/Pidi-x-eSign-<versión>.zip con Pidi y el complemento juntos.
+#   sin nada    el de verdad, en dist/firma, para el instalador, y dist/Pidi-x-eSign-<versión>.zip con Pidi y el complemento juntos.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 W=x86_64-pc-windows-gnu; hecho=target/$W/release

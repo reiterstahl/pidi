@@ -11,9 +11,9 @@ A simple PDF reader for Windows with one obsession: showing your page *now*.
 
 Sibling of **[Zas](https://github.com/reiterstahl/zas)**, the image viewer.
 
-**[⬇ Download Pidi 1.0.1 for Windows (.exe, 3.5 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Instalar-Pidi-1.0.1.exe)**
+**[⬇ Download Pidi 1.1.0 for Windows (.exe, 5.8 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.1.0/Instalar-Pidi-1.1.0.exe)**
 
-**[pidi.centeran.com](https://pidi.centeran.com/)** · [Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Pidi-portable-1.0.1.zip)
+**[pidi.centeran.com](https://pidi.centeran.com/)** · [Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.1.0/Pidi-portable-1.1.0.zip)
 
 **English** · [Español](README.es.md)
 
@@ -52,8 +52,8 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 **If it doesn't help you read the page, it stays out.**
 
 - Open, read, find, copy, zoom, print, close. That's all.
-- No editing, no accounts, no cloud.
-- Your documents never leave your computer. Pidi only goes online to [confirm a digital signature](#digital-signatures). It doesn't look for new versions on its own either: the last line of the menu opens a page that tells you, and your version stays in the browser.
+- No editing, no accounts, no cloud. [Signing](#signing-documents) is a separate add-on: if you don't install it, Pidi never brings it up.
+- Your documents never leave your computer. Pidi only goes online to [confirm a digital signature](#digital-signatures) or, if you install the add-on, to [sign](#signing-documents). It doesn't look for new versions on its own either: the last line of the menu opens a page that tells you, and your version stays in the browser.
 - Nothing may delay the first page. Not even our own logo.
 
 ## Features
@@ -71,6 +71,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 - **Long documents:** jump to any page. The file is read in parts instead of being loaded whole.
 - **Any page:** different sizes in the same document, rotated pages and filled-in forms.
 - **Digital signatures:** if the document is signed, a strip tells you who signed it and whether anything changed since, and a click opens the certificate. [What each color means](#digital-signatures).
+- **Signing, if you want it:** with Costa Rica's digital signature, on a card or on your phone. [It's optional](#signing-documents).
 - **Passwords:** if a document has one, Pidi asks for it in the same window. It is never saved.
 - **Clear errors:** a missing or damaged file gets an explanation, and you can open another one right away.
 - **Light or dark, in English or Spanish**, following Windows.
@@ -80,12 +81,12 @@ Scanned documents are images: there is no text to find or copy in them, and Pidi
 
 ## Status
 
-**Version 1.0.1**, for 64-bit Windows 10 or later. It has been tried on a Windows 11 PC, on Windows Server and under Wine.
+**Version 1.1.0**, for 64-bit Windows 10 or later. It has been tried on a Windows 11 PC, on Windows Server and under Wine.
 
 There are two downloads in [Releases](https://github.com/reiterstahl/pidi/releases):
 
-- **[Installer](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Instalar-Pidi-1.0.1.exe)**: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it: when the installer finishes, or later with a right-click.
-- **[Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Pidi-portable-1.0.1.zip)**: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
+- **[Installer](https://github.com/reiterstahl/pidi/releases/download/v1.1.0/Instalar-Pidi-1.1.0.exe)**: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it: when the installer finishes, or later with a right-click. A checkbox, off by default, adds [document signing](#signing-documents).
+- **[Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.1.0/Pidi-portable-1.1.0.zip)**: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark. Signing is not included.
 
 The installer is not code-signed, so SmartScreen may show a warning: "More info", then "Run anyway".
 
@@ -128,6 +129,21 @@ A document with no signature shows nothing. If it has one, Pidi checks it after 
 - **Long-term signatures** carry certificates, revocation lists and a timestamp after the signature. Pidi recognizes them and the strip stays green. If anything else was added, it shows in amber.
 - Only digital signatures count. A picture of a signature proves nothing, and Pidi doesn't point it out.
 
+## Signing documents
+
+This is an optional add-on for people who have Costa Rica's digital signature. You choose it when installing; to add or remove it later, run the installer again. You don't need to install [eSign](https://github.com/reiterstahl/esign): its engine is already inside.
+
+1. Press **Sign** in the toolbar.
+2. Choose **card** or **phone** and one of the twelve designs for the visible signature, then drag it into place.
+3. Press **Sign here**. With the card, type your PIN; with the phone, approve the signature in GAUDI.
+
+- **A signed copy is saved.** The original is not touched.
+- **What you need:** for the card, the reader and the Firma Digital software you already use; for the phone, the Central Bank's GAUDI Agent.
+- **Your PIN** goes straight to the card. It isn't saved, and Pidi never retries it on its own.
+- **What is shared:** with the card, the timestamp and the certificate's status are requested online, but the document stays on your computer. With the phone, the copy is handed to the GAUDI Agent, which does the signing.
+- **What it remembers:** your ID number, your name and the last design, only in your Windows user account. Removing the add-on erases them.
+- **What it can't do yet:** sign password-protected documents, or use the phone to add a signature to a document that already has one.
+
 ## How it is built to be fast
 
 These are design choices. How much each one helps still has to be measured.
@@ -146,7 +162,7 @@ These are design choices. How much each one helps still has to be measured.
 - It uses a PDFium build without V8 or XFA: the JavaScript inside a PDF has nothing to run on.
 - An unsigned document never causes a connection. A signed one causes [only what is needed](#digital-signatures).
 - A document cannot open anything by itself. A link opens only when you click it, only if it is a web page, an e-mail address or another page of the same document, and Pidi shows first where it goes.
-- Pidi never writes to your documents.
+- Pidi never writes to your documents. Signing saves a copy.
 - A password stays in memory only, and only while the document is open.
 - If the author doesn't allow copying or printing, Pidi respects it.
 - Its optional timing log never includes the path or the contents of a document.
@@ -168,7 +184,8 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, a document with a password, and pages of different sizes and rotations | Pass on Windows Server. Also tried on paper |
 | Flicker | Records every frame on screen while opening: none half drawn | Pass over 54 openings on Windows 11. On Windows Server with no graphics card, about 6 in 100 show one, the same as 0.3.1 |
 | Smooth movement | Measures how often a frame comes out while the wheel turns, at 4K and 240 Hz | Median of 4.2 ms, one for every screen frame |
-| Installer | Installs, opens a PDF by file type, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine and on Windows Server |
+| Signing | With a made-up card and a made-up GAUDI: the twelve designs, a wrong PIN, cancelling and signing twice. Another program, pyHanko, validates the result | Pass on Linux, under Wine and on Windows Server. Also tried with a real card and a real phone |
+| Installer | Installs, opens a PDF by file type, adds and removes signing, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine and on Windows Server |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |
 | Real Windows | Opens, navigates, zooms, maximizes and closes on Windows 11, at 4K and 150% scaling | Passes |
 
@@ -193,7 +210,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | `crates/nucleo` | Core: PDFium, its worker thread and page layout. Independent of the operating system |
 | `crates/pidi` | The Windows reader |
 | `crates/medidor` | The benchmark tool |
-| `complementos` | Optional add-ons, built separately. In progress: signing with a Costa Rican digital signature card, using the [eSign](https://github.com/reiterstahl/esign) engine |
+| `complementos` | Optional parts, built separately: signing with Costa Rica's digital signature, using the [eSign](https://github.com/reiterstahl/esign) engine |
 | `muestras` | Sample PDFs, made up and free to redistribute |
 | `instalador` | Installer script |
 | `arte` | Logo, icon and animation |
@@ -228,6 +245,8 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Searching and selecting text
 - [x] Interface in English
 - [x] Default reader
+- [x] Following links
+- [x] Signing with Costa Rica's digital signature, as an add-on
 - [ ] Copying text with its formatting
 - [ ] macOS version
 

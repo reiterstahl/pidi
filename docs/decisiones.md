@@ -151,7 +151,7 @@ El de Windows: español si está en español, y si no, inglés. Sin opción en e
 
 ## Versiones nuevas
 
-Igual que en Zas: el último renglón del menú dice qué versión es y abre `pidi.centeran.com/version/#1.0.1` en el navegador. La página compara y avisa. Pidi no se conecta ni busca solo, y lo que va después del `#` el navegador no lo manda. La última versión se anota a mano en `pidi-web` (`src/textos.js`) al publicar cada una.
+Igual que en Zas: el último renglón del menú dice qué versión es y abre `pidi.centeran.com/version/#1.1.0` en el navegador. La página compara y avisa. Pidi no se conecta ni busca solo, y lo que va después del `#` el navegador no lo manda. La última versión se anota a mano en `pidi-web` (`src/textos.js`) al publicar cada una.
 
 ## Lector predeterminado
 
@@ -163,8 +163,9 @@ La página entera, salvo que quede por debajo del 70 %: entonces, todo el ancho.
 
 ## Pidi x eSign: firmar es un complemento aparte
 
-Está en `complementos/`, sin publicar en ninguna versión todavía. Pidi sigue siendo un lector: si `firma\pidi-firma.exe` no está a su lado, no hay botón en la barra, ni renglón en el menú, ni nada nuevo que se ejecute al abrir.
+Está en `complementos/` y sale con la 1.1.0. Pidi sigue siendo un lector: si `firma\pidi-firma.exe` no está a su lado, no hay botón en la barra, ni renglón en el menú, ni nada nuevo que se ejecute al abrir.
 
+- **Se instala con una casilla del mismo instalador,** sin marcar. La alternativa era un instalador aparte, pero obligaba a mantener dos versiones que se entiendan entre sí. El costo es que la descarga pasa de 3,7 a 5,8 MB para todos; quien no marca la casilla queda con los mismos archivos de siempre. Al actualizar se conserva lo que había; `/FIRMA` y `/SINFIRMA` hacen lo mismo sin ventanas. Al quitarlo se borra también lo que recordaba. La versión portable no lo trae.
 - **Otro programa y otro workspace.** El motor de eSign trae unas 150 bibliotecas y pesa seis veces lo que Pidi. Así no entran a su `Cargo.lock`, no lo hacen más lento y un problema al firmar no se lleva el documento que se está leyendo.
 - **El motor es el de eSign, sin copiarlo:** una dependencia fijada a un commit. Sus errores son textos; `Fallo::de` reconoce los que Pidi explica con palabras propias, y si alguno cambia, cae en el mensaje general.
 - **El PIN no pasa por Pidi.** Lo pide una ventana del complemento, que cuelga de la de Pidi. Se manda una sola vez a la tarjeta por cada «Firmar», nunca se repite solo, y se borra de la memoria.
@@ -191,4 +192,4 @@ El agente es un programa del Banco Central que firma archivos. No tiene una mane
 - **La copia pierde las etiquetas de accesibilidad,** como en eSign: el agente las toca después de firmar y Acrobat lo cuenta como un cambio. El original las conserva.
 - **En las pruebas, `autoridad.py` hace de agente.** Lo que no se puede probar así es la entrega al agente verdadero: eso lo tiene que hacer una persona. El 27/12/2026 funcionó, con un teléfono de verdad.
 
-Falta: los PDF con contraseña, el diseño propio («Mi firma») y un instalador para el complemento.
+Falta: los PDF con contraseña y el diseño propio («Mi firma»).

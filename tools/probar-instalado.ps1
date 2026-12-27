@@ -27,6 +27,8 @@ Anota "abren un PDF: $([Asociados]::De('.pdf') -join ', '); el de siempre: $([As
 Exige ([Asociados]::De('.pdf') -contains 'Pidi') 'sale en «Abrir con»'
 Exige ((Get-ItemProperty 'HKCU:\Software\RegisteredApplications').Pidi -eq 'Software\Pidi\Capabilities') 'está en la lista de aplicaciones predeterminadas'
 $pidi = "$env:LOCALAPPDATA\Programs\Pidi\pidi.exe"
+$firma = "$env:LOCALAPPDATA\Programs\Pidi\firma\pidi-firma.exe"
+Exige (-not (Test-Path $firma)) 'la firma no se instala si no se pide'
 Abre "$muestras\factura.pdf"; Tecla 0x5D; Start-Sleep -Milliseconds 300; Foto 18-menu-instalado; Tecla 0x1B; Cierra
 # Quien ya tiene un lector lo cambia en la Configuración: Windows no le deja hacerlo a un programa. En
 # este equipo descartable se intenta borrar la elección, para que quede como uno donde nadie eligió.
@@ -46,8 +48,12 @@ Exige ([W]::Titulo($h) -eq 'Con doble clic, ñandú 東京.pdf - Pidi') 'la asoc
 Exige ((Magenta) -gt 50) 'y se ve la página'; Foto 19-doble-clic
 if ($elegido) { Tecla 0x5D; Start-Sleep -Milliseconds 300; Foto 20-menu-predeterminado; Tecla 0x1B }
 # Actualizar con Pidi abierto, y desinstalar.
-$otra = Start-Process "$Carpeta\Instalar-Pidi-$Version.exe" -ArgumentList '/S' -PassThru -Wait
+$otra = Start-Process "$Carpeta\Instalar-Pidi-$Version.exe" -ArgumentList '/S /FIRMA' -PassThru -Wait
 Exige ($otra.ExitCode -eq 0 -and (Ventana) -eq 0) 'actualizar cierra Pidi y termina bien'
+Exige (Test-Path $firma) 'y suma la firma si se la pide'
+Abre "$muestras\factura.pdf"; Foto 21-con-firma; Cierra
+Start-Process "$Carpeta\Instalar-Pidi-$Version.exe" -ArgumentList '/S' -Wait
+Exige (Test-Path $firma) 'la siguiente actualización la conserva'
 Start-Process "$env:LOCALAPPDATA\Programs\Pidi\Desinstalar.exe" -ArgumentList '/S' -Wait; Start-Sleep 3
-Exige (-not (Test-Path $pidi)) 'se desinstala'
+Exige (-not (Test-Path $pidi) -and -not (Test-Path $firma)) 'se desinstala'
 Exige (-not ([Asociados]::De('.pdf') -contains 'Pidi')) 'y ya no sale en «Abrir con»'

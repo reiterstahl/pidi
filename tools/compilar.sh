@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Compila Pidi para Windows y deja en dist/ la versión portable y el instalador. Con --pruebas, corre además las
-# pruebas, el formato y clippy, cada uno en su contenedor y de a dos como mucho.
+# Compila Pidi para Windows y deja en dist/ la versión portable y el instalador, que lleva también el complemento de
+# firma. Con --pruebas, corre además las pruebas, el formato y clippy, cada uno en su contenedor y de a dos como mucho.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . tools/turnos.sh
@@ -32,6 +32,7 @@ done
 [[ $fallo == 0 ]] || exit 1
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 python3 tools/empaquetar.py "$version" "target/$W/release" || exit 1
+tools/compilar-firma.sh || exit 1
 rm -f dist/Instalar-Pidi-*.exe # solo queda la versión actual
 tools/en-docker.sh makensis -V2 -WX -DVERSION="$version" instalador/pidi.nsi || exit 1
 ls -l dist/*.exe dist/*.zip

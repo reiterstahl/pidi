@@ -41,22 +41,24 @@ jobs:
             mkdir -p p/$v; cp target/release/{pidi,medidor}.exe terceros/pdfium/win-x64/bin/pdfium.dll p/$v/
             cp -r muestras p/$v/
           done
-      - name: Preparar el instalador
-        shell: bash
-        run: |
-          git checkout -qf "$GITHUB_SHA"
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); echo "VERSION=$version" >>"$GITHUB_ENV"
-          python -X utf8 tools/empaquetar.py "$version" p/nueva
-          choco install nsis -y --no-progress >/dev/null
-          "/c/Program Files (x86)/NSIS/makensis.exe" -INPUTCHARSET UTF8 -V2 -WX -DVERSION="$version" instalador/pidi.nsi
-          mkdir -p u; cp -r "dist/Pidi-$version" "dist/Instalar-Pidi-$version.exe" muestras/firmas tools/probar-*.ps1 u/
       # Con una autoridad inventada, en la que confía este equipo porque se descarta al terminar.
       - name: Preparar la firma con una tarjeta de mentira
         shell: bash
         run: |
+          git checkout -qf "$GITHUB_SHA"
           (cd complementos && cargo test --locked -p pidi-firma && cargo build --release --locked --features pidi-firma/pruebas)
-          mkdir -p "u/Pidi-$VERSION/firma"; cp complementos/target/release/{pidi-firma.exe,tarjeta_falsa.dll} "u/Pidi-$VERSION/firma/"
           pip install -q pyHanko==0.38.2
+      # Este instalador es solo para probarlo: lleva la firma de las pruebas. El que se entrega sale de tools/compilar.sh.
+      - name: Preparar el instalador
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); echo "VERSION=$version" >>"$GITHUB_ENV"
+          python -X utf8 tools/empaquetar.py "$version" p/nueva
+          mkdir -p dist/firma; cp complementos/target/release/pidi-firma.exe LICENSE dist/firma/; mv dist/firma/LICENSE dist/firma/LICENCIAS.txt
+          choco install nsis -y --no-progress >/dev/null
+          "/c/Program Files (x86)/NSIS/makensis.exe" -INPUTCHARSET UTF8 -V2 -WX -DVERSION="$version" instalador/pidi.nsi
+          mkdir -p u; cp -r "dist/Pidi-$version" "dist/Instalar-Pidi-$version.exe" muestras/firmas tools/probar-*.ps1 u/
+          mkdir -p "u/Pidi-$version/firma"; cp complementos/target/release/{pidi-firma.exe,tarjeta_falsa.dll} "u/Pidi-$version/firma/"
       - name: Usarlo como una persona
         shell: pwsh
         timeout-minutes: 8
