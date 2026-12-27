@@ -66,7 +66,7 @@ jobs:
           if (-not (Test-Path "$a\lista")) { Get-Content autoridad.txt; exit 1 }
           certutil -f -addstore Root "$a\raiz.cer" | Select-Object -Last 1
           $env:PIDI_PRUEBA_TARJETA = "$a\tarjeta"; $env:PIDI_PRUEBA_RAIZ = "$a\raiz.cer"; $env:PIDI_PRUEBA_TSA = 'http://127.0.0.1:47612/tsa'
-          $env:PIDI_PRUEBA_GAUDI = "$a\gaudi"
+          $env:PIDI_PRUEBA_GAUDI = "$a\gaudi"; $env:PIDI_GRABADOR = "$pwd\p\nueva\medidor.exe"
           $env:PIDI_PRUEBA_MODULO = "$pwd\u\Pidi-$env:VERSION\firma\tarjeta_falsa.dll"
           powershell -NoProfile -ExecutionPolicy Bypass -File u\probar-windows.ps1 -Carpeta "$pwd\u" -Version $env:VERSION -Entero
           Get-Content u\salida\registro.txt -Encoding utf8

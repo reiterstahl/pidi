@@ -6,11 +6,12 @@ use crate::imprimir::EnWindows;
 use crate::lienzo::Lienzo;
 use crate::preferencias::Preferencias;
 use crate::{
-    apertura, barra, buscador, dinamico, firmador, firmas, imprimir, informe, menu, portapapeles,
-    predeterminado, preferencias, tema, textos,
+    apertura, barra, buscador, dinamico, disenos, firmador, firmas, imprimir, informe, menu,
+    portapapeles, predeterminado, preferencias, tema, textos,
 };
-use pidi_nucleo::complemento::Noticia;
+use pidi_nucleo::complemento::{Medio, Noticia};
 use pidi_nucleo::firmas::Dictamen;
+use pidi_nucleo::texto::Destino;
 use pidi_nucleo::tiempos::{self, marcar};
 use pidi_nucleo::{Respuesta, Trabajador};
 use std::cell::{Cell, RefCell};
@@ -22,7 +23,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
+use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, WM_MOUSELEAVE};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -90,6 +91,8 @@ thread_local! {
     static FIRMADO: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     /// Se está eligiendo texto.
     static ELIGIENDO: Cell<bool> = const { Cell::new(false) };
+    /// Dónde se apretó un enlace. Recién se lo sigue al soltarlo ahí mismo.
+    static ENLACE: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     /// El último clic y cuántos van seguidos en el mismo lugar.
     static CLICS: Cell<(u32, i32, i32, u32)> = const { Cell::new((0, 0, 0, 0)) };
     /// Se pidió cerrar, pero falta que llegue lo que se mandó a copiar.
@@ -288,7 +291,7 @@ fn lugar_inicial() -> RECT {
     let (ancho, alto) = (r.right - r.left, r.bottom - r.top);
     let h = alto * 96 / 100;
     // Con menos que el mínimo, Windows la agrandaría y habría que pedir la página otra vez.
-    let minimo = barra::ANCHO_MINIMO * unsafe { GetDpiForSystem() } as i32 / 96;
+    let minimo = barra::ancho_minimo() * unsafe { GetDpiForSystem() } as i32 / 96;
     let w = (h * 95 / 100).min(ancho * 96 / 100).max(minimo);
     let (x, y) = (r.left + (ancho - w) / 2, r.top + (alto - h) / 2);
     RECT { left: x, top: y, right: x + w, bottom: y + h }
@@ -733,6 +736,10 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
             return true;
         }
     }
+    if let Some(n) = disenos::con_flecha(hwnd, tecla) {
+        hacer(hwnd, Accion::Diseno(n));
+        return true;
+    }
     if m.hwnd != hwnd && !en_campo && matches!(tecla, VK_SPACE | VK_RETURN) {
         // Sobre un botón, lo aprietan. La barra espaciadora ya lo hace sola.
         if tecla == VK_RETURN {
@@ -829,13 +836,19 @@ fn hacer(hwnd: HWND, a: Accion) {
                 firmar_de_nuevo(hwnd);
             }
         }
-        Accion::OtroMedio => {
-            if con_app(App::cambiar_medio) == Some(false) {
+        Accion::ConMedio(m) => {
+            if con_app(|a| a.cambiar_medio(m)) == Some(false) {
                 firmar_de_nuevo(hwnd);
             }
         }
-        Accion::DejarDeFirmar => _ = con_app(App::dejar_de_firmar),
-        Accion::Soltar if con_app(App::dejar_de_firmar) == Some(true) => {}
+        Accion::Disenos => _ = con_app(App::alternar_disenos),
+        Accion::Diseno(n) => _ = con_app(|a| a.elegir_diseno(n)),
+        Accion::OpcionesDeFirma => _ = con_app(App::opciones_de_firma),
+        Accion::DejarDeFirmar => {
+            disenos::cerrar(hwnd);
+            con_app(App::desistir_de_firmar);
+        }
+        Accion::Soltar if con_app(App::desistir_de_firmar) == Some(true) => {}
         Accion::Soltar => {
             if con_app(App::soltar_seleccion) == Some(false) && buscador::abierto(hwnd) {
                 hacer(hwnd, Accion::DejarDeBuscar);
@@ -870,6 +883,7 @@ fn abrir_buscador(hwnd: HWND) {
     else {
         return; // sin documento no hay dónde
     };
+    disenos::cerrar(hwnd);
     buscador::abrir(hwnd, &frase);
     con_app(|a| {
         a.colocar_paneles();
@@ -925,6 +939,9 @@ fn cursor(hwnd: HWND, (x, y): (i32, i32)) -> Option<HCURSOR> {
     {
         return unsafe { LoadCursorW(None, c).ok() };
     }
+    if !agarrada && !ELIGIENDO.get() && con_app(|a| a.enlace_en(x, y).is_some()) == Some(true) {
+        return unsafe { LoadCursorW(None, IDC_HAND).ok() };
+    }
     let (en_texto, se_mueve) =
         con_app(|a| (a.sobre_texto(x, y), a.en_la_pagina(y) && a.se_mueve()))?;
     unsafe {
@@ -950,6 +967,8 @@ fn apretar(h: HWND, x: i32, y: i32, mover: bool) {
         unsafe { SetCapture(h) };
         return;
     }
+    let enlace = con_app(|a| a.enlace_en(x, y).is_some()) == Some(true);
+    ENLACE.set((!mover && enlace && !apretada(VK_SHIFT)).then_some((x, y)));
     let Some((en_texto, se_mueve)) = con_app(|a| {
         a.frenar();
         (a.sobre_texto(x, y), a.en_la_pagina(y) && a.se_mueve())
@@ -984,6 +1003,53 @@ fn apretar(h: HWND, x: i32, y: i32, mover: bool) {
     }
 }
 
+/// Dice a dónde lleva lo que está bajo el ratón.
+fn contar_destino(h: HWND, punto: Option<(i32, i32)>) {
+    let destino =
+        punto.filter(|_| ARRASTRE.get().is_none() && !ELIGIENDO.get()).and_then(|(x, y)| {
+            con_app(|a| {
+                Some(match a.enlace_en(x, y)? {
+                    Destino::Web(d) => d.strip_prefix("mailto:").unwrap_or(d).to_string(),
+                    Destino::Pagina { numero, .. } => textos::ir_a_pagina(numero + 1),
+                })
+            })
+            .flatten()
+        });
+    let mut r = RECT::default();
+    let ppp = unsafe {
+        _ = GetClientRect(h, &mut r);
+        GetDpiForWindow(h)
+    };
+    barra::decir_destino(h, destino.as_deref(), (r.right, r.bottom), ppp);
+}
+
+/// Se soltó el botón sobre el mismo enlace en que se apretó. Lo que lleva afuera lo abre Windows.
+fn seguir_enlace(h: HWND, x: i32, y: i32) {
+    let Some((x0, y0)) = ENLACE.take() else { return };
+    let cerca = |a: i32, b: i32, eje| (a - b).abs() <= unsafe { GetSystemMetrics(eje) };
+    if !cerca(x, x0, SM_CXDRAG) || !cerca(y, y0, SM_CYDRAG) {
+        return; // estaba eligiendo el texto, o moviendo la hoja
+    }
+    let Some(destino) = con_app(|a| {
+        a.soltar_seleccion();
+        a.enlace_en(x0, y0).cloned()
+    })
+    .flatten() else {
+        return;
+    };
+    contar_destino(h, None);
+    match destino {
+        Destino::Pagina { numero, hoja, arriba } => {
+            _ = con_app(|a| a.seguir_enlace(numero, hoja, arriba));
+        }
+        Destino::Web(d) => {
+            if dinamico::abrir_direccion(h, &d).is_err() {
+                decir(h, textos::no_se_abrio());
+            }
+        }
+    }
+}
+
 /// Con el tiempo y la distancia que se hayan elegido en Windows para el doble clic.
 fn clics_seguidos(x: i32, y: i32) -> u32 {
     let (cuando, x0, y0, n) = CLICS.get();
@@ -1014,7 +1080,14 @@ const MK_CONTROL: usize = 0x8;
 
 extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        WM_RESPUESTA => recibir(h),
+        WM_RESPUESTA => {
+            recibir(h);
+            // Bajo el ratón puede haber quedado otra cosa.
+            if !barra::control(h, barra::LLEVA_A).is_invalid() {
+                let p = raton(h);
+                contar_destino(h, Some((p.x, p.y)));
+            }
+        }
         WM_BARRA => {
             if wp.0 != 0 && unsafe { !SetForegroundWindow(h).as_bool() } {
                 // Windows no la dejó pasar al frente: que el título no diga lo contrario.
@@ -1074,7 +1147,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             let k = GetDpiForWindow(h).max(96) as i32;
             // SAFETY: con este mensaje, `lp` es un MINMAXINFO.
             let m = &mut *(lp.0 as *mut MINMAXINFO);
-            m.ptMinTrackSize = POINT { x: barra::ANCHO_MINIMO * k / 96, y: 320 * k / 96 };
+            m.ptMinTrackSize = POINT { x: barra::ancho_minimo() * k / 96, y: 320 * k / 96 };
         },
         WM_TIMER if wp.0 == T_ESPERA => {
             unsafe { _ = KillTimer(Some(h), T_ESPERA) };
@@ -1101,9 +1174,16 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 barra::PROXIMO => Accion::HallazgoSiguiente,
                 barra::DEJAR => Accion::DejarDeBuscar,
                 barra::ENTRAR => Accion::Entrar,
+                barra::FIRMAR => Accion::Firmar,
                 barra::SEGUIR => Accion::SeguirFirma,
-                barra::OTRO_MEDIO => Accion::OtroMedio,
+                barra::CON_TELEFONO => Accion::ConMedio(Medio::Telefono),
+                barra::CON_TARJETA => Accion::ConMedio(Medio::Tarjeta),
+                barra::DISENO => Accion::Disenos,
+                barra::OPCIONES => Accion::OpcionesDeFirma,
                 barra::DESISTIR => Accion::DejarDeFirmar,
+                id @ barra::PRIMER_DISENO..=barra::ULTIMO_DISENO => {
+                    Accion::Diseno((id - barra::PRIMER_DISENO) as usize)
+                }
                 _ => return LRESULT(0),
             };
             hacer(h, accion);
@@ -1125,11 +1205,13 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             let mut p = POINT { x, y };
             unsafe { _ = ScreenToClient(h, &mut p) };
             let delta = (wp.0 >> 16) as i16 as i32;
+            contar_destino(h, None);
             con_app(|a| a.rueda(delta, wp.0 & MK_CONTROL != 0, p.x, p.y));
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
             unsafe { _ = SetFocus(Some(h)) };
             let (x, y) = punto(lp);
+            disenos::cerrar(h);
             apretar(h, x, y, msg == WM_MBUTTONDOWN);
         }
         // Quien espera una contraseña es el campo, y no la página vacía.
@@ -1175,10 +1257,22 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                     ARRASTRO.set(true);
                     con_app(|a| a.mover(x - x0, y - y0));
                 }
-            } else if ELIGIENDO.get() && con_app(|a| a.perseguir(x, y)) == Some(true) {
-                unsafe { SetTimer(Some(h), T_PERSEGUIR, 15, None) };
+            } else if ELIGIENDO.get() {
+                if con_app(|a| a.perseguir(x, y)) == Some(true) {
+                    unsafe { SetTimer(Some(h), T_PERSEGUIR, 15, None) };
+                }
+            } else {
+                contar_destino(h, Some((x, y)));
+                let mut e = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: h,
+                    dwHoverTime: 0,
+                };
+                unsafe { _ = TrackMouseEvent(&mut e) };
             }
         }
+        WM_MOUSELEAVE => contar_destino(h, None),
         WM_TIMER if wp.0 == T_PERSEGUIR => {
             let p = raton(h);
             if !ELIGIENDO.get() || con_app(|a| a.perseguir(p.x, p.y)) != Some(true) {
@@ -1191,6 +1285,10 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 con_app(App::soltar_seleccion);
             }
             unsafe { _ = ReleaseCapture() };
+            if msg == WM_LBUTTONUP {
+                let (x, y) = punto(lp);
+                seguir_enlace(h, x, y);
+            }
         }
         WM_CAPTURECHANGED => {
             if LLEVANDO.replace(false) {

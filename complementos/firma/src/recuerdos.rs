@@ -1,7 +1,7 @@
 //! Lo que el complemento recuerda entre una vez y otra, en `HKCU\Software\Pidi\Firma`. El PIN, nunca.
 
 use esign_motor::persona::Persona;
-use pidi_firma::telefono;
+use pidi_firma::{disenos, telefono};
 use pidi_nucleo::complemento::Medio;
 use windows::Win32::System::Registry::*;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -14,6 +14,15 @@ pub fn medio() -> Medio {
 
 pub fn guardar_medio(m: Medio) {
     anotar(w!("Medio"), m.nombre());
+}
+
+/// El último diseño que se eligió.
+pub fn diseno() -> usize {
+    texto(w!("Diseno")).and_then(|d| disenos::de_clave(&d)).unwrap_or_default()
+}
+
+pub fn guardar_diseno(n: usize) {
+    anotar(w!("Diseno"), disenos::clave(n));
 }
 
 /// Quien firma con el teléfono.

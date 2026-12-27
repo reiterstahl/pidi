@@ -14,6 +14,19 @@ function AbrePin($n) {
   Exige ($hay -and [W]::GetForegroundWindow() -eq $script:pin) "$n`: la ventana del PIN queda adelante"
   Exige (-not [W]::IsWindowEnabled($script:h)) "$n`: Pidi espera"
   $b = [W]::Captura($script:pin); $b.Save("$salida\$n-pin.png"); $b.Dispose() }
+# Un clic de verdad en un botón que está adentro de otro control de Pidi.
+function Clic($panel, $id) {
+  $c = [W]::GetDlgItem([W]::GetDlgItem($script:h, $panel), $id); if ($c -eq 0) { throw "no está el botón $id" }
+  if ([W]::GetForegroundWindow() -ne $script:h) { throw 'Pidi no está adelante: se detiene la prueba' }
+  $r = New-Object W+R; [void][W]::GetWindowRect($c, [ref]$r)
+  [void][W]::SetCursorPos(($r.L + $r.Rr) / 2, ($r.T + $r.B) / 2); Start-Sleep -Milliseconds 200
+  [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 200 }
+# Con el teléfono: mientras va bien lo dice la franja, y no aparece ninguna ventana.
+function Copias { @(Get-ChildItem $env:PIDI_PRUEBA_GAUDI -Directory -Filter 'firma-*' -ErrorAction SilentlyContinue).Count }
+function Envia($n) {
+  $habia = Copias; Tecla 0x0D; Exige (Espera 80 { (Copias) -gt $habia }) "$n`: entrega la copia"; Start-Sleep -Milliseconds 800
+  Exige ((VentanaPin) -eq 0 -and [W]::IsWindowEnabled($script:h) -and [W]::GetForegroundWindow() -eq $script:h) "$n`: espera sin otra ventana"
+  Foto "$n-espera" }
 function Firmada($n, $titulo) {
   Exige (Espera 200 { [W]::Titulo($script:h) -eq "$titulo.pdf - Pidi" }) "$n`: abre la copia firmada ($([W]::Titulo($script:h)))"
   Exige (Espera 100 { (Pixeles 225 243 232) -gt 300 }) "$n`: la franja sale en verde"; Foto "$n-listo"
@@ -32,6 +45,13 @@ foreach ($i in 1..8) { [void][W]::SetCursorPos($r.L + $mx - 10 * $i, $r.T + $my 
 [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 200; Foto 30-firma-movida
 $b = [W]::Captura($h); $c = $b.GetPixel(($xs | Measure-Object -Minimum).Minimum + 40, ($ys | Measure-Object -Maximum).Maximum); $b.Dispose()
 Exige (-not ($c.R -eq 242 -and $c.G -eq 247 -and $c.B -eq 245)) 'el aviso se arrastra'
+# El diseño se elige en su panel. Toca lo que recuerda el complemento, así que solo en un equipo de prueba.
+if ($Entero) {
+  Clic 23 27; Start-Sleep 2; Foto 30-firma-disenos; Clic 33 35; Start-Sleep 1; Foto 30-firma-mosaico
+  Exige ((Get-ItemProperty 'HKCU:\Software\Pidi\Firma').Diseno -eq 'mosaico') 'cambia de diseño'
+  Clic 33 34; Start-Sleep 1; Tecla 0x1B; Exige ([W]::GetDlgItem($h, 33) -eq 0) 'Escape cierra solo los diseños'
+  Exige ((Pixeles 242 247 245) -gt 300) 'y vuelve al de antes'
+}
 AbrePin 31-cancelar; EnPin 0x1B
 Exige (Espera 30 { (VentanaPin) -eq 0 }) 'Escape esconde la ventana del PIN'; Start-Sleep -Milliseconds 200
 Exige ([W]::IsWindowEnabled($h) -and [W]::GetForegroundWindow() -eq $h) 'y se vuelve a Pidi'
@@ -55,16 +75,24 @@ if ($Entero -and $env:PIDI_PRUEBA_GAUDI) {
   $b = [W]::Captura($pin); $b.Save("$salida\35-telefono-cedula.png"); $b.Dispose(); EnPin 0x0D
   Exige (Espera 80 { (Pixeles 242 247 245) -gt 300 }) 'con la cédula alcanza para mostrar el aviso'; Foto 35-telefono-colocando
   Exige ((Recuerda Identificacion) -eq '1-0123-0456' -and (Recuerda Nombre) -eq 'ANDREA MUÑOZ VEGA') "el nombre sale de la firma digital ($(Recuerda Identificacion) $(Recuerda Nombre))"
-  AbrePin 35-telefono; Start-Sleep 3
-  $b = [W]::Captura($pin); $b.Save("$salida\35-telefono-espera.png"); $b.Dispose()
-  Exige ((VentanaPin) -ne 0 -and -not (Test-Path "$salida\acta teléfono-firmado.pdf")) 'espera la aprobación en el teléfono'
-  EnPin 0x1B; Exige (Espera 30 { (VentanaPin) -eq 0 }) 'se puede dejar de esperar'; Start-Sleep -Milliseconds 200
-  AbrePin 36-aprobar; Set-Content $modo '' -NoNewline; Firmada 36-aprobar 'acta teléfono-firmado'
+  # Cada cuadro desde que se pide hasta que espera la aprobación.
+  if ($env:PIDI_GRABADOR) {
+    foreach ($n in '35-enviar', '35-enviar-otra') {
+      $g = Start-Process $env:PIDI_GRABADOR -ArgumentList '--mirar', "`"$salida\$n`"" -PassThru -NoNewWindow -RedirectStandardOutput "$salida\$n.txt"
+      Exige (Espera 80 { Test-Path "$salida\$n\grabando" }) "$n`: graba"; Envia $n
+      [void]$g.WaitForExit(30000); Get-Content "$salida\$n.txt" -Encoding utf8 | ForEach-Object { Anota "  $_" }
+      Tecla 0x1B; Start-Sleep -Milliseconds 500; Exige ((Pixeles 242 247 245) -gt 300) "$n`: se cancela, y el aviso sigue"; Foto "$n-cancelada" }
+  }
+  Envia 35-telefono; Start-Sleep 2
+  Exige ((VentanaPin) -eq 0 -and -not (Test-Path "$salida\acta teléfono-firmado.pdf")) 'espera la aprobación en el teléfono'
+  Tecla 0x1B; Start-Sleep -Milliseconds 500; Exige ((Pixeles 242 247 245) -gt 300) 'se puede dejar de esperar'
+  Envia 36-aprobar; Set-Content $modo '' -NoNewline; Firmada 36-aprobar 'acta teléfono-firmado'
   Exige ((Get-FileHash $propio).Hash -eq $antes) 'con el teléfono, el original queda igual'; Cierra
   # Su certificado trae otro apellido: se corrige solo, y se envía otra vez desde la misma ventana.
   $propio = "$salida\otro apellido.pdf"; Copy-Item "$muestras\factura.pdf" $propio; Set-Content $modo 'gaudi otro nombre' -NoNewline
-  Abre $propio; PideFirmar 37-apellido; AbrePin 37-apellido
-  Exige (Espera 200 { (Recuerda Nombre) -eq 'ANDREA MUÑOZ SOLÍS' }) "corrige el nombre ($(Recuerda Nombre))"; Start-Sleep -Milliseconds 300
+  Abre $propio; PideFirmar 37-apellido; Tecla 0x0D
+  Exige (Espera 200 { (Recuerda Nombre) -eq 'ANDREA MUÑOZ SOLÍS' }) "corrige el nombre ($(Recuerda Nombre))"
+  Exige (Espera 50 { (VentanaPin) -ne 0 }) 'y ahora sí aparece la ventana, para decirlo'; Start-Sleep -Milliseconds 300; $pin = VentanaPin
   $b = [W]::Captura($pin); $b.Save("$salida\37-apellido-corregido.png"); $b.Dispose()
   Exige (-not (Test-Path "$salida\otro apellido-firmado.pdf")) 'no guarda la que decía otro nombre'
   EnPin (0x09, 0x09, 0x09, 0x09, 0x09, 0x0D); Firmada 37-apellido 'otro apellido-firmado'; Cierra

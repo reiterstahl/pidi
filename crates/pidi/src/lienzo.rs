@@ -53,3 +53,19 @@ impl Drop for Lienzo {
         }
     }
 }
+
+/// Unos píxeles en BGRA, con la primera fila arriba.
+pub fn informar(ancho: usize, alto: usize) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: ancho as i32,
+            biHeight: -(alto as i32), // negativo: la primera fila es la de arriba
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}

@@ -15,6 +15,12 @@ documento() {
 }
 espera_aviso() { hay_color "${1:-el aviso sobre la página}" "$AVISO" 4000; }
 firmado() { for _ in $(seq 150); do [ "$(titulo)" = "$1.pdf - Pidi" ] && return; sleep 0.1; done; falla "no se abrió $1.pdf: «$(titulo)»"; }
+# Los botones de la franja. El principal está siempre en la punta, y Cancelar, a su lado.
+aprieta() { raton "$1" "${2:-122}"; xdotool click 1; sleep 0.2; }
+con_telefono() { aprieta "${1:-835}"; }
+con_tarjeta() { aprieta "${1:-943}"; }
+abre_disenos() { aprieta 1096; }
+mas_opciones() { aprieta 1290; }
 intentos() { cat /autoridad/tarjeta/intentos 2>/dev/null || echo 3; }
 
 firmar() {
@@ -56,7 +62,7 @@ firmar_giradas() {
 firmar_problemas() {
   # Sin tarjeta, y después aparece.
   touch /autoridad/tarjeta/sin-tarjeta; documento muestras/factura.pdf problemas; tecla f; foto firmar_problemas-sin-tarjeta 3
-  rm /autoridad/tarjeta/sin-tarjeta; raton 1155 118; xdotool click 1; espera_aviso 'después de reintentar'
+  rm /autoridad/tarjeta/sin-tarjeta; aprieta 1390; espera_aviso 'después de reintentar'
   # Anulado: no se llega a usar el PIN.
   echo revocado >/autoridad/modo; tecla Return; espera_pin anulado; xdotool type 123456; tecla Return; foto firmar_problemas-anulado 3; rm /autoridad/modo
   [ "$(intentos)" = 3 ] || falla 'usó el PIN con un certificado anulado'
@@ -68,7 +74,7 @@ firmar_problemas() {
   # Cambió desde que se abrió.
   echo '% otra cosa' >>/tmp/docs/problemas.pdf; tecla f; foto firmar_problemas-cambio 2.5; tecla Escape; cierra
   documento muestras/sin-permisos.pdf protegido; tecla f; foto firmar_problemas-protegido 3
-  # Con la búsqueda abierta, el panel va debajo.
+  # Con la búsqueda abierta, va debajo de la franja.
   tecla ctrl+f; foto firmar_problemas-buscar; tecla Escape; cierra
   ls /tmp/docs | grep firmado && falla 'quedó algo firmado'; true
 }
@@ -84,12 +90,17 @@ firmar_ingles() {
 }
 
 # Con el teléfono: la autoridad hace de Agente GAUDI y aprueba sola al rato.
-con_telefono() { raton 1263 122; xdotool click 1; }
 solicitudes() { ls -d /autoridad/gaudi/firma-* 2>/dev/null | wc -l; }
+# Mientras va bien, lo dice la franja y no aparece ninguna ventana.
+espera_copias() {
+  for _ in $(seq 60); do [ "$(solicitudes)" = "$1" ] && break; sleep 0.1; done
+  [ "$(solicitudes)" = "$1" ] || falla "$2: hay $(solicitudes) copias"; sleep 0.8; [ -z "$(hay_pin)" ] || falla "$2: apareció la ventana"
+}
+opciones() { mas_opciones; espera_pin "$1"; }
 firmar_telefono() {
   touch /autoridad/tarjeta/sin-tarjeta; echo 'gaudi espera' >/autoridad/modo
   documento muestras/factura.pdf 'contrato ñandú'; cp /tmp/docs/*.pdf /tmp/original.pdf; tecla f; foto telefono-sin-tarjeta 3
-  con_telefono; espera_pin datos; foto telefono-datos
+  con_telefono 1040; espera_pin datos; foto telefono-datos
   # Solo el número, y los guiones salen solos. El nombre, porque en este equipo no hay ninguna firma digital.
   xdotool type --delay 20 10123; tecla Return; foto telefono-falta-numero; [ -n "$(hay_pin)" ] || falla 'aceptó media cédula'
   xdotool type --delay 20 0456789; foto telefono-cedula; tecla Return; foto telefono-pide-nombre; [ -n "$(hay_pin)" ] || falla 'no pidió el nombre'
@@ -97,10 +108,10 @@ firmar_telefono() {
   xdotool type --delay 20 'andrea munoz'; tecla Return; sin_pin datos; [ "$(recordado Identificacion)" = 1-0123-0456 ] || falla 'guardó otra cédula'
   espera_aviso; foto telefono-colocando
   # Todavía no se aprueba: se puede cancelar, y corregir los datos.
-  tecla Return; espera_pin aprobar; foto telefono-esperando 2; [ "$(solicitudes)" = 1 ] || falla "hay $(solicitudes) copias"
-  tecla Escape; sin_pin cancelar; espera_aviso 'el aviso después de cancelar'; tecla Return; espera_pin 'otra vez'; sleep 1.5
-  tecla Tab; tecla Return; foto telefono-corregir 1; tecla Tab; xdotool type --delay 20 'Andrea Muñoz Vega'; tecla Return; sin_pin corregir
-  espera_aviso 'el aviso corregido'; foto telefono-corregido; tecla Return; espera_pin tercera; sleep 1
+  tecla Return; espera_copias 1 aprobar; foto telefono-esperando 1
+  tecla Escape; sleep 0.5; espera_aviso 'el aviso después de cancelar'; foto telefono-cancelado; tecla Return; espera_copias 2 'otra vez'
+  opciones corregir; foto telefono-opciones; tecla Tab; tecla Return; foto telefono-corregir 1; tecla Tab; xdotool type --delay 20 'Andrea Munoz Vega'; tecla Return; sin_pin corregir
+  espera_aviso 'el aviso corregido'; foto telefono-corregido; tecla Return; espera_copias 3 tercera
   # Se aprueba: Pidi sigue solo.
   : >/autoridad/modo; firmado 'contrato ñandú-firmado'; sin_pin firmado; franja firmado "$VERDE"; foto telefono-listo 1
   case "$(recordado Nombre)" in ANDREA*VEGA) ;; *) falla "no aprendió el nombre: $(recordado Nombre)";; esac
@@ -108,7 +119,7 @@ firmar_telefono() {
   # Quedan las dos que se cancelaron: GAUDI podría tenerlas abiertas.
   [ "$(solicitudes)" = 2 ] || falla "quedaron $(solicitudes) copias"
   # Ya firmado, con el teléfono no se puede; con la tarjeta sí. Y se acuerda de lo último que se usó.
-  rm /autoridad/tarjeta/sin-tarjeta; tecla f; foto telefono-ya-firmado 2; raton 1262 160; xdotool click 1; foto telefono-a-tarjeta 2
+  rm /autoridad/tarjeta/sin-tarjeta; tecla f; foto telefono-ya-firmado 2; con_tarjeta 1290; foto telefono-a-tarjeta 2
   tecla Return; espera_pin tarjeta; xdotool type 123456; tecla Return; firmado 'contrato ñandú-firmado-2'; franja 'de las dos formas' "$VERDE"
   cp /tmp/docs/*-firmado*.pdf /salida/firmados/; cierra; sleep 1; pgrep -fa pidi-firma && falla 'el complemento quedó abierto'; true
 }
@@ -124,14 +135,31 @@ telefono_problemas() {
   tecla Escape; sin_pin vecina; echo 'gaudi cambia' >/autoridad/modo; tecla Return; espera_pin cambia; foto problemas-cambiada 5
   ls /tmp/docs | grep firmado && falla 'guardó una copia cambiada'
   # Con la copia al lado, y habiéndola enviado otra vez.
-  tecla Escape; sin_pin cambia; echo 'gaudi espera' >/autoridad/modo; tecla Return; espera_pin lado; sleep 1.5; tecla shift+Tab; tecla Return; foto problemas-otra-vez 1.5
+  tecla Escape; sin_pin cambia; echo 'gaudi espera' >/autoridad/modo; tecla Return; sleep 1.5; opciones lado; tecla shift+Tab; tecla Return; foto problemas-otra-vez 1.5
   echo 'gaudi al lado' >/autoridad/modo; firmado report-firmado; sin_pin lado; cp /tmp/docs/*-firmado*.pdf /salida/firmados/
   # Su certificado trae otro apellido: Pidi lo corrige, y con aprobarla otra vez alcanza.
   cierra; echo 'gaudi otro nombre' >/autoridad/modo; documento muestras/factura.pdf apellido; tecla f; espera_aviso; tecla Return; espera_pin apellido
   foto problemas-otro-nombre 5; ls /tmp/docs | grep apellido-firmado && falla 'guardó un aviso con otro nombre'
   tecla Escape; sin_pin apellido; espera_aviso 'el aviso con el apellido nuevo'; foto problemas-nombre-nuevo; echo 'gaudi espera' >/autoridad/modo
-  tecla Return; espera_pin 'apellido otra vez'; echo 'gaudi otro nombre' >/autoridad/modo; firmado apellido-firmado; sin_pin 'apellido firmado'; cp /tmp/docs/apellido-firmado.pdf /salida/firmados/
+  tecla Return; sleep 1.5; espera_pin_no; echo 'gaudi otro nombre' >/autoridad/modo; firmado apellido-firmado; sin_pin 'apellido firmado'; cp /tmp/docs/apellido-firmado.pdf /salida/firmados/
   # Se cierra Pidi mientras espera.
-  cierra; echo 'gaudi espera' >/autoridad/modo; documento muestras/informe.pdf cierre; tecla f; espera_aviso; tecla Return; espera_pin cierre
-  sleep 1; pkill -f 'pidi.exe' ; sleep 1.5; pgrep -fa pidi-firma && falla 'el complemento quedó abierto'; true
+  cierra; echo 'gaudi espera' >/autoridad/modo; documento muestras/informe.pdf cierre; tecla f; espera_aviso; tecla Return; sleep 2; espera_pin_no; pkill -f 'pidi.exe' ; sleep 1.5; pgrep -fa pidi-firma && falla 'el complemento quedó abierto'; true
+}
+
+# La franja en cada paso, el diseño que se elige y cómo se acomoda en una ventana angosta.
+firmar_franja() {
+  recordar Medio telefono; recordar Nombre "$(printf 'Andrea Mu\u00f1oz Vega')"; recordar Tipo "$(printf 'C\u00e9dula')"; recordar Identificacion 1-0123-0456; wineserver -w
+  documento muestras/factura.pdf franja; foto franja-antes; aprieta 1390 74; espera_aviso; foto franja-colocando 1.5
+  # Los doce, con los datos de quien firma. Elegir uno no cierra el panel, y se recuerda.
+  abre_disenos; foto franja-disenos 1; aprieta 1190 330; foto franja-mandelbrot 1; [ "$(recordado Diseno)" = mandelbrot ] || falla "recordó «$(recordado Diseno)»"
+  # Con el teclado: se abre con la barra espaciadora, las flechas cambian y Escape cierra solo el panel.
+  raton 700 600; tecla Escape; foto franja-cerrado; for _ in $(seq 10); do tecla Tab; done; foto franja-foco 0
+  tecla space; tecla Right; foto franja-flecha 1; [ "$(recordado Diseno)" = julia ] || falla "con la flecha recordó «$(recordado Diseno)»"
+  tecla Escape; tecla shift+Tab; tecla Escape; sleep 0.5; foto franja-termina
+  # Se firma con el que se eligió, y la próxima vez empieza con ese.
+  tecla f; foto franja-recordado 2.5; tecla Return; firmado franja-firmado; franja firmado "$VERDE"; foto franja-firmado 1
+  # Ya tiene una firma: mientras se agrega otra, su franja deja el lugar, y después vuelve.
+  tecla f; foto franja-otra 2; con_tarjeta 1290; foto franja-tarjeta 2.5; tecla Return; espera_pin tarjeta; foto franja-pin; tecla Escape; sin_pin tarjeta
+  tecla Escape; sleep 0.5; franja 'al dejar de firmar' "$VERDE"; foto franja-vuelve
+  cp /tmp/docs/*-firmado.pdf /salida/firmados/; cierra
 }

@@ -23,6 +23,9 @@ pub struct Tema {
 }
 
 pub const ACENTO: COLORREF = rgb(0xFF4F2E);
+pub const ACENTO_ENCIMA: COLORREF = rgb(0xFF6A4D);
+/// Lo que se escribe sobre el acento: el blanco no se leería bien.
+pub const TINTA: COLORREF = rgb(0x16181D);
 pub const PAPEL: COLORREF = rgb(0xFFFFFF);
 /// El papel es blanco también en el tema oscuro.
 pub const SOBRE_PAPEL: COLORREF = rgb(0x5B606B);
@@ -62,6 +65,29 @@ impl Tono {
         .map(rgb);
         Franja { fondo, texto, detalle, icono }
     }
+}
+
+/// Los de la franja para firmar.
+#[derive(Clone, Copy)]
+pub struct Firmando {
+    pub fondo: COLORREF,
+    pub texto: COLORREF,
+    pub detalle: COLORREF,
+    /// Alrededor de lo que se elige, y bajo el ratón.
+    pub hueco: COLORREF,
+    /// Lo que está elegido, y los botones que se notan.
+    pub claro: COLORREF,
+    pub borde: COLORREF,
+}
+
+pub fn firmando() -> Firmando {
+    let [fondo, texto, detalle, hueco, claro, borde] = if actual().oscuro {
+        [0x40241C, 0xFFEDE7, 0xDDB5A9, 0x5E3527, 0x87503D, 0x8F6657]
+    } else {
+        [0xFFE4DC, 0x16181D, 0x4B505B, 0xFFD0C3, 0xFFFFFF, 0xD9A999]
+    }
+    .map(rgb);
+    Firmando { fondo, texto, detalle, hueco, claro, borde }
 }
 
 thread_local! {

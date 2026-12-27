@@ -25,7 +25,8 @@ const TODAS: [&str; 5] =
 
 const USO: &str = "Uso: medidor [--corridas 8] [--completo] [--detalle] [--documento archivo.pdf]... \
 [--solo Nombre] [--cuadros] [--lector \"Nombre=C:\\ruta.exe|opciones\"]...\n\
-       medidor --parpadeo [--corridas 3] [--documento archivo.pdf] [--efecto]";
+       medidor --parpadeo [--corridas 3] [--documento archivo.pdf] [--efecto]\n\
+       medidor --mirar carpeta";
 
 #[derive(Clone, Copy, Default)]
 struct Vista {
@@ -71,6 +72,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
             "--cuadros" => cuadros = true,
             "--parpadeo" => parpadeo = true,
             "--efecto" => efecto = true,
+            "--mirar" => return parpadeo::mirar(Path::new(valor()?)),
             "--documento" => documentos.push(PathBuf::from(valor()?)),
             "--solo" => {
                 let parte = valor()?;

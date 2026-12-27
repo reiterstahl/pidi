@@ -1,22 +1,25 @@
-//! La ventana que pide el PIN, o que espera la aprobación en el teléfono. Es del complemento y no de
+//! La ventana que pide el PIN, o los datos de quien firma con el teléfono. Es del complemento y no de
 //! Pidi: así el PIN nunca pasa por el lector.
 //!
 //! Apenas arranca averigua quién firma, casi siempre sin mostrarse, y espera a que Pidi diga dónde va
-//! el aviso.
+//! el aviso. Mientras se aprueba en el teléfono tampoco se muestra: lo dice la franja de Pidi. Aparece
+//! si algo salió mal, o si la persona quiere cambiar algo.
 
 use crate::recuerdos;
 use crate::tema::{self, ACENTO, Tono};
 use esign_motor::firmar::Avance;
 use esign_motor::persona::Persona;
+use pidi_firma::dibujo::Aviso;
 use pidi_firma::firma::{self, Documento, Fallo, Intentos, Leida};
 use pidi_firma::telefono::{self, Solicitud, TIPOS};
-use pidi_firma::{dibujo, nombres, textos};
+use pidi_firma::{disenos, nombres, textos};
 use pidi_nucleo::complemento::{Dibujo, Edicion, Medio, Noticia, Orden, Sitio};
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::io::{BufReader, stdin, stdout};
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
@@ -28,6 +31,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 use zeroize::Zeroize;
+
+/// La última tanda de muestras: el hilo que dibuja una anterior deja de hacerlo.
+static TANDA: AtomicU64 = AtomicU64::new(0);
 
 const WM_EVENTO: u32 = WM_APP;
 /// Medidas a 96 ppp.
@@ -97,6 +103,10 @@ enum Evento {
     Fin,
     /// Con el turno en que se pidió.
     Leido(u64, Result<Leido, Fallo>),
+    /// El aviso con otro diseño.
+    Redibujado(Dibujado),
+    /// En chico, y de qué tanda.
+    Muestra(u64, usize, Dibujo),
     Avance(Avance),
     Firmado(Result<PathBuf, Fallo>, Option<Intentos>),
     /// La copia está lista, y si se le pudo entregar a GAUDI.
@@ -111,12 +121,19 @@ enum Quien {
     Telefono(Persona),
 }
 
+/// Con qué diseño, lo que mide en puntos y cómo se ve.
+struct Dibujado {
+    diseno: usize,
+    medidas: (f32, f32),
+    dibujo: Dibujo,
+}
+
 enum Leido {
     Listo {
         documento: Arc<Documento>,
         quien: Quien,
-        medidas: (f32, f32),
-        aviso: Dibujo,
+        aviso: Arc<Aviso>,
+        dibujado: Dibujado,
     },
     /// Con el teléfono, la primera vez hay que preguntar quién firma.
     FaltaQuien,
@@ -146,8 +163,15 @@ struct Estado {
     turno: u64,
     leyendo: bool,
     listo: Option<(Arc<Documento>, Quien)>,
+    /// Lo que dice el aviso, para dibujarlo con otro diseño.
+    aviso: Option<Arc<Aviso>>,
+    diseno: usize,
+    /// Cada aviso nuevo pide todas las muestras otra vez. Las de antes ya no interesan.
+    tanda: u64,
     sitio: Option<Sitio>,
     solicitud: Option<Arc<Solicitud>>,
+    /// Se está preparando o entregando la copia.
+    enviando: bool,
     /// Hay un hilo mirando si ya está firmada.
     revisando: bool,
     destino: PathBuf,
@@ -214,8 +238,12 @@ pub fn ejecutar() {
         turno: 0,
         leyendo: false,
         listo: None,
+        aviso: None,
+        diseno: recuerdos::diseno(),
+        tanda: 0,
         sitio: None,
         solicitud: None,
+        enviando: false,
         revisando: false,
         destino: PathBuf::new(),
         firmando: false,
@@ -223,6 +251,7 @@ pub fn ejecutar() {
     }));
     con(|e| {
         contar(Noticia::Medio(e.medio));
+        contar(Noticia::Disenos(disenos::nombres()));
         e.leer();
     });
     let mut m = MSG::default();
@@ -277,28 +306,62 @@ impl Estado {
         self.turno += 1;
         let (hwnd, tx, turno) = (self.hwnd.0 as isize, self.tx.clone(), self.turno);
         let (ruta, edicion) = (self.opciones.ruta.clone(), self.opciones.edicion);
-        let (medio, persona) = (self.medio, self.persona.clone());
+        let (medio, persona, diseno) = (self.medio, self.persona.clone(), self.diseno);
         en_su_hilo(move || {
             let leer = || -> Result<Leido, Fallo> {
                 let documento = Arc::new(Documento::leer(&ruta, edicion)?);
-                let (quien, dibujado) = match medio {
+                let (quien, aviso) = match medio {
                     Medio::Tarjeta => {
                         let leida = firma::leer_tarjeta()?;
-                        let d = dibujo::del_aviso(&pdfium(), &documento, &leida);
-                        (Quien::Tarjeta(leida), d)
+                        let a = Aviso::con_tarjeta(&documento, &leida);
+                        (Quien::Tarjeta(leida), a)
                     }
                     Medio::Telefono => {
                         telefono::admite(&documento)?;
                         telefono::limpiar();
                         let Some(persona) = persona else { return Ok(Leido::FaltaQuien) };
-                        let d = dibujo::para_telefono(&pdfium(), &documento, &persona);
-                        (Quien::Telefono(persona), d)
+                        let a = Aviso::con_telefono(&documento, &persona);
+                        (Quien::Telefono(persona), a)
                     }
                 };
-                let (medidas, aviso) = dibujado.map_err(|e| Fallo::Otro(e.to_string()))?;
-                Ok(Leido::Listo { documento, quien, medidas, aviso })
+                let dibujado = dibujar(&aviso, diseno)?;
+                Ok(Leido::Listo { documento, quien, aviso: Arc::new(aviso), dibujado })
             };
             mandar(hwnd, &tx, Evento::Leido(turno, leer()));
+        });
+    }
+
+    /// Dibujar el aviso de otra manera. Si todavía se está leyendo, sale así.
+    fn cambiar_diseno(&mut self, n: usize) {
+        if self.firmando || self.enviando || self.solicitud.is_some() {
+            return;
+        }
+        self.diseno = n;
+        recuerdos::guardar_diseno(n);
+        let Some(aviso) = self.aviso.clone() else { return };
+        let (hwnd, tx) = (self.hwnd.0 as isize, self.tx.clone());
+        en_su_hilo(move || {
+            if let Ok(d) = dibujar(&aviso, n) {
+                mandar(hwnd, &tx, Evento::Redibujado(d));
+            }
+        });
+    }
+
+    /// Dibuja todos en chico, de a uno.
+    fn pedir_muestras(&mut self) {
+        let Some(aviso) = self.aviso.clone() else { return };
+        self.tanda += 1;
+        let (hwnd, tx, tanda) = (self.hwnd.0 as isize, self.tx.clone(), self.tanda);
+        TANDA.store(tanda, Ordering::Relaxed);
+        en_su_hilo(move || {
+            for n in 0..disenos::CUANTOS {
+                if TANDA.load(Ordering::Relaxed) != tanda {
+                    return;
+                }
+                if let Ok(d) = aviso.muestra(&pdfium(), n) {
+                    mandar(hwnd, &tx, Evento::Muestra(tanda, n, d));
+                }
+            }
         });
     }
 
@@ -309,7 +372,7 @@ impl Estado {
     }
 
     fn empezar_de_nuevo(&mut self) {
-        (self.leyendo, self.listo) = (false, None);
+        (self.leyendo, self.listo, self.aviso) = (false, None, None);
         contar(Noticia::Medio(self.medio));
         self.leer();
     }
@@ -323,8 +386,15 @@ impl Estado {
                     self.cambiar_medio(medio);
                 }
             }
+            Evento::Pidi(Orden::Diseno(n)) => self.cambiar_diseno(n),
+            Evento::Pidi(Orden::Opciones) => {
+                if self.esperando() && !self.a_la_vista() {
+                    self.mostrar(Modo::Telefono, None);
+                }
+            }
+            Evento::Pidi(Orden::Desistir) => self.desistir(),
             Evento::Pidi(Orden::Firmar(sitio)) => {
-                if self.firmando {
+                if self.firmando || self.esperando() {
                     return;
                 }
                 self.sitio = Some(sitio);
@@ -342,7 +412,7 @@ impl Estado {
                 }
                 self.leyendo = false;
                 match r {
-                    Ok(Leido::Listo { documento, quien, medidas, aviso }) => {
+                    Ok(Leido::Listo { documento, quien, aviso, dibujado }) => {
                         if let Quien::Tarjeta(l) = &quien {
                             self.conocidos.insert(0, l.persona.clone());
                         }
@@ -350,7 +420,14 @@ impl Estado {
                         self.listo = Some((documento, quien));
                         self.antes = None;
                         recuerdos::guardar_medio(self.medio);
-                        contar(Noticia::Aviso { medidas, dibujo: aviso });
+                        self.aviso = Some(aviso);
+                        let al_dia = dibujado.diseno == self.diseno;
+                        dibujado.contar();
+                        self.pedir_muestras();
+                        if !al_dia {
+                            // Se eligió otro mientras se leía.
+                            self.cambiar_diseno(self.diseno);
+                        }
                     }
                     Ok(Leido::FaltaQuien) => self.pedir_datos(),
                     Err(f) => contar(Noticia::Problema {
@@ -359,6 +436,12 @@ impl Estado {
                     }),
                 }
             }
+            // Al cambiar varias veces seguidas, solo cuenta el último.
+            Evento::Redibujado(d) if d.diseno == self.diseno => d.contar(),
+            Evento::Muestra(tanda, diseno, dibujo) if tanda == self.tanda => {
+                contar(Noticia::Muestra { diseno, dibujo })
+            }
+            Evento::Redibujado(_) | Evento::Muestra(..) => {}
             Evento::Avance(a) => self.decir(textos::avance(Some(a)), false),
             Evento::Firmado(r, intentos) => self.firmado(r, intentos),
             Evento::Enviada(turno, r) if turno == self.turno => self.enviada(r),
@@ -369,6 +452,15 @@ impl Estado {
 
     fn control(&self, id: u16) -> HWND {
         control(self.hwnd, id)
+    }
+
+    fn a_la_vista(&self) -> bool {
+        unsafe { IsWindowVisible(self.hwnd).as_bool() }
+    }
+
+    /// Si hay una copia en camino al teléfono.
+    fn esperando(&self) -> bool {
+        self.enviando || self.solicitud.is_some()
     }
 
     fn decir(&self, texto: &str, mal: bool) {
@@ -400,13 +492,17 @@ impl Estado {
     fn mostrar(&self, modo: Modo, foco: Option<u16>) {
         poner_modo(self.hwnd, modo);
         self.permitir(true);
+        if modo == Modo::Telefono {
+            // Antes de que se vea: prenderlos y apagarlos enseguida parpadea.
+            self.apagar(self.enviando);
+        }
         let pidi = HWND(self.opciones.pidi as _);
         unsafe {
-            if !IsWindowVisible(self.hwnd).as_bool() {
+            if !self.a_la_vista() {
                 colocar(self.hwnd, pidi);
                 // Como cualquier diálogo: mientras está, la ventana de la que cuelga no responde.
                 _ = EnableWindow(pidi, false);
-                _ = ShowWindow(self.hwnd, SW_SHOW);
+                mostrar_pintada(self.hwnd);
                 _ = SetForegroundWindow(self.hwnd);
             }
             _ = SetFocus(Some(foco.map_or(self.hwnd, |id| self.control(id))));
@@ -502,15 +598,17 @@ impl Estado {
             self.presentar(&persona);
         }
         self.contar_paso(textos::preparando(), "", false);
-        if MODO.get() != Modo::Telefono || self.solicitud.is_none() {
+        self.en_curso(true);
+        // Mientras vaya bien no hace falta la ventana.
+        if self.a_la_vista() && MODO.get() != Modo::Telefono {
             self.mostrar(Modo::Telefono, None);
         }
-        self.en_curso(true);
         self.turno += 1;
         // El hilo empieza por mirar si ya está firmada: que no lo haga también el reloj.
         self.revisando = true;
         let (hwnd, tx, turno) = (self.hwnd.0 as isize, self.tx.clone(), self.turno);
         let (anterior, destino) = (self.solicitud.clone(), self.destino.clone());
+        let diseno = disenos::cual(self.diseno);
         en_su_hilo(move || {
             if let Some(s) = &anterior
                 && let Ok(Some(p)) = s.revisar(None, &destino)
@@ -519,7 +617,9 @@ impl Estado {
             }
             let s = match anterior {
                 Some(s) => Ok(s),
-                None => telefono::preparar(&documento, &persona, sitio, &destino).map(Arc::new),
+                None => {
+                    telefono::preparar(&documento, &persona, &diseno, sitio, &destino).map(Arc::new)
+                }
             };
             let r = s.map(|s| {
                 let entregada = s.enviar();
@@ -530,13 +630,18 @@ impl Estado {
     }
 
     /// Mientras se prepara o se envía, lo único que se puede es cancelar.
-    fn en_curso(&self, si: bool) {
-        for id in [MIS_DATOS, CAMBIAR, ELEGIR, FIRMAR] {
-            unsafe { _ = EnableWindow(self.control(id), !si) };
-        }
-        if si {
+    fn en_curso(&mut self, si: bool) {
+        self.enviando = si;
+        self.apagar(si);
+        if si && self.a_la_vista() {
             // Si no, el teclado quedaría en un botón apagado.
             unsafe { _ = SetFocus(Some(self.hwnd)) };
+        }
+    }
+
+    fn apagar(&self, si: bool) {
+        for id in [MIS_DATOS, CAMBIAR, ELEGIR, FIRMAR] {
+            unsafe { _ = EnableWindow(self.control(id), !si) };
         }
     }
 
@@ -606,15 +711,19 @@ impl Estado {
         self.recordar(p);
     }
 
+    /// Lo que salió mal no cabe en la franja de Pidi: para eso está la ventana.
     fn contar_paso(&self, paso: &str, texto: &str, mal: bool) {
         escribir(self.control(PASO), paso);
         self.decir(texto, mal);
+        if mal && !self.a_la_vista() {
+            self.mostrar(Modo::Telefono, None);
+        }
     }
 
     /// Deja de esperar. La copia queda un día en su carpeta, porque GAUDI podría tenerla abierta.
     fn olvidar_solicitud(&mut self) {
         self.turno += 1;
-        (self.solicitud, self.revisando) = (None, false);
+        (self.solicitud, self.enviando, self.revisando) = (None, false, false);
         unsafe { _ = KillTimer(Some(self.hwnd), RELOJ) };
     }
 
@@ -662,9 +771,10 @@ impl Estado {
         self.permitir(false);
         self.decir(textos::avance(None), false);
         let (hwnd, tx, destino) = (self.hwnd.0 as isize, self.tx.clone(), self.destino.clone());
+        let diseno = disenos::cual(self.diseno);
         en_su_hilo(move || {
             let avance = |a| mandar(hwnd, &tx, Evento::Avance(a));
-            let r = firma::firmar(&documento, &leida, &pin, sitio, &destino, &avance);
+            let r = firma::firmar(&documento, &leida, &pin, &diseno, sitio, &destino, &avance);
             pin.zeroize();
             // Leerla de nuevo no usa el PIN, y dice si queda un solo intento.
             let (r, intentos) = match r {
@@ -729,7 +839,9 @@ impl Estado {
         tomar_pin(self.control(PIN)).zeroize();
         self.olvidar_solicitud();
         self.permitir(true);
-        self.esconder();
+        if self.a_la_vista() {
+            self.esconder();
+        }
         match self.antes.take() {
             // Sin los datos no se puede firmar con el teléfono: queda como antes.
             Some(medio) if self.listo.is_none() => self.cambiar_medio(medio),
@@ -737,6 +849,19 @@ impl Estado {
             _ => contar(Noticia::Desistio),
         }
     }
+}
+
+impl Dibujado {
+    fn contar(self) {
+        let Self { diseno, medidas, dibujo } = self;
+        contar(Noticia::Aviso { diseno, medidas, dibujo });
+    }
+}
+
+fn dibujar(aviso: &Aviso, diseno: usize) -> Result<Dibujado, Fallo> {
+    let (medidas, dibujo) =
+        aviso.dibujar(&pdfium(), diseno).map_err(|e| Fallo::Otro(e.to_string()))?;
+    Ok(Dibujado { diseno, medidas, dibujo })
 }
 
 /// PDFium y los PDF muy anidados piden más pila que la de costumbre.
@@ -784,7 +909,26 @@ fn elegir_todo(campo: HWND) {
 }
 
 fn escribir(c: HWND, texto: &str) {
-    unsafe { _ = SetWindowTextW(c, &HSTRING::from(texto)) };
+    // Volver a poner lo mismo lo borra y lo dibuja de nuevo.
+    if leer_campo(c) != texto {
+        unsafe { _ = SetWindowTextW(c, &HSTRING::from(texto)) };
+    }
+}
+
+/// La destapa cuando ya está dibujada: si no, un instante se la ve vacía.
+unsafe fn mostrar_pintada(h: HWND) {
+    let tapar = |si: bool| {
+        let si = windows::core::BOOL::from(si);
+        unsafe { _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, (&raw const si).cast(), 4) };
+    };
+    tapar(true);
+    unsafe {
+        _ = ShowWindow(h, SW_SHOW);
+        _ = RedrawWindow(Some(h), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        // Que Windows junte lo dibujado antes de que se vea.
+        _ = DwmFlush();
+    }
+    tapar(false);
 }
 
 fn control(padre: HWND, id: u16) -> HWND {
@@ -805,7 +949,8 @@ fn crear(pidi: HWND) -> windows::core::Result<HWND> {
         let estilo = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
         let duena = IsWindow(Some(pidi)).as_bool().then_some(pidi);
         let hwnd = CreateWindowExW(
-            WS_EX_DLGMODALFRAME,
+            // Compuesta: cada cambio aparece entero, sin que se vea borrar lo anterior.
+            WS_EX_DLGMODALFRAME | WS_EX_COMPOSITED,
             w!("PidiFirma"),
             &HSTRING::from(textos::titulo()),
             estilo,

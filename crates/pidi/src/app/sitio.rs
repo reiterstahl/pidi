@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::firmador::Firmador;
-use crate::panel_firma::{self, Botones};
+use crate::panel_firma::Botones;
 use crate::tema::ACENTO;
 use pidi_nucleo::complemento::{Dibujo, Edicion, Medio, Noticia, Orden, Sitio};
 use std::cell::RefCell;
@@ -74,44 +74,104 @@ impl App {
     pub fn empezar_firma(&mut self, firmador: Firmador, numero: u64) {
         self.frenar();
         self.soltar_seleccion();
+        disenos::olvidar_muestras();
+        let medio = preferencias::medio_de_firma();
         self.en_firma = Some(EnFirma {
             firmador,
             numero,
             vive: true,
             paso: Paso::Leyendo,
-            medio: Medio::default(),
+            medio,
             aviso: None,
             a_medida: RefCell::default(),
             sitio: None,
             lugares: HashMap::new(),
             agarre: None,
         });
-        self.decir_paso(Paso::Leyendo, textos::averiguando(Medio::default()));
+        self.decir_paso(Paso::Leyendo, (textos::averiguando(medio), ""));
+        // El lugar de lo que se sabía de las otras firmas es para esto.
+        self.poner_franja();
+        self.actualizar();
     }
 
-    /// Devuelve si había algo que dejar.
-    pub fn dejar_de_firmar(&mut self) -> bool {
-        let habia = self.en_firma.take().is_some();
-        if habia {
-            panel_firma::cerrar(self.hwnd);
-            self.repintar_hojas();
+    /// Escape, o el botón: deja de esperar al teléfono, o de firmar. Devuelve si había algo que dejar.
+    pub fn desistir_de_firmar(&mut self) -> bool {
+        if disenos::cerrar(self.hwnd) {
+            return true;
         }
-        habia
+        let Some(f) = &mut self.en_firma else { return false };
+        if f.paso == Paso::Esperando && f.vive && f.firmador.pedir(Orden::Desistir).is_ok() {
+            return true; // cuando conteste, el aviso sigue donde estaba
+        }
+        self.quitar_firma();
+        self.poner_franja();
+        self.hacer_lugar();
+        self.repintar();
+        self.actualizar();
+        true
     }
 
-    fn decir_paso(&mut self, paso: Paso, texto: &str) {
+    /// Sin devolverle el lugar a la página.
+    pub(super) fn quitar_firma(&mut self) {
+        if self.en_firma.take().is_some() {
+            disenos::cerrar(self.hwnd);
+            panel_firma::cerrar(self.hwnd);
+        }
+    }
+
+    fn decir_paso(&mut self, paso: Paso, texto: (&str, &str)) {
         let Some(f) = &mut self.en_firma else { return };
         (f.paso, f.agarre) = (paso, None);
         let botones = match paso {
-            Paso::Leyendo => Botones::Cancelar,
-            Paso::Colocando => Botones::FirmarOCancelar,
+            Paso::Leyendo => Botones::Buscando,
+            Paso::Colocando => Botones::Colocando,
+            Paso::Esperando if f.medio == Medio::Telefono => Botones::Telefono,
             Paso::Esperando => Botones::Ninguno,
-            Paso::Problema(true) => Botones::ReintentarOCancelar,
+            Paso::Problema(true) => Botones::Reintentar,
             Paso::Problema(false) => Botones::Cerrar,
         };
-        panel_firma::decir(self.hwnd, texto, botones, f.medio.otro());
+        if paso != Paso::Colocando {
+            disenos::cerrar(self.hwnd);
+        }
+        panel_firma::decir(self.hwnd, texto, botones, f.medio);
+        // Según lo que diga, puede ser más alta.
+        if self.area_libre() != self.area {
+            self.hacer_lugar();
+            self.repintar();
+        }
         self.colocar_paneles();
         self.repintar_hojas();
+    }
+
+    /// Muestra los diseños, o los esconde.
+    pub fn alternar_disenos(&mut self) {
+        if !disenos::cerrar(self.hwnd) && self.colocando() {
+            disenos::abrir(self.hwnd);
+            self.colocar_paneles();
+        }
+    }
+
+    /// Cambia el diseño del aviso. Mientras el complemento lo dibuja, se ve la muestra.
+    pub fn elegir_diseno(&mut self, n: usize) {
+        let Some(f) = self.en_firma.as_mut().filter(|f| f.paso == Paso::Colocando) else { return };
+        if n == disenos::elegido() || !f.vive || f.firmador.pedir(Orden::Diseno(n)).is_err() {
+            return;
+        }
+        disenos::elegir(n);
+        if let (Some((_, dibujo)), Some(m)) = (&mut f.aviso, disenos::muestra(n)) {
+            *dibujo = m;
+            f.a_medida.take();
+        }
+        disenos::actualizar(self.hwnd);
+        panel_firma::actualizar(self.hwnd);
+        self.repintar_hojas();
+    }
+
+    /// La ventana del complemento: corregir los datos, enviarla otra vez, elegir la copia firmada.
+    pub fn opciones_de_firma(&mut self) {
+        if let Some(f) = self.en_firma.as_mut().filter(|f| f.vive && f.paso == Paso::Esperando) {
+            _ = f.firmador.pedir(Orden::Opciones);
+        }
     }
 
     /// `None` si el complemento terminó.
@@ -122,40 +182,58 @@ impl App {
         match n {
             Some(Noticia::Medio(medio)) => {
                 f.medio = medio;
-                self.decir_paso(Paso::Leyendo, textos::averiguando(medio));
+                disenos::olvidar_muestras();
+                self.decir_paso(Paso::Leyendo, (textos::averiguando(medio), ""));
             }
-            Some(Noticia::Aviso { medidas, dibujo }) => {
+            Some(Noticia::Disenos(nombres)) => disenos::nombrar(nombres),
+            Some(Noticia::Muestra { diseno, dibujo }) => disenos::llego(self.hwnd, diseno, dibujo),
+            Some(Noticia::Aviso { diseno, medidas, dibujo }) => {
+                disenos::elegir(diseno);
+                disenos::llego_aviso(self.hwnd, diseno, &dibujo);
                 f.aviso = Some((medidas, dibujo));
                 f.a_medida.take();
-                self.decir_paso(Paso::Colocando, textos::colocar_aviso());
+                match f.paso {
+                    // Solo cambió de diseño.
+                    Paso::Colocando | Paso::Esperando => {
+                        disenos::actualizar(self.hwnd);
+                        panel_firma::actualizar(self.hwnd);
+                        self.repintar_hojas();
+                    }
+                    _ => self.decir_paso(Paso::Colocando, textos::coloca_tu_firma()),
+                }
                 self.seguir_aviso();
             }
             Some(Noticia::Problema { texto, insistir }) => {
-                self.decir_paso(Paso::Problema(insistir), &texto)
+                self.decir_paso(Paso::Problema(insistir), (&texto, ""))
             }
             // No llegó a decir quién firma: no hay nada que colocar.
-            Some(Noticia::Desistio) if f.aviso.is_none() => _ = self.dejar_de_firmar(),
-            Some(Noticia::Desistio) => self.decir_paso(Paso::Colocando, textos::colocar_aviso()),
+            Some(Noticia::Desistio) if f.aviso.is_none() => {
+                f.vive = false;
+                self.desistir_de_firmar();
+            }
+            Some(Noticia::Desistio) => self.decir_paso(Paso::Colocando, textos::coloca_tu_firma()),
             Some(Noticia::Firmado(ruta)) => return Sigue::Abrir(ruta),
             None => {
                 f.vive = false;
                 // Si ya había dicho por qué no se puede, eso explica más.
                 if !matches!(f.paso, Paso::Problema(_)) {
-                    self.decir_paso(Paso::Problema(true), textos::sin_firmador());
+                    self.decir_paso(Paso::Problema(true), (textos::sin_firmador(), ""));
                 }
             }
         }
         Sigue::Nada
     }
 
-    /// El botón principal del panel. Devuelve `false` si hay que abrir el complemento de nuevo.
+    /// El botón principal de la franja. Devuelve `false` si hay que abrir el complemento de nuevo.
     pub fn seguir_firma(&mut self) -> bool {
         let Some(f) = &mut self.en_firma else { return true };
         let (orden, paso, texto) = match (f.paso, f.sitio) {
             (Paso::Colocando, Some(s)) => {
                 (Orden::Firmar(s), Paso::Esperando, textos::esperando(f.medio))
             }
-            (Paso::Problema(true), _) => (Orden::Leer, Paso::Leyendo, textos::averiguando(f.medio)),
+            (Paso::Problema(true), _) => {
+                (Orden::Leer, Paso::Leyendo, (textos::averiguando(f.medio), ""))
+            }
             _ => return true,
         };
         if !f.vive || f.firmador.pedir(orden).is_err() {
@@ -166,19 +244,19 @@ impl App {
     }
 
     /// Pasa de la tarjeta al teléfono, o al revés. Devuelve lo mismo que `seguir_firma`.
-    pub fn cambiar_medio(&mut self) -> bool {
+    pub fn cambiar_medio(&mut self, medio: Medio) -> bool {
         let Some(f) = &mut self.en_firma else { return true };
-        if !matches!(f.paso, Paso::Colocando | Paso::Problema(_)) {
+        if medio == f.medio || f.paso == Paso::Esperando {
             return true;
         }
-        let medio = f.medio.otro();
         if !f.vive || f.firmador.pedir(Orden::Con(medio)).is_err() {
             return false;
         }
         // El aviso lleva los datos de quien firma: el que había ya no vale.
         f.aviso = None;
         f.medio = medio;
-        self.decir_paso(Paso::Leyendo, textos::averiguando(medio));
+        disenos::olvidar_muestras();
+        self.decir_paso(Paso::Leyendo, (textos::averiguando(medio), ""));
         true
     }
 
@@ -241,7 +319,7 @@ impl App {
         Some(RECT { left, top, right: left + w, bottom: top + h })
     }
 
-    fn en_pixeles(&self, v: i32) -> i32 {
+    pub(super) fn en_pixeles(&self, v: i32) -> i32 {
         v * self.area.ppp as i32 / 96
     }
 

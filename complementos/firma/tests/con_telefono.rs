@@ -3,14 +3,17 @@
 #![cfg(all(feature = "pruebas", target_os = "linux"))]
 
 use esign_motor::persona::Persona;
+use pidi_firma::dibujo::Aviso;
+use pidi_firma::disenos::cual;
 use pidi_firma::firma::{Documento, Fallo, destino_para};
 use pidi_firma::telefono::{Solicitud, admite, persona, preparar};
-use pidi_firma::{dibujo, textos};
+use pidi_firma::textos;
 use pidi_nucleo::complemento::Sitio;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+const DISENO: usize = 0;
 const SITIO: Sitio = Sitio { pagina: 0, x: 60.0, y: 600.0, escala: 1.0 };
 
 struct Mesa(PathBuf);
@@ -54,7 +57,7 @@ fn esperar(s: &Solicitud, destino: &Path) -> Result<Option<Persona>, Fallo> {
 fn probar(ruta: &Path) -> Result<PathBuf, Fallo> {
     let (d, destino) = (Documento::leer(ruta, None)?, destino_para(ruta));
     admite(&d)?;
-    let s = preparar(&d, &andrea(), SITIO, &destino)?;
+    let s = preparar(&d, &andrea(), &cual(DISENO), SITIO, &destino)?;
     assert!(s.enviar());
     let r = esperar(&s, &destino);
     s.borrar();
@@ -103,7 +106,7 @@ fn no_guarda_lo_que_no_corresponde() {
     // Todavía no contesta. Mientras tanto se puede señalar un archivo, pero tiene que ser el que es.
     m.modo("gaudi espera");
     let (d, destino) = (Documento::leer(&ruta, None).unwrap(), destino_para(&ruta));
-    let s = preparar(&d, &andrea(), SITIO, &destino).unwrap();
+    let s = preparar(&d, &andrea(), &cual(DISENO), SITIO, &destino).unwrap();
     assert_eq!(s.revisar(None, &destino), Ok(None));
     assert_eq!(s.revisar(Some(s.archivo()), &destino), Err(Fallo::SinFirma));
     let ajeno = s.revisar(Some(Path::new("/src/muestras/firmas/valida.pdf")), &destino);
@@ -122,8 +125,13 @@ fn no_guarda_lo_que_no_corresponde() {
     // Sin el agente, la copia queda para elegirla a mano.
     fs::write(m.0.join("gaudi/cerrado"), b"").unwrap();
     let otro = m.copia("factura.pdf", "tel-cerrado.pdf");
-    let s =
-        preparar(&Documento::leer(&otro, None).unwrap(), &andrea(), SITIO, &destino_para(&otro));
+    let s = preparar(
+        &Documento::leer(&otro, None).unwrap(),
+        &andrea(),
+        &cual(DISENO),
+        SITIO,
+        &destino_para(&otro),
+    );
     let s = s.unwrap();
     assert!(!s.enviar() && s.archivo().is_file());
     assert!(textos::sin_agente(&s.archivo().to_string_lossy()).contains("para-gaudi-"));
@@ -137,7 +145,8 @@ fn dibuja_el_aviso_del_telefono() {
     let Some(m) = Mesa::nueva() else { return };
     let d = Documento::leer(&m.copia("factura.pdf", "tel-aviso.pdf"), None).unwrap();
     let pdfium = std::env::var("PIDI_PRUEBA_PDFIUM").unwrap();
-    let (medidas, a) = dibujo::para_telefono(Path::new(&pdfium), &d, &andrea()).unwrap();
+    let (medidas, a) =
+        Aviso::con_telefono(&d, &andrea()).dibujar(Path::new(&pdfium), DISENO).unwrap();
     assert_eq!((a.ancho, a.alto), ((medidas.0 * 4.0) as usize, (medidas.1 * 4.0) as usize));
     let mut ppm = format!("P6 {} {} 255\n", a.ancho, a.alto).into_bytes();
     a.pixeles.as_chunks::<4>().0.iter().for_each(|p| ppm.extend([p[2], p[1], p[0]]));

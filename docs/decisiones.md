@@ -130,6 +130,15 @@ En memoria hay un documento, hasta seis páginas interpretadas y los pedazos dib
 
 Pendiente: copiar con formato. Hoy va solo el texto. Rolando lo notó al probar la 1.0.0 y lo dejó para más adelante.
 
+## Enlaces
+
+- **Los abre la persona, nunca el documento.** Solo con un clic, y solo si llevan a `http`, `https`, `mailto` o a otra página del mismo PDF. Los que irían a un archivo, un programa, JavaScript u otro protocolo no se tienen en cuenta: ni cambian el cursor.
+- **Se ve a dónde van** en la esquina de abajo, como en un navegador: lo que dice el texto puede ser otra cosa.
+- **La dirección se limpia antes de dársela a Windows.** Comillas, espacios y barras invertidas van codificados, porque Windows arma con ella la línea de comandos del navegador.
+- **También valen las direcciones escritas** que nadie convirtió en enlace. Las encuentra PDFium.
+- **Llegan junto con el texto de las hojas que se ven,** así que no demoran la primera página ni la búsqueda.
+- **Un enlace se puede elegir y copiar como cualquier texto:** se sigue al soltar el botón, si el ratón no se movió.
+
 ## Contraseñas
 
 - Se piden en la misma ventana, en el lugar de la página.
@@ -154,7 +163,7 @@ La página entera, salvo que quede por debajo del 70 %: entonces, todo el ancho.
 
 ## Pidi x eSign: firmar es un complemento aparte
 
-Está en `complementos/`, sin publicar en ninguna versión todavía. Pidi sigue siendo un lector: si `firma\pidi-firma.exe` no está a su lado, no hay renglón en el menú ni nada nuevo que se ejecute al abrir.
+Está en `complementos/`, sin publicar en ninguna versión todavía. Pidi sigue siendo un lector: si `firma\pidi-firma.exe` no está a su lado, no hay botón en la barra, ni renglón en el menú, ni nada nuevo que se ejecute al abrir.
 
 - **Otro programa y otro workspace.** El motor de eSign trae unas 150 bibliotecas y pesa seis veces lo que Pidi. Así no entran a su `Cargo.lock`, no lo hacen más lento y un problema al firmar no se lleva el documento que se está leyendo.
 - **El motor es el de eSign, sin copiarlo:** una dependencia fijada a un commit. Sus errores son textos; `Fallo::de` reconoce los que Pidi explica con palabras propias, y si alguno cambia, cae en el mensaje general.
@@ -162,6 +171,8 @@ Está en `complementos/`, sin publicar en ninguna versión todavía. Pidi sigue 
 - **Se firma lo que se está viendo.** Pidi recuerda el tamaño y la fecha del archivo con que lo abrió. Si ya son otros, el complemento no firma.
 - **Hablan por la entrada y la salida estándar** (`nucleo/src/complemento.rs`), un renglón por mensaje. Al cerrarse Pidi se cierra la entrada, y el complemento termina; si justo está firmando, primero acaba.
 - **El aviso lo dibuja el mismo código que lo firma,** y Pidi muestra esa imagen sobre la página. El lugar y el tamaño se limitan igual en los dos lados.
+- **Todo se maneja desde una franja** debajo de la barra, la alternativa que eligió Rolo entre cinco. Le hace lugar la página en vez de taparla, mide 52 px y crece solo si un problema necesita más renglones. En una ventana angosta deja primero el nombre del diseño, después los iconos y por último la palabra «Cancelar». Si el documento ya tenía una firma, ocupa el lugar de su franja y se lo devuelve al terminar.
+- **Hay doce diseños, los de eSign.** El complemento los dibuja en chico con los datos de quien firma, de a uno y después de mostrar el aviso, para no demorarlo. Al elegir otro, Pidi muestra enseguida esa muestra y la cambia por el dibujo nítido cuando llega. Todos miden lo mismo: el aviso no se mueve de lugar.
 - **La copia se guarda entera o no se guarda,** nunca encima de algo que ya existe, y el original no se toca.
 - **Las pruebas usan una tarjeta de mentira** (`tarjeta-falsa`, un controlador PKCS#11) y una autoridad que atiende en el puerto 47612 de la propia computadora. Solo las acepta el programa compilado con `--features pruebas`; `compilar-firma.sh` revisa que el que se entrega no lo sea. pyHanko, que no comparte código con el motor, valida lo firmado.
 
@@ -169,14 +180,15 @@ Está en `complementos/`, sin publicar en ninguna versión todavía. Pidi sigue 
 
 El agente es un programa del Banco Central que firma archivos. No tiene una manera oficial de recibirlos de otro programa: el motor de eSign elige «Agente GAUDI Firmar» en el menú del archivo, como lo haría una persona.
 
-- **Un solo «Firmar…» para los dos.** El panel ofrece el otro medio, y el complemento recuerda el último que sirvió (`HKCU\Software\Pidi\Firma`, que se borra al desinstalar).
+- **Un solo «Firmar» para los dos.** La franja tiene los dos medios, y el complemento recuerda el último que sirvió (`HKCU\Software\Pidi\Firma`, que se borra al desinstalar).
 - **Se pregunta solo la identificación, y antes de firmar,** porque el aviso se dibuja antes de que GAUDI diga quién firma. La cédula toma sola la forma 1-2345-6789.
 - **El nombre sale de la firma digital:** de la tarjeta, si se usó en esa sesión, o de los certificados personales de Windows, que suele guardar los de cada tarjeta que se conecta. Se busca por el número, sin red y sin tarjeta. Si no aparece, se escribe esa vez.
 - **Al firmar se aprende el nombre del certificado,** que queda con el número en ese mismo lugar del registro. Si no era el del aviso, la copia no se guarda: Pidi corrige el nombre y pide aprobarla de nuevo, porque el aviso es parte de lo firmado. Si firmó otra persona, tampoco se guarda.
+- **Mientras va bien no aparece ninguna ventana:** la espera se dice en la franja. La del complemento sale si algo falla, o con «Más opciones…», para corregir los datos, cambiar dónde se guarda o señalar la copia firmada. Antes salía siempre, y en Windows se la veía hueca durante un cuadro (medido con `medidor --mirar`): ahora se la destapa ya dibujada.
 - **Se firma una copia,** en `%LOCALAPPDATA%\Pidi\GAUDI`. El complemento mira esa carpeta cada segundo y medio: el agente puede firmar la misma copia o dejar otra al lado. Al terminar se borra; si se cancela queda un día, porque el agente podría tenerla abierta.
 - **Lo que vuelve se comprueba antes de guardarlo,** sin conexión: que sea la copia que se envió, que lo único nuevo sean firmas y sellos, que valgan y que sean de esa persona.
 - **No sirve para un PDF ya firmado:** agregarle el aviso cambiaría lo que se firmó. Se dice apenas se elige el teléfono.
 - **La copia pierde las etiquetas de accesibilidad,** como en eSign: el agente las toca después de firmar y Acrobat lo cuenta como un cambio. El original las conserva.
 - **En las pruebas, `autoridad.py` hace de agente.** Lo que no se puede probar así es la entrega al agente verdadero: eso lo tiene que hacer una persona. El 27/12/2026 funcionó, con un teléfono de verdad.
 
-Falta: los PDF con contraseña, los demás diseños del aviso y un instalador para el complemento.
+Falta: los PDF con contraseña, el diseño propio («Mi firma») y un instalador para el complemento.

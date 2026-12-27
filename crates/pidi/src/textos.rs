@@ -46,6 +46,7 @@ frases! {
     menu_predeterminado: "Abrir siempre los PDF con Pidi…", "Always open PDFs with Pidi…";
     menu_cerrar: "Cerrar\tCtrl+W", "Close\tCtrl+W";
     ver_si_hay_nueva: "Ver si hay una nueva", "Check for a newer one";
+    no_se_abrio: "No se pudo abrir el enlace.", "Could not open the link.";
     sin_navegador: "No se pudo abrir el navegador.", "Could not open the browser.";
 
     no_imprimible: "Quien hizo este documento no permite imprimirlo.",
@@ -57,10 +58,12 @@ frases! {
     no_se_copio: "No se pudo copiar: otro programa está usando el portapapeles.",
         "Copying failed: another program is using the clipboard.";
 
-    colocar_aviso: "Arrastra el aviso a donde lo quieras.", "Drag the stamp where you want it.";
+    firmar: "Firmar", "Sign";
     sin_firmador: "El complemento que firma se cerró. Prueba de nuevo.",
         "The signing add-on closed. Try again.";
     firmar_aqui: "Firmar aquí", "Sign here";
+    mas_opciones: "Más opciones…", "More options…";
+    elegido: "elegido", "selected";
     reintentar: "Reintentar", "Try again";
     cancelar: "Cancelar", "Cancel";
     cerrar: "Cerrar", "Close";
@@ -112,6 +115,11 @@ pub fn hallazgo(cual: usize, total: usize) -> String {
     format!("{cual} {} {total}", segun("de", "of"))
 }
 
+/// A dónde lleva un enlace de adentro del documento.
+pub fn ir_a_pagina(numero: usize) -> String {
+    format!("{} {numero}", segun("Ir a la página", "Go to page"))
+}
+
 /// Lo que pide la contraseña. `mala` si la que se dio no abrió el documento.
 pub fn pedir_clave(mala: bool) -> (&'static str, &'static str) {
     let titulo = segun("Este documento tiene contraseña", "This document has a password");
@@ -131,24 +139,45 @@ pub fn averiguando(m: Medio) -> &'static str {
     }
 }
 
-/// Mientras manda la ventana del complemento.
-pub fn esperando(m: Medio) -> &'static str {
+/// Lo que dice la franja mientras se elige dónde va la firma: lo principal y un detalle.
+pub fn coloca_tu_firma() -> (&'static str, &'static str) {
+    segun(
+        ("Coloca tu firma", "Arrástrala a su lugar."),
+        ("Place your signature", "Drag it where it goes."),
+    )
+}
+
+/// Y mientras falta lo que hace la persona en otro lado.
+pub fn esperando(m: Medio) -> (&'static str, &'static str) {
     match m {
-        Medio::Tarjeta => {
-            segun("Escribe el PIN en la otra ventana.", "Type the PIN in the other window.")
-        }
-        Medio::Telefono => {
-            segun("Aprueba la firma en tu teléfono.", "Approve the signature on your phone.")
-        }
+        Medio::Tarjeta => segun(
+            ("Escribe el PIN de tu tarjeta", "En la otra ventana."),
+            ("Type the PIN of your card", "In the other window."),
+        ),
+        // Con la tarjeta puesta, el agente la usa en vez del teléfono.
+        Medio::Telefono => segun(
+            (
+                "Aprueba la firma en tu teléfono",
+                "Pidi sigue solo cuando GAUDI termine. Si tu tarjeta está conectada, sácala.",
+            ),
+            (
+                "Approve the signature on your phone",
+                "Pidi continues when GAUDI finishes. If your card is connected, remove it.",
+            ),
+        ),
     }
 }
 
-/// El botón para firmar con otra cosa.
-pub fn usar(m: Medio) -> &'static str {
+/// Con qué se puede firmar.
+pub fn medio(m: Medio) -> &'static str {
     match m {
-        Medio::Tarjeta => segun("Con la tarjeta", "With the card"),
-        Medio::Telefono => segun("Con el teléfono", "With the phone"),
+        Medio::Tarjeta => segun("Tarjeta", "Card"),
+        Medio::Telefono => segun("Teléfono", "Phone"),
     }
+}
+
+pub fn diseno(nombre: &str) -> String {
+    segun("Diseño {}", "{} style").replace("{}", nombre)
 }
 
 /// En el menú, cuando firmaron varios.

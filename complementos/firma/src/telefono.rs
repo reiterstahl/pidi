@@ -2,8 +2,9 @@
 //! con el aviso ya dibujado, la persona aprueba en su teléfono, y lo que devuelve se comprueba antes de
 //! guardarlo.
 
-use crate::firma::{DISENO, Documento, Fallo, a_salvo, se_puede_guardar};
+use crate::firma::{Documento, Fallo, a_salvo, se_puede_guardar};
 use crate::{mundo, nombres};
+use esign_motor::aviso::Diseno;
 use esign_motor::gaudi::{self, Pedido, Respuesta};
 use esign_motor::pagina::{Pagina, Recuadro};
 use esign_motor::pdf::Pdf;
@@ -99,6 +100,7 @@ pub struct Solicitud {
 pub fn preparar(
     d: &Documento,
     persona: &Persona,
+    diseno: &Diseno,
     s: Sitio,
     destino: &Path,
 ) -> Result<Solicitud, Fallo> {
@@ -107,11 +109,11 @@ pub fn preparar(
         let pdf = Pdf::abrir(d.contenido.clone())?;
         let medidas = Pagina::leer(&pdf, s.pagina)?.medidas();
         let recuadro =
-            Recuadro::ubicar(DISENO.formato, s.x.into(), s.y.into(), s.escala.into(), medidas);
+            Recuadro::ubicar(diseno.formato, s.x.into(), s.y.into(), s.escala.into(), medidas);
         let pedido = Pedido {
             pagina: s.pagina,
             recuadro,
-            diseno: &DISENO,
+            diseno,
             persona,
             // GAUDI toca las etiquetas de accesibilidad después de firmar, y Acrobat lo toma como un
             // cambio en el documento.
