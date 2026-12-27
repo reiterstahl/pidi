@@ -27,10 +27,15 @@ frases! {
     cancelar: "Cancelar", "Cancel";
     cambiar: "Cambiar…", "Change…";
     cambiar_lugar: "Cambiar dónde se guarda", "Change where it is saved";
-    quien_firma: "Tu nombre, como aparece en tu firma digital", "Your name, as it appears in your digital signature";
-    numero: "Número de identificación", "ID number";
-    solo_aqui: "Se guardan solo en este equipo, para la próxima vez.", "They are kept only on this computer, for next time.";
-    faltan_datos: "Escribe tu nombre completo y revisa el número.", "Type your full name and check the number.";
+    numero: "Tu número de identificación", "Your ID number";
+    quien_firma: "Tu nombre completo", "Your full name";
+    con_el_numero: "Pidi toma tu nombre de la firma digital que haya en este equipo.",
+        "Pidi takes your name from the digital signature found on this computer.";
+    falta_nombre: "Este equipo no tiene tu firma digital. Escribe tu nombre como aparece en ella; solo hace falta esta vez.",
+        "Your digital signature is not on this computer. Type your name as it appears in it; only needed this time.";
+    revisa_numero: "Revisa el número de identificación.", "Check the ID number.";
+    revisa_nombre: "Escribe tu nombre y tus apellidos.", "Type your first and last names.";
+    otro_nombre: "Falta un paso: apruébala otra vez", "One more step: approve it again";
     continuar: "Continuar", "Continue";
     mis_datos: "Mis datos…", "My details…";
     aprueba: "Aprueba la firma en tu teléfono", "Approve the signature on your phone";
@@ -85,6 +90,21 @@ pub fn avance(a: Option<Avance>) -> &'static str {
             "Saving the data to check it later…",
         ),
     }
+}
+
+/// Firmó, pero con el nombre de su certificado, que no es el que decía el aviso.
+pub fn corregido(nombre: &str) -> String {
+    segun(
+        "En tu firma digital te llamas {}, y el aviso tiene que decir lo mismo. Pidi ya lo corrigió: \
+         envíala otra vez y apruébala en tu teléfono.",
+        "Your digital signature says {}, and the stamp has to match. Pidi already corrected it: send it \
+         again and approve it on your phone.",
+    )
+    .replace("{}", nombre)
+}
+
+pub fn firmas_como(nombre: &str) -> String {
+    segun("Vas a firmar como {}.", "You will sign as {}.").replace("{}", nombre)
 }
 
 pub fn fallo(f: &Fallo) -> String {
@@ -168,6 +188,7 @@ pub fn fallo(f: &Fallo) -> String {
             "Someone else signed, or your details do not match your digital signature. Fix them in \
              “My details…”.",
         ),
+        Fallo::OtroNombre(nombre) => return corregido(nombre),
         Fallo::CopiaCambiada(d) => {
             return con(
                 segun(

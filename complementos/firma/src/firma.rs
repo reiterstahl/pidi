@@ -53,6 +53,8 @@ pub enum Fallo {
     YaFirmado,
     /// Aprobó otra persona, o los datos que se escribieron no son los del certificado.
     OtraPersona,
+    /// Firmó quien tenía que firmar, y su certificado trae este otro nombre.
+    OtroNombre(String),
     /// La copia que devolvió GAUDI no es la que se le dio.
     CopiaCambiada(String),
     /// La copia que devolvió GAUDI está firmada, pero la firma no se puede dar por buena.

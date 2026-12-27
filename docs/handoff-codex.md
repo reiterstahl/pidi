@@ -17,7 +17,7 @@ Pendientes y cómo comprobarlos:
 - **Parpadeos y tiempos:** el flujo «Windows» compara con `main` y deja los cuadros grabados en `cuadros`. En una PC: `medidor.exe --parpadeo --documento muestras\factura.pdf`.
 - **Memoria al compilar:** los guiones usan `tools/turnos.sh` para no lanzar demasiado a la vez.
 - **Pruebas en cada PR:** el flujo «Pruebas» compila y prueba con Wine en los equipos de GitHub. Nunca conectar un ejecutor propio: en un repositorio público, cualquiera podría correr código en él con un PR.
-- **Complemento de firma:** `tools/compilar-firma.sh --pruebas`, y después `tools/probar-firma.sh` (motor, con pyHanko) y `tools/probar-firma-wine.sh` (con ventanas). El flujo «Windows» lo prueba en un Windows real. El 27/12/2026 firmó con una tarjeta de verdad: eso solo lo prueba una persona, con su PIN, porque tres equivocados la bloquean. Con el teléfono (Agente GAUDI) solo se probó contra el agente de mentira de `tools/autoridad.py`.
+- **Complemento de firma:** `tools/compilar-firma.sh --pruebas`, y después `tools/probar-firma.sh` (motor, con pyHanko) y `tools/probar-firma-wine.sh` (con ventanas). El flujo «Windows» lo prueba en un Windows real. El 27/12/2026 firmó con una tarjeta de verdad: eso solo lo prueba una persona, con su PIN, porque tres equivocados la bloquean. Ese día también firmó con el Agente GAUDI y un teléfono de verdad; las pruebas usan el agente de mentira de `tools/autoridad.py`.
 - **Núcleo en un Mac:** `tools/pdfium.sh mac-arm64 && cargo test -p pidi-nucleo`.
 - **Ventana de macOS:** falta escribirla, con `application:openURLs:` para Finder, tanto al lanzarse como estando abierta.
 

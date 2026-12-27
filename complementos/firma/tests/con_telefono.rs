@@ -41,14 +41,14 @@ fn andrea() -> Persona {
 }
 
 /// Como la ventana: pregunta cada tanto hasta que haya algo.
-fn esperar(s: &Solicitud, destino: &Path) -> Result<bool, Fallo> {
+fn esperar(s: &Solicitud, destino: &Path) -> Result<Option<Persona>, Fallo> {
     for _ in 0..60 {
         match s.revisar(None, destino) {
-            Ok(false) => std::thread::sleep(Duration::from_millis(150)),
+            Ok(None) => std::thread::sleep(Duration::from_millis(150)),
             r => return r,
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 fn probar(ruta: &Path) -> Result<PathBuf, Fallo> {
@@ -58,7 +58,10 @@ fn probar(ruta: &Path) -> Result<PathBuf, Fallo> {
     assert!(s.enviar());
     let r = esperar(&s, &destino);
     s.borrar();
-    assert!(r.clone()?, "GAUDI no contestó");
+    // El nombre, tal como está en el certificado.
+    let firmo = r?.expect("GAUDI no contestó");
+    let oficial = Persona { nombre: "ANDREA MUÑOZ VEGA".into(), ..andrea() };
+    assert_eq!(firmo, oficial);
     Ok(destino)
 }
 
@@ -90,6 +93,9 @@ fn no_guarda_lo_que_no_corresponde() {
     let ruta = m.copia("factura.pdf", "tel-fallos.pdf");
     m.modo("gaudi vecina");
     assert_eq!(probar(&ruta), Err(Fallo::OtraPersona));
+    // La misma persona, con otro apellido en su certificado.
+    m.modo("gaudi otro nombre");
+    assert_eq!(probar(&ruta), Err(Fallo::OtroNombre("ANDREA MUÑOZ SOLÍS".into())));
     m.modo("gaudi cambia");
     let r = probar(&ruta);
     assert!(matches!(r, Err(Fallo::CopiaCambiada(_))), "{r:?}");
@@ -98,7 +104,7 @@ fn no_guarda_lo_que_no_corresponde() {
     m.modo("gaudi espera");
     let (d, destino) = (Documento::leer(&ruta, None).unwrap(), destino_para(&ruta));
     let s = preparar(&d, &andrea(), SITIO, &destino).unwrap();
-    assert_eq!(s.revisar(None, &destino), Ok(false));
+    assert_eq!(s.revisar(None, &destino), Ok(None));
     assert_eq!(s.revisar(Some(s.archivo()), &destino), Err(Fallo::SinFirma));
     let ajeno = s.revisar(Some(Path::new("/src/muestras/firmas/valida.pdf")), &destino);
     assert!(matches!(ajeno, Err(Fallo::CopiaCambiada(_))), "{ajeno:?}");
@@ -110,7 +116,7 @@ fn no_guarda_lo_que_no_corresponde() {
     assert_eq!(esperar(&s, &destino), Err(Fallo::YaExiste));
     assert_eq!(fs::read(&destino).unwrap(), b"otra cosa");
     fs::remove_file(&destino).unwrap();
-    assert_eq!(esperar(&s, &destino), Ok(true));
+    assert!(matches!(esperar(&s, &destino), Ok(Some(_))));
     s.borrar();
 
     // Sin el agente, la copia queda para elegirla a mano.

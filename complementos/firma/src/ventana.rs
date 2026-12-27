@@ -10,7 +10,7 @@ use esign_motor::firmar::Avance;
 use esign_motor::persona::Persona;
 use pidi_firma::firma::{self, Documento, Fallo, Intentos, Leida};
 use pidi_firma::telefono::{self, Solicitud, TIPOS};
-use pidi_firma::{dibujo, textos};
+use pidi_firma::{dibujo, nombres, textos};
 use pidi_nucleo::complemento::{Dibujo, Edicion, Medio, Noticia, Orden, Sitio};
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
@@ -33,6 +33,8 @@ const WM_EVENTO: u32 = WM_APP;
 /// Medidas a 96 ppp.
 const ANCHO: i32 = 420;
 const ALTO: i32 = 306;
+/// Cuando alcanza con el número.
+const ALTO_CORTO: i32 = 240;
 
 const FIRMAR: u16 = 1;
 const CANCELAR: u16 = 2;
@@ -79,7 +81,10 @@ impl Modo {
     fn paradas(self) -> &'static [u16] {
         match self {
             Self::Pin => &[PIN, CAMBIAR, CANCELAR, FIRMAR],
-            Self::Datos => &[NOMBRE, TIPO, TIPO + 1, TIPO + 2, NUMERO, CANCELAR, FIRMAR],
+            Self::Datos if PIDE.get() => {
+                &[TIPO, TIPO + 1, TIPO + 2, NUMERO, NOMBRE, CANCELAR, FIRMAR]
+            }
+            Self::Datos => &[TIPO, TIPO + 1, TIPO + 2, NUMERO, CANCELAR, FIRMAR],
             Self::Telefono => &[MIS_DATOS, CAMBIAR, ELEGIR, CANCELAR, FIRMAR],
         }
     }
@@ -96,8 +101,8 @@ enum Evento {
     Firmado(Result<PathBuf, Fallo>, Option<Intentos>),
     /// La copia está lista, y si se le pudo entregar a GAUDI.
     Enviada(u64, Result<(Arc<Solicitud>, bool), Fallo>),
-    /// Dónde quedó guardada, si ya está.
-    Revisada(u64, Result<Option<PathBuf>, Fallo>),
+    /// Dónde quedó guardada y quién la firmó, si ya está.
+    Revisada(u64, Result<Option<(PathBuf, Persona)>, Fallo>),
 }
 
 #[derive(Clone)]
@@ -133,6 +138,10 @@ struct Estado {
     /// Con qué se firmaba antes de cambiar, por si no se completa el cambio.
     antes: Option<Medio>,
     persona: Option<Persona>,
+    /// De quiénes hay una firma digital en este equipo.
+    conocidos: Vec<Persona>,
+    /// El nombre se corrigió, y Pidi todavía muestra el aviso anterior.
+    corregido: bool,
     /// Lo que conteste un hilo de un turno anterior ya no interesa.
     turno: u64,
     leyendo: bool,
@@ -155,6 +164,8 @@ thread_local! {
     static MODO: Cell<Modo> = const { Cell::new(Modo::Pin) };
     /// Qué documento de identidad está elegido, de `TIPOS`.
     static ELEGIDO: Cell<usize> = const { Cell::new(0) };
+    /// Hay que preguntar también el nombre.
+    static PIDE: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Los diálogos de Windows atienden mensajes por su cuenta: ahí el estado ya puede estar tomado.
@@ -198,6 +209,8 @@ pub fn ejecutar() {
         medio: recuerdos::medio(),
         antes: None,
         persona: recuerdos::persona(),
+        conocidos: vec![],
+        corregido: false,
         turno: 0,
         leyendo: false,
         listo: None,
@@ -330,6 +343,10 @@ impl Estado {
                 self.leyendo = false;
                 match r {
                     Ok(Leido::Listo { documento, quien, medidas, aviso }) => {
+                        if let Quien::Tarjeta(l) = &quien {
+                            self.conocidos.insert(0, l.persona.clone());
+                        }
+                        self.corregido = false;
                         self.listo = Some((documento, quien));
                         self.antes = None;
                         recuerdos::guardar_medio(self.medio);
@@ -398,28 +415,82 @@ impl Estado {
 
     // --- Con el teléfono -------------------------------------------------------------------------
 
-    /// Pregunta quién firma. GAUDI lo dice recién al final, y el aviso se dibuja antes.
+    /// Pregunta quién firma. GAUDI lo dice recién al final, y el aviso se dibuja antes. Con el número
+    /// alcanza si su firma digital está en este equipo; si no, se pide también el nombre.
     fn pedir_datos(&mut self) {
-        if let Some(p) = &self.persona {
+        self.conocidos.extend(nombres::en_windows());
+        let unico = self.conocidos.first().filter(|p| self.conocidos.iter().all(|q| q == *p));
+        let falta = self.persona.as_ref().is_some_and(|p| self.conocido(p).is_none());
+        if let Some(p) = self.persona.as_ref().or(unico) {
+            ELEGIDO.set(TIPOS.iter().position(|t| *t == p.tipo).unwrap_or(0));
             escribir(self.control(NOMBRE), &p.nombre);
             escribir(self.control(NUMERO), &p.identificacion);
-            ELEGIDO.set(TIPOS.iter().position(|t| *t == p.tipo).unwrap_or(0));
         }
-        self.decir(textos::solo_aqui(), false);
-        self.mostrar(Modo::Datos, Some(NOMBRE));
-        elegir_todo(self.control(NOMBRE));
+        PIDE.set(falta);
+        self.mostrar(Modo::Datos, Some(NUMERO));
+        elegir_todo(self.control(NUMERO));
+        self.reconocer();
+    }
+
+    fn conocido(&self, p: &Persona) -> Option<Persona> {
+        nombres::buscar(&self.conocidos, &p.tipo, &p.identificacion)
+    }
+
+    /// Lo que hay escrito: el número, si ya está completo, y de quién es, si se sabe.
+    fn escrito(&self) -> (Option<String>, Option<Persona>) {
+        let tipo = TIPOS[ELEGIDO.get()];
+        let numero = telefono::identificacion(tipo, &leer_campo(self.control(NUMERO)));
+        let suyo = numero.as_ref().and_then(|n| nombres::buscar(&self.conocidos, tipo, n));
+        (numero, suyo)
+    }
+
+    /// Mientras se escribe el número, dice de quién es.
+    fn reconocer(&mut self) {
+        match self.escrito().1 {
+            Some(p) => {
+                self.pedir_nombre(false);
+                self.decir(&textos::firmas_como(&p.nombre), false);
+            }
+            None if PIDE.get() => self.decir(textos::falta_nombre(), false),
+            None => self.decir(textos::con_el_numero(), false),
+        }
+    }
+
+    fn pedir_nombre(&self, si: bool) {
+        if PIDE.replace(si) != si {
+            poner_modo(self.hwnd, Modo::Datos);
+        }
     }
 
     fn aceptar_datos(&mut self) {
-        let escrito = |id| leer_campo(self.control(id));
-        let (nombre, numero) = (escrito(NOMBRE), escrito(NUMERO));
-        let Some(p) = telefono::persona(&nombre, TIPOS[ELEGIDO.get()], &numero) else {
-            return self.decir(textos::faltan_datos(), true);
+        let tipo = TIPOS[ELEGIDO.get()];
+        let (numero, suyo) = self.escrito();
+        let Some(numero) = numero else {
+            unsafe { _ = SetFocus(Some(self.control(NUMERO))) };
+            return self.decir(textos::revisa_numero(), true);
         };
-        recuerdos::guardar_persona(&p);
-        self.persona = Some(p);
+        let p = suyo.or_else(|| {
+            let nombre = PIDE.get().then(|| leer_campo(self.control(NOMBRE)))?;
+            telefono::persona(&nombre, tipo, &numero)
+        });
+        let Some(p) = p else {
+            if PIDE.get() {
+                self.decir(textos::revisa_nombre(), true);
+            } else {
+                self.pedir_nombre(true);
+                self.decir(textos::falta_nombre(), false);
+            }
+            unsafe { _ = SetFocus(Some(self.control(NOMBRE))) };
+            return elegir_todo(self.control(NOMBRE));
+        };
+        self.recordar(p);
         self.esconder();
         self.empezar_de_nuevo();
+    }
+
+    fn recordar(&mut self, p: Persona) {
+        recuerdos::guardar_persona(&p);
+        self.persona = Some(p);
     }
 
     /// Prepara la copia y se la entrega a GAUDI. Si ya se había enviado, antes mira si no estaba
@@ -442,9 +513,9 @@ impl Estado {
         let (anterior, destino) = (self.solicitud.clone(), self.destino.clone());
         en_su_hilo(move || {
             if let Some(s) = &anterior
-                && let Ok(true) = s.revisar(None, &destino)
+                && let Ok(Some(p)) = s.revisar(None, &destino)
             {
-                return mandar(hwnd, &tx, Evento::Revisada(turno, Ok(Some(destino))));
+                return mandar(hwnd, &tx, Evento::Revisada(turno, Ok(Some((destino, p)))));
             }
             let s = match anterior {
                 Some(s) => Ok(s),
@@ -494,22 +565,25 @@ impl Estado {
         let (hwnd, tx, turno) = (self.hwnd.0 as isize, self.tx.clone(), self.turno);
         let destino = self.destino.clone();
         en_su_hilo(move || {
-            let r = s.revisar(elegido.as_deref(), &destino).map(|si| si.then_some(destino));
+            let r = s.revisar(elegido.as_deref(), &destino).map(|p| Some((destino, p?)));
             drop(s);
             mandar(hwnd, &tx, Evento::Revisada(turno, r));
         });
     }
 
-    fn revisada(&mut self, r: Result<Option<PathBuf>, Fallo>) {
+    fn revisada(&mut self, r: Result<Option<(PathBuf, Persona)>, Fallo>) {
         self.revisando = false;
         match r {
             Ok(None) => {}
-            Ok(Some(ruta)) => {
+            Ok(Some((ruta, p))) => {
+                // La próxima vez, con el nombre tal como está en su firma digital.
+                self.recordar(p);
                 if let Some(s) = self.solicitud.take().and_then(Arc::into_inner) {
                     s.borrar();
                 }
                 self.terminar(ruta);
             }
+            Err(Fallo::OtroNombre(nombre)) => self.corregir_nombre(nombre),
             Err(f) => {
                 let texto = textos::fallo(&f);
                 // Se vuelve a mirar cada tanto: que no parpadee si sigue igual.
@@ -518,6 +592,18 @@ impl Estado {
                 }
             }
         }
+    }
+
+    /// El aviso es parte de lo firmado: con otro nombre hay que aprobarlo de nuevo.
+    fn corregir_nombre(&mut self, nombre: String) {
+        let Some((_, Quien::Telefono(p))) = &mut self.listo else { return };
+        p.nombre = nombre;
+        let p = p.clone();
+        self.olvidar_solicitud();
+        self.corregido = true;
+        self.presentar(&p);
+        self.contar_paso(textos::otro_nombre(), &textos::corregido(&p.nombre), true);
+        self.recordar(p);
     }
 
     fn contar_paso(&self, paso: &str, texto: &str, mal: bool) {
@@ -647,6 +733,7 @@ impl Estado {
         match self.antes.take() {
             // Sin los datos no se puede firmar con el teléfono: queda como antes.
             Some(medio) if self.listo.is_none() => self.cambiar_medio(medio),
+            _ if self.corregido => self.empezar_de_nuevo(),
             _ => contar(Noticia::Desistio),
         }
     }
@@ -662,6 +749,23 @@ fn leer_campo(c: HWND) -> String {
     let mut b = vec![0u16; unsafe { GetWindowTextLengthW(c) } as usize + 1];
     let n = unsafe { GetWindowTextW(c, &mut b) } as usize;
     String::from_utf16_lossy(&b[..n])
+}
+
+/// Le pone los guiones al número, sin mover el cursor de donde se estaba escribiendo.
+fn dar_forma(campo: HWND) {
+    let (tipo, texto) = (TIPOS[ELEGIDO.get()], leer_campo(campo));
+    let queda = telefono::con_forma(tipo, &texto);
+    if queda == texto {
+        return;
+    }
+    let mut fin = 0u32;
+    unsafe {
+        SendMessageW(campo, EM_GETSEL, None, Some(LPARAM(&raw mut fin as isize)));
+        let va = telefono::cursor(tipo, &texto, fin as usize);
+        // Avisa de nuevo, y esa vez ya no hay nada que cambiar.
+        escribir(campo, &queda);
+        SendMessageW(campo, EM_SETSEL, Some(WPARAM(va)), Some(LPARAM(va as isize)));
+    }
 }
 
 /// Lo que hay escrito, que deja de estar en la ventana.
@@ -795,15 +899,25 @@ fn lugares(ppp: u32) -> Vec<(u16, RECT)> {
         (CANCELAR, 184, 254, 104, 34),
         (FIRMAR, 296, 254, 104, 34),
     ];
+    let numero = [
+        (PIDE_NUMERO, 20, 18, 380, 20),
+        (TIPO, 20, 46, 82, 29),
+        (TIPO + 1, 108, 46, 82, 29),
+        (TIPO + 2, 196, 46, 82, 29),
+        (NUMERO, 30, 95, 360, 19),
+        (DICHO, 20, 134, 380, 40),
+        (CANCELAR, 184, 188, 104, 34),
+        (FIRMAR, 296, 188, 104, 34),
+    ];
     let datos = [
-        (PIDE_NOMBRE, 20, 18, 380, 20),
-        (NOMBRE, 30, 48, 360, 19),
-        (TIPO, 20, 88, 82, 29),
-        (TIPO + 1, 108, 88, 82, 29),
-        (TIPO + 2, 196, 88, 82, 29),
-        (PIDE_NUMERO, 20, 129, 380, 20),
-        (NUMERO, 30, 159, 360, 19),
-        (DICHO, 20, 198, 380, 40),
+        (PIDE_NUMERO, 20, 18, 380, 20),
+        (TIPO, 20, 46, 82, 29),
+        (TIPO + 1, 108, 46, 82, 29),
+        (TIPO + 2, 196, 46, 82, 29),
+        (NUMERO, 30, 95, 360, 19),
+        (PIDE_NOMBRE, 20, 132, 380, 20),
+        (NOMBRE, 30, 162, 360, 19),
+        (DICHO, 20, 200, 380, 40),
         (CANCELAR, 184, 254, 104, 34),
         (FIRMAR, 296, 254, 104, 34),
     ];
@@ -821,7 +935,8 @@ fn lugares(ppp: u32) -> Vec<(u16, RECT)> {
     ];
     let cuales: &[(u16, i32, i32, i32, i32)] = match MODO.get() {
         Modo::Pin => &pin,
-        Modo::Datos => &datos,
+        Modo::Datos if PIDE.get() => &datos,
+        Modo::Datos => &numero,
         Modo::Telefono => &telefono,
     };
     let k = |v: i32| v * ppp as i32 / 96;
@@ -878,7 +993,9 @@ fn acomodar(hwnd: HWND) {
         let (mut v, mut c) = (RECT::default(), RECT::default());
         _ = GetWindowRect(hwnd, &mut v);
         _ = GetClientRect(hwnd, &mut c);
-        let (w, h) = (v.right - v.left - c.right + k(ANCHO), v.bottom - v.top - c.bottom + k(ALTO));
+        let corto = MODO.get() == Modo::Datos && !PIDE.get();
+        let alto = k(if corto { ALTO_CORTO } else { ALTO });
+        let (w, h) = (v.right - v.left - c.right + k(ANCHO), v.bottom - v.top - c.bottom + alto);
         _ = SetWindowPos(hwnd, None, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         let letra = |puntos: i32, peso: i32| {
             CreateFontW(
@@ -1102,6 +1219,10 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         }
         WM_DPICHANGED => acomodar(h),
         WM_TIMER => _ = con(|e| e.revisar(None)),
+        WM_COMMAND if wp.0 == (EN_CHANGE as usize) << 16 | NUMERO as usize => {
+            dar_forma(HWND(lp.0 as _));
+            con(Estado::reconocer);
+        }
         WM_COMMAND if lp.0 != 0 && (wp.0 >> 16) as u32 == BN_CLICKED => match wp.0 as u16 {
             FIRMAR => _ = con(Estado::aceptar),
             CANCELAR => _ = con(Estado::desistir),
@@ -1113,6 +1234,8 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 for id in TIPO..=TIPO_ULTIMO {
                     unsafe { _ = InvalidateRect(Some(control(h, id)), None, false) };
                 }
+                dar_forma(control(h, NUMERO));
+                con(Estado::reconocer);
             }
             _ => {}
         },

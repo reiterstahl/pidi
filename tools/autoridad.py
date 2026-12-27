@@ -9,7 +9,7 @@ y termina con él; si no, atiende hasta que la paren. Lo que haya en `<carpeta>/
 
 También hace de Agente GAUDI: firma las copias que aparecen en `<carpeta>/gaudi/firma-*`, como si alguien las aprobara en
 su teléfono. Con el modo `gaudi espera` no contesta; con `gaudi al lado` deja la firmada con otro nombre; con `gaudi vecina`
-aprueba otra persona, y con `gaudi cambia` la copia vuelve con algo más.
+aprueba otra persona, con `gaudi otro nombre` el certificado trae otro apellido, y con `gaudi cambia` la copia vuelve con algo más.
 """
 
 import os
@@ -92,6 +92,7 @@ emisora = Certificado("CA EMISORA DE PRUEBA", politica, ca=True)
 estado = Certificado("OCSP DE PRUEBA", emisora, uso=Uso.OCSP_SIGNING)
 tsa = Certificado("TSA DE PRUEBA", politica, uso=Uso.TIME_STAMPING)
 persona = Certificado("ANDREA MUÑOZ VEGA (FIRMA)", emisora, persona="CPF-01-0123-0456")
+casada = Certificado("ANDREA MUÑOZ SOLÍS (FIRMA)", emisora, persona="CPF-01-0123-0456")
 vecina = Certificado("LUIS MORA SOTO (FIRMA)", emisora, persona="CPF-01-0999-0888")
 otra = Certificado("ANDREA MUÑOZ VEGA (AUTENTICACION)", emisora)
 
@@ -172,7 +173,7 @@ def aprobar(contenido, quien, cambiar=False):
 
 def agente():
     """Cada copia se aprueba una sola vez, al rato de aparecer."""
-    vistas = {}
+    vistas, quienes = {}, {"gaudi vecina": vecina, "gaudi otro nombre": casada}
     while True:
         time.sleep(0.2)
         modo = leer_modo()
@@ -182,7 +183,7 @@ def agente():
             time.sleep(0.8)
             vistas[copia] = modo
             try:
-                firmada = aprobar(copia.read_bytes(), vecina if modo == "gaudi vecina" else persona, modo == "gaudi cambia")
+                firmada = aprobar(copia.read_bytes(), quienes.get(modo, persona), modo == "gaudi cambia")
                 destino = copia.with_name("documento firmado.pdf") if modo else copia
                 # De a poco, como cuando se la ve a medio escribir.
                 with destino.open("wb" if modo else "r+b") as f:
