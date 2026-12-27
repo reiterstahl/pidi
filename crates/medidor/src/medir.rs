@@ -113,7 +113,7 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
         let abierto = !l.aparte && lectores::ya_abierto(&l.exe);
         if abierto {
             avisos.push(format!("{}: no se midió porque ya estaba abierto.", l.nombre));
-            println!("Se omite {}: ya está abierto. Ciérralo para medirlo.", l.nombre);
+            println!("Se omite {}: ya está abierto. Cerralo para medirlo.", l.nombre);
         }
         !abierto
     });

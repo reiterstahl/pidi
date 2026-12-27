@@ -51,7 +51,7 @@ frases! {
 
     no_imprimible: "Quien hizo este documento no permite imprimirlo.",
         "The author of this document does not allow printing.";
-    no_se_imprimio: "No se pudo imprimir. Revisa que la impresora esté encendida y vuelve a intentarlo.",
+    no_se_imprimio: "No se pudo imprimir. Revisá que la impresora esté encendida y volvé a intentarlo.",
         "Printing failed. Check that the printer is on and try again.";
     no_copiable: "Quien hizo este documento no permite copiar su texto.",
         "The author of this document does not allow copying its text.";
@@ -59,7 +59,7 @@ frases! {
         "Copying failed: another program is using the clipboard.";
 
     firmar: "Firmar", "Sign";
-    sin_firmador: "El complemento que firma se cerró. Prueba de nuevo.",
+    sin_firmador: "El complemento que firma se cerró. Probá de nuevo.",
         "The signing add-on closed. Try again.";
     firmar_aqui: "Firmar aquí", "Sign here";
     mas_opciones: "Más opciones…", "More options…";
@@ -92,7 +92,7 @@ pub fn pagina_version() -> &'static str {
 
 pub fn bienvenida() -> (&'static str, &'static str) {
     let que = segun(
-        "Abre un PDF con Ctrl+O o arrástralo hasta aquí.",
+        "Abrí un PDF con Ctrl+O o arrastralo hasta aquí.",
         "Open a PDF with Ctrl+O, or drag it here.",
     );
     ("Pidi", que)
@@ -124,9 +124,9 @@ pub fn ir_a_pagina(numero: usize) -> String {
 pub fn pedir_clave(mala: bool) -> (&'static str, &'static str) {
     let titulo = segun("Este documento tiene contraseña", "This document has a password");
     let detalle = if mala {
-        segun("Esa no es. Prueba de nuevo.", "That is not the right one. Try again.")
+        segun("Esa no es. Probá de nuevo.", "That is not the right one. Try again.")
     } else {
-        segun("Escríbela para abrirlo.", "Type it to open the document.")
+        segun("Escribila para abrirlo.", "Type it to open the document.")
     };
     (titulo, detalle)
 }
@@ -142,7 +142,7 @@ pub fn averiguando(m: Medio) -> &'static str {
 /// Lo que dice la franja mientras se elige dónde va la firma: lo principal y un detalle.
 pub fn coloca_tu_firma() -> (&'static str, &'static str) {
     segun(
-        ("Coloca tu firma", "Arrástrala a su lugar."),
+        ("Colocá tu firma", "Arrastrala a su lugar."),
         ("Place your signature", "Drag it where it goes."),
     )
 }
@@ -151,14 +151,14 @@ pub fn coloca_tu_firma() -> (&'static str, &'static str) {
 pub fn esperando(m: Medio) -> (&'static str, &'static str) {
     match m {
         Medio::Tarjeta => segun(
-            ("Escribe el PIN de tu tarjeta", "En la otra ventana."),
+            ("Escribí el PIN de tu tarjeta", "En la otra ventana."),
             ("Type the PIN of your card", "In the other window."),
         ),
         // Con la tarjeta puesta, el agente la usa en vez del teléfono.
         Medio::Telefono => segun(
             (
-                "Aprueba la firma en tu teléfono",
-                "Pidi sigue solo cuando GAUDI termine. Si tu tarjeta está conectada, sácala.",
+                "Aprobá la firma en tu teléfono",
+                "Pidi sigue solo cuando GAUDI termine. Si tu tarjeta está conectada, sacala.",
             ),
             (
                 "Approve the signature on your phone",
@@ -308,7 +308,7 @@ pub fn fallo(f: &Fallo, nombre: &str) -> (String, String) {
             "It is larger than 4 GB, and Pidi cannot read it.",
         ),
         Fallo::Pagina(_) => segun(
-            "Está dañada. Puedes seguir con las demás.",
+            "Está dañada. Podés seguir con las demás.",
             "It is damaged. You can continue with the others.",
         ),
         Fallo::Motor(e) => {

@@ -1433,9 +1433,11 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_NCMOUSELEAVE => resaltar_cruz(h, false),
         // Windows dibujaría su propia cruz encima: se cierra al soltar, y nada más.
         WM_NCLBUTTONDOWN if wp.0 as u32 == HTCLOSE => {}
-        WM_NCLBUTTONUP if wp.0 as u32 == HTCLOSE => unsafe {
-            _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
-        },
+        WM_NCLBUTTONUP if wp.0 as u32 == HTCLOSE => {
+            // Que no siga roja la próxima vez que aparezca.
+            resaltar_cruz(h, false);
+            unsafe { _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        }
         // SAFETY: con este mensaje, `lp` es un DRAWITEMSTRUCT.
         WM_DRAWITEM => pintar_boton(unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) }),
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN => {

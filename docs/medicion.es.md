@@ -28,7 +28,7 @@ Una ventana vacía, un indicador de carga o una vista previa borrosa no detienen
 
 ## Uso
 
-Pon `medidor.exe` junto a `pidi.exe`, cierra tus lectores de PDF, ejecútalo y no uses el equipo.
+Poné `medidor.exe` junto a `pidi.exe`, cerrá tus lectores de PDF, ejecutalo y no uses el equipo.
 
 | Opción | Qué hace |
 |---|---|
