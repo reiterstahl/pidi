@@ -110,6 +110,7 @@ pub fn ejecutar() {
     }
     marcar("inicio");
     rechazar_intrusos();
+    a_toda_velocidad(true);
     // Windows carga las letras de la barra mientras se hace todo lo demás.
     std::thread::spawn(|| unsafe {
         let dc = GetDC(None);
@@ -293,6 +294,21 @@ fn crear(r: &RECT) -> Result<HWND> {
         atributo(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, true);
         vestir(hwnd);
         Ok(hwnd)
+    }
+}
+
+/// Windows puede bajarle la velocidad a un programa que todavía no está al frente, y Pidi pasa al
+/// frente recién después de mostrar la página. Sin eso, un escaneo se dibuja 5 ms antes. Con `false`
+/// vuelve a decidir Windows.
+fn a_toda_velocidad(si: bool) {
+    let e = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: if si { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
+        StateMask: 0,
+    };
+    let (dato, largo) = ((&raw const e).cast(), size_of_val(&e) as u32);
+    unsafe {
+        _ = SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, dato, largo);
     }
 }
 
@@ -731,6 +747,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 // Windows no la dejó pasar al frente: que el título no diga lo contrario.
                 unsafe { DefWindowProcW(h, WM_NCACTIVATE, WPARAM(0), LPARAM(0)) };
             }
+            a_toda_velocidad(false);
             con_app(App::poner_barra);
             // Al maximizar, la animación de Windows tapa el cuadro en que el tamaño ya cambió y el
             // contenido todavía no.

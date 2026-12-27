@@ -103,11 +103,11 @@ tools/en-docker.sh cargo run --release -p pidi-nucleo --example dibujar -- \
 
 ## Medición en Windows real
 
-Ryzen 9 9900X, 4K a 240 Hz: [informe de la 0.3.0](resultados/2026-12-27-pidi-0.3.0-ryzen-9900x.md). Pidi tarda 35 ms con la factura y 65 con el escaneo; la 0.1.1, en la misma tanda, 44 y 59. Se repite con `tools/en-windows.sh <equipo> "--corridas 16"`, que toma unos cinco minutos; `--detalle` agrega memoria y página definitiva, y `--cuadros` guarda lo que vio el detector. Para comparar versiones, agregar `--lector v0.1.1=C:\ruta\pidi.exe`.
+Ryzen 9 9900X, 4K a 240 Hz: [informe de la 0.3.1](resultados/2026-12-27-pidi-0.3.1-ryzen-9900x.md). Pidi tarda 36 ms con la factura y 59 con el escaneo; la 0.3.0, en la misma tanda, 39 y 64. Se repite con `tools/en-windows.sh <equipo> "--corridas 16"`, que toma unos cinco minutos; `--detalle` agrega memoria y página definitiva, y `--cuadros` guarda lo que vio el detector. Para comparar versiones, agregar `--lector v0.1.1=C:\ruta\pidi.exe`.
 
 **Antes de medir:** que no corra nada más en ese equipo, tampoco los ejecutores de Actions. Y revisar qué programas se meten en los demás: ahí hay MacType, que conviene cerrar porque [cambia el resultado](decisiones.md#orden-de-arranque).
 
-En la factura, la página está dibujada a los 18 ms y la ventana se destapa a los 28: manda preparar la ventana. En el escaneo manda el dibujo, unos 42 ms, y tarda unos 5 más que en la 0.1.1 con el mismo motor. Lo próximo: encontrar esa diferencia, y después abaratar el JPEG.
+En la factura, la página está dibujada a los 18 ms y la ventana se destapa a los 28: manda preparar la ventana. En el escaneo manda el dibujo, unos 38 ms. Lo próximo por recortar es el JPEG.
 
 ## Primera tarea: completar y validar el medidor
 

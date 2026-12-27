@@ -33,15 +33,15 @@ Milisegundos desde que se lanza el lector hasta que la página se puede leer. Me
 
 | Lector | Factura | Escaneo |
 |---|---:|---:|
-| **Pidi 0.3.0** | **35** | **65** |
-| PDF-XChange 10.4 | 348 | 394 |
-| SumatraPDF 3.6.1 portable | 389 | 384 |
-| Edge 159 | 555 | 539 |
-| Adobe Acrobat 26.1 | 600 | 600 |
+| **Pidi 0.3.1** | **36** | **59** |
+| SumatraPDF 3.6.1 portable | 328 | 396 |
+| PDF-XChange 10.4 | 399 | 409 |
+| Edge 159 | 589 | 539 |
+| Adobe Acrobat 26.1 | 676 | 624 |
 
 Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana de 15 aperturas, cada una con un proceso nuevo y el archivo ya en la caché de Windows; la primera queda fuera.
 
-**Hay que leerlos con cuidado:** es una sola PC y son pocas corridas. Los programas que cambian cómo Windows dibuja las letras, como MacType, [atrasan a Pidi unos 20 ms](docs/resultados/2026-12-26-pidi-0.3.0-ryzen-9900x.md). Además, cada lector abrió con su tamaño de ventana y su zoom, y falta contrastar el detector con una grabación. Nosotros hacemos Pidi y nosotros hicimos la prueba. [Informe completo](docs/resultados/2026-12-27-pidi-0.3.0-ryzen-9900x.md) · [Todas las aperturas](docs/resultados/2026-12-27-pidi-0.3.0-ryzen-9900x.csv)
+**Hay que leerlos con cuidado:** es una sola PC y son pocas corridas. Los programas que cambian cómo Windows dibuja las letras, como MacType, [atrasan a Pidi unos 20 ms](docs/resultados/2026-12-26-pidi-0.3.0-ryzen-9900x.md). Además, cada lector abrió con su tamaño de ventana y su zoom, y falta contrastar el detector con una grabación. Nosotros hacemos Pidi y nosotros hicimos la prueba. [Informe completo](docs/resultados/2026-12-27-pidi-0.3.1-ryzen-9900x.md) · [Todas las aperturas](docs/resultados/2026-12-27-pidi-0.3.1-ryzen-9900x.csv)
 
 ## La consigna
 
@@ -72,12 +72,12 @@ Todavía no hay: contraseñas, ni buscar o seleccionar texto.
 
 ## Estado
 
-**Prototipo:** versión 0.3.0, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
+**Prototipo:** versión 0.3.1, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
 
 Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 
-- **Instalador**, `Instalar-Pidi-0.3.0.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
-- **Versión portable**, `Pidi-portable-0.3.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
+- **Instalador**, `Instalar-Pidi-0.3.1.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
+- **Versión portable**, `Pidi-portable-0.3.1.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
 
 ## Controles
 

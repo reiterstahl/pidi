@@ -1,4 +1,4 @@
-﻿PIDI 0.3.0 - prototipo portable para Windows 10 y 11 (x64)
+﻿PIDI 0.3.1 - prototipo portable para Windows 10 y 11 (x64)
 
 Descomprime la carpeta completa antes de usarla: pidi.exe necesita pdfium.dll al lado.
 No instala nada y nunca modifica tus documentos. Solo usa Internet para confirmar firmas
