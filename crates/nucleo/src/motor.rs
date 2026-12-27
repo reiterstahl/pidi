@@ -5,11 +5,11 @@ use crate::complemento::Edicion;
 use crate::firmas::Firma;
 use crate::fuentes;
 use crate::pdfium::*;
-use crate::texto::{Caja, Letra, Texto, signo};
+use crate::texto::{Caja, Destino, Enlace, Letra, Texto, signo};
 use crate::tiempos::{marcar, marcar_en};
 use crate::vista::{Pieza, Puesto};
 use std::collections::HashMap;
-use std::ffi::{CString, c_double, c_int, c_ulong, c_void};
+use std::ffi::{CString, c_char, c_double, c_float, c_int, c_ulong, c_void};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -332,10 +332,19 @@ impl Documento {
     /// El texto de una página. Si no es una de las que se ven, la abre y la cierra: buscar no debe
     /// sacar de la memoria a las que se están leyendo.
     pub fn texto(&mut self, numero: usize) -> Result<Texto, Fallo> {
+        self.leer(numero, false)
+    }
+
+    /// Lo mismo, y a dónde lleva cada enlace.
+    pub fn texto_y_enlaces(&mut self, numero: usize) -> Result<Texto, Fallo> {
+        self.leer(numero, true)
+    }
+
+    fn leer(&mut self, numero: usize, enlaces: bool) -> Result<Texto, Fallo> {
         let api = &self.biblioteca.api;
         if let Some(p) = self.abiertas.iter().find(|p| p.numero == numero) {
             // SAFETY: la página está abierta.
-            return Ok(unsafe { leer_texto(api, p.puntero) });
+            return Ok(unsafe { leer_texto(api, self.doc, p.puntero, enlaces) });
         }
         let indice = c_int::try_from(numero).map_err(|_| Fallo::Pagina(numero))?;
         // SAFETY: el documento está abierto, y PDFium revisa que el índice exista.
@@ -344,7 +353,7 @@ impl Documento {
             if puntero.is_null() {
                 return Err(Fallo::Pagina(numero));
             }
-            let texto = leer_texto(api, puntero);
+            let texto = leer_texto(api, self.doc, puntero, enlaces);
             (api.FPDF_ClosePage)(puntero);
             Ok(texto)
         }
@@ -503,7 +512,7 @@ impl Drop for Documento {
 
 /// # Safety
 /// `pagina` tiene que estar abierta.
-unsafe fn leer_texto(api: &Api, pagina: Puntero) -> Texto {
+unsafe fn leer_texto(api: &Api, doc: Puntero, pagina: Puntero, con_enlaces: bool) -> Texto {
     // PDFium ubica las letras según el papel sin girar. Tres puntos alcanzan para pasar de ahí a la
     // página como se ve, y agrandada no se pierde precisión con sus números enteros.
     const K: c_double = 64.0;
@@ -523,16 +532,22 @@ unsafe fn leer_texto(api: &Api, pagina: Puntero) -> Texto {
             let b = o.1 + x * (u.1 - o.1) + y * (v.1 - o.1);
             (a as f32, b as f32)
         };
+        let caja = |r: &Rectangulo| {
+            let (a, b) = (punto(r.izquierda, r.arriba), punto(r.derecha, r.abajo));
+            Caja { x0: a.0.min(b.0), y0: a.1.min(b.1), x1: a.0.max(b.0), y1: a.1.max(b.1) }
+        };
+        let mut enlaces =
+            if con_enlaces { enlaces_puestos(api, doc, pagina, &caja) } else { vec![] };
         let texto = (api.FPDFText_LoadPage)(pagina);
         if texto.is_null() {
-            return Texto::nuevo(hoja, vec![]);
+            return Texto::nuevo(hoja, vec![]).con_enlaces(enlaces);
+        }
+        if con_enlaces {
+            enlaces.extend(enlaces_escritos(api, texto, &caja));
         }
         let letra = |i: c_int| {
             let mut r = Rectangulo::default();
             let hay = (api.FPDFText_GetLooseCharBox)(texto, i, &mut r) != 0;
-            let (a, b) = (punto(r.izquierda, r.arriba), punto(r.derecha, r.abajo));
-            let caja =
-                Caja { x0: a.0.min(b.0), y0: a.1.min(b.1), x1: a.0.max(b.0), y1: a.1.max(b.1) };
             let codigo = |i| (api.FPDFText_GetUnicode)(texto, i);
             // En Windows, un emoji viene en dos mitades: queda entero en la primera.
             let codigo = match codigo(i) {
@@ -546,12 +561,12 @@ unsafe fn leer_texto(api: &Api, pagina: Puntero) -> Texto {
             let corte = (api.FPDFText_IsHyphen)(texto, i) == 1;
             Letra {
                 signo: signo(if corte { 0x2 } else { codigo }),
-                caja: if hay { caja } else { Caja::default() },
+                caja: if hay { caja(&r) } else { Caja::default() },
             }
         };
         let letras = (0..(api.FPDFText_CountChars)(texto)).map(letra).collect();
         (api.FPDFText_ClosePage)(texto);
-        Texto::nuevo(hoja, letras)
+        Texto::nuevo(hoja, letras).con_enlaces(enlaces)
     }
 }
 
@@ -559,4 +574,122 @@ unsafe fn leer_texto(api: &Api, pagina: Puntero) -> Texto {
 extern "C" fn conviene(p: *mut Pausa) -> c_int {
     // SAFETY: `quien` apunta al `parar` de `dibujar`, que sigue vivo mientras se dibuja.
     unsafe { (*(*p).quien.cast_const().cast::<&dyn Fn() -> bool>())().into() }
+}
+
+/// Ninguna página de verdad se acerca a esto.
+const ENLACES_MAXIMOS: usize = 5000;
+
+/// Los que puso quien hizo el documento. Los que harían otra cosa que ir a una página no se tienen en
+/// cuenta.
+unsafe fn enlaces_puestos(
+    api: &Api,
+    doc: Puntero,
+    pagina: Puntero,
+    caja: &dyn Fn(&Rectangulo) -> Caja,
+) -> Vec<Enlace> {
+    let (mut lista, mut sigue) = (vec![], 0);
+    unsafe {
+        let mut enlace = std::ptr::null_mut();
+        while lista.len() < ENLACES_MAXIMOS
+            && (api.FPDFLink_Enumerate)(pagina, &mut sigue, &mut enlace) != 0
+        {
+            let mut r = Rectangulo::default();
+            if (api.FPDFLink_GetAnnotRect)(enlace, &mut r) != 0
+                && let Some(destino) = destino_de(api, doc, enlace)
+            {
+                lista.push(Enlace { caja: caja(&r), destino });
+            }
+        }
+    }
+    // El último queda por encima de los demás.
+    lista.reverse();
+    lista
+}
+
+unsafe fn destino_de(api: &Api, doc: Puntero, enlace: Puntero) -> Option<Destino> {
+    unsafe {
+        let mut lugar = (api.FPDFLink_GetDest)(doc, enlace);
+        if lugar.is_null() {
+            let accion = (api.FPDFLink_GetAction)(enlace);
+            if accion.is_null() {
+                return None;
+            }
+            match (api.FPDFAction_GetType)(accion) {
+                ACCION_IR => lugar = (api.FPDFAction_GetDest)(doc, accion),
+                ACCION_DIRECCION => {
+                    let leer = |b: *mut c_char, n| (api.FPDFAction_GetURIPath)(doc, accion, b, n);
+                    let mut b = vec![0u8; leer(std::ptr::null_mut(), 0).min(1 << 16) as usize];
+                    if b.is_empty() || leer(b.as_mut_ptr().cast(), b.len() as c_ulong) == 0 {
+                        return None;
+                    }
+                    let fin = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+                    return Destino::web(&String::from_utf8_lossy(&b[..fin]));
+                }
+                _ => return None,
+            }
+        }
+        if lugar.is_null() {
+            return None;
+        }
+        let indice = (api.FPDFDest_GetDestPageIndex)(doc, lugar);
+        let numero = usize::try_from(indice).ok()?;
+        let mut t = Tamano::default();
+        if (api.FPDF_GetPageSizeByIndexF)(doc, indice, &mut t) == 0 {
+            return None;
+        }
+        let (mut hay_x, mut hay_y, mut hay_zoom) = (0, 0, 0);
+        let (mut x, mut y, mut zoom) = (0.0, 0.0, 0.0);
+        let hay = (api.FPDFDest_GetLocationInPage)(
+            lugar,
+            &mut hay_x,
+            &mut hay_y,
+            &mut hay_zoom,
+            &mut x,
+            &mut y,
+            &mut zoom,
+        );
+        // Lo dice desde abajo. En una hoja girada no es exacto, pero la hoja es esa.
+        let arriba = (hay != 0 && hay_y != 0).then(|| (t.alto - y).clamp(0.0, t.alto));
+        Some(Destino::Pagina { numero, hoja: (t.ancho, t.alto), arriba })
+    }
+}
+
+/// Las direcciones que están escritas en el texto, aunque nadie les haya puesto un enlace.
+unsafe fn enlaces_escritos(
+    api: &Api,
+    texto: Puntero,
+    caja: &dyn Fn(&Rectangulo) -> Caja,
+) -> Vec<Enlace> {
+    let mut lista = vec![];
+    unsafe {
+        let web = (api.FPDFLink_LoadWebLinks)(texto);
+        if web.is_null() {
+            return lista;
+        }
+        for i in 0..(api.FPDFLink_CountWebLinks)(web).min(ENLACES_MAXIMOS as c_int) {
+            let mut b = [0u16; 2049];
+            let n = (api.FPDFLink_GetURL)(web, i, b.as_mut_ptr(), b.len() as c_int);
+            let b = &b[..(n.max(0) as usize).min(b.len())];
+            // Si no entró entera, no lleva a donde dice.
+            let Some(fin) = b.iter().position(|&c| c == 0) else { continue };
+            let Some(destino) = Destino::web(&String::from_utf16_lossy(&b[..fin])) else {
+                continue;
+            };
+            // Una para cada renglón que ocupa.
+            for j in 0..(api.FPDFLink_CountRects)(web, i) {
+                let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, 0.0, 0.0);
+                if (api.FPDFLink_GetRect)(web, i, j, &mut x0, &mut y0, &mut x1, &mut y1) != 0 {
+                    let r = Rectangulo {
+                        izquierda: x0 as c_float,
+                        arriba: y0 as c_float,
+                        derecha: x1 as c_float,
+                        abajo: y1 as c_float,
+                    };
+                    lista.push(Enlace { caja: caja(&r), destino: destino.clone() });
+                }
+            }
+        }
+        (api.FPDFLink_CloseWebLinks)(web);
+    }
+    lista
 }

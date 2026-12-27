@@ -46,6 +46,7 @@ frases! {
     menu_predeterminado: "Abrir siempre los PDF con Pidi…", "Always open PDFs with Pidi…";
     menu_cerrar: "Cerrar\tCtrl+W", "Close\tCtrl+W";
     ver_si_hay_nueva: "Ver si hay una nueva", "Check for a newer one";
+    no_se_abrio: "No se pudo abrir el enlace.", "Could not open the link.";
     sin_navegador: "No se pudo abrir el navegador.", "Could not open the browser.";
 
     no_imprimible: "Quien hizo este documento no permite imprimirlo.",
@@ -110,6 +111,11 @@ pub fn de_cuantas(paginas: usize) -> String {
 /// Por cuál va una búsqueda, contando desde uno.
 pub fn hallazgo(cual: usize, total: usize) -> String {
     format!("{cual} {} {total}", segun("de", "of"))
+}
+
+/// A dónde lleva un enlace de adentro del documento.
+pub fn ir_a_pagina(numero: usize) -> String {
+    format!("{} {numero}", segun("Ir a la página", "Go to page"))
 }
 
 /// Lo que pide la contraseña. `mala` si la que se dio no abrió el documento.

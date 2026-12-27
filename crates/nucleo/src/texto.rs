@@ -50,9 +50,55 @@ struct Tramo {
     caja: Caja,
 }
 
+/// A dónde lleva un enlace. No hay más: ni archivos, ni programas, ni acciones.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Destino {
+    /// Una página web o un correo, tal como se le puede pasar a Windows.
+    Web(String),
+    /// Otro lugar del documento. `arriba`, en puntos desde el borde de la hoja, si lo dice.
+    Pagina { numero: usize, hoja: (f32, f32), arriba: Option<f32> },
+}
+
+impl Destino {
+    /// La dirección que trae el documento, si es de las que se pueden abrir.
+    pub fn web(direccion: &str) -> Option<Self> {
+        const LARGO: usize = 2048;
+        let d = direccion.trim();
+        if d.len() > LARGO || d.chars().any(char::is_control) {
+            return None;
+        }
+        let empieza = |con: &str| d.get(..con.len()).is_some_and(|i| i.eq_ignore_ascii_case(con));
+        let sigue = |con: &str| empieza(con) && d.len() > con.len();
+        let falta = match () {
+            _ if sigue("https://") || sigue("http://") || sigue("mailto:") => "",
+            _ if sigue("www.") => "http://",
+            _ => return None,
+        };
+        let mut limpia = String::from(falta);
+        for c in d.chars() {
+            match c {
+                // En una dirección no van, y Windows arma con ella una línea de comandos.
+                ' ' | '"' | '\\' | '<' | '>' | '^' | '`' | '{' | '|' | '}' => {
+                    limpia += &format!("%{:02X}", c as u32);
+                }
+                c => limpia.push(c),
+            }
+        }
+        Some(Self::Web(limpia))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Enlace {
+    pub caja: Caja,
+    pub destino: Destino,
+}
+
 pub struct Texto {
     /// Tamaño de la página.
     pub hoja: (f32, f32),
+    /// Manda el primero que haya en un punto.
+    pub enlaces: Vec<Enlace>,
     letras: Vec<Letra>,
     tramos: Vec<Tramo>,
 }
@@ -77,11 +123,20 @@ impl Texto {
             }
             tramos.push(Tramo { letras: i..i + 1, caja: c });
         }
-        Self { hoja, letras, tramos }
+        Self { hoja, enlaces: vec![], letras, tramos }
     }
 
     pub fn largo(&self) -> usize {
         self.letras.len()
+    }
+
+    pub fn con_enlaces(self, enlaces: Vec<Enlace>) -> Self {
+        Self { enlaces, ..self }
+    }
+
+    pub fn enlace_en(&self, (x, y): (f32, f32)) -> Option<&Destino> {
+        let e = self.enlaces.iter().find(|e| e.caja.lejos(x, y) == (0.0, 0.0))?;
+        Some(&e.destino)
     }
 
     /// Si en ese punto hay texto.
@@ -314,6 +369,27 @@ mod pruebas {
             }
         };
         Texto::nuevo((200.0, 200.0), s.chars().map(letra).collect())
+    }
+
+    #[test]
+    fn solo_abre_paginas_y_correos() {
+        for (trae, abre) in [
+            ("https://ejemplo.com", Some("https://ejemplo.com")),
+            ("  HTTP://Ejemplo.com/ñ  ", Some("HTTP://Ejemplo.com/ñ")),
+            ("www.ejemplo.com", Some("http://www.ejemplo.com")),
+            ("https://a.com/\" --algo \\", Some("https://a.com/%22%20--algo%20%5C")),
+            ("https://", None),
+            ("file:///C:/a.exe", None),
+            ("\\\\servidor\\a.exe", None),
+            ("javascript:alert(1)", None),
+            ("ms-settings:", None),
+            ("https://a.com/\0b", None),
+            ("ejemplo.com", None),
+            ("", None),
+        ] {
+            assert_eq!(Destino::web(trae), abre.map(|a| Destino::Web(a.into())), "{trae}");
+        }
+        assert_eq!(Destino::web(&format!("https://a.com/{}", "a".repeat(2048))), None);
     }
 
     #[test]

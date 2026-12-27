@@ -180,6 +180,38 @@ def largo():
     c.save()
 
 
+def enlaces():
+    """Los que se pueden seguir y los que no. La segunda página está girada."""
+    c = nuevo("enlaces.pdf", titulo="Enlaces de prueba")
+    otros = ["file:///C:/no-existe.txt", "javascript:app.alert(1)", "ftp://ejemplo.com/a", "C:\\no-existe.txt"]
+    for p in range(3):
+        c.setFont("Negrita", 20)
+        c.drawString(50, H - 62, f"Página {p + 1}")
+        c.setFont("Texto", 12)
+        if p == 0:
+            for i, (que, a) in enumerate([
+                    ("Una página web", 'https://ejemplo.com/a?b=1&c="d e"'), ("Un correo", "mailto:hola@ejemplo.com"),
+                    ("Sin el principio", "www.ejemplo.com/corta")]):
+                c.drawString(50, H - 100 - 30 * i, que)
+                c.linkURL(a, (50, H - 104 - 30 * i, 200, H - 88 - 30 * i))
+            c.drawString(50, H - 190, "A la página 3")
+            c.linkAbsolute("", "tercera", (50, H - 194, 200, H - 178))
+            c.drawString(50, H - 220, "Escrito: https://ejemplo.com/escrito y nada más")
+            for i, a in enumerate(otros):
+                c.drawString(50, H - 260 - 30 * i, f"No se abre {i + 1}")
+                c.linkURL(a, (50, H - 264 - 30 * i, 200, H - 248 - 30 * i))
+        if p == 1:
+            c.setPageRotation(90)
+            c.drawString(50, H - 100, "Una página web")
+            c.linkURL("https://ejemplo.com/girada", (50, H - 104, 200, H - 88))
+        if p == 2:
+            c.setPageRotation(0)
+            c.drawString(50, 300, "Aquí llega el enlace")
+            c.bookmarkHorizontalAbsolute("tercera", 316)
+        c.showPage()
+    c.save()
+
+
 def tamanos():
     """Páginas de distinto tamaño y rotación. La esquina naranja va siempre arriba a la izquierda."""
     from pypdf import PdfReader, PdfWriter
@@ -310,7 +342,7 @@ def instalador():
 TAREAS = [
     (factura, "factura.pdf", "Texto", "Negrita"),
     (factura, "factura-sin-fuentes.pdf", "Helvetica", "Helvetica-Bold"),
-    (escaneo,), (informe,), (largo,), (tamanos,), (icono,), (instalador,),
+    (escaneo,), (informe,), (largo,), (enlaces,), (tamanos,), (icono,), (instalador,),
 ]
 
 

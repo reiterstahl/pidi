@@ -65,6 +65,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 - **Smooth movement:** the wheel and the arrow keys glide through pages instead of jumping. Right-click to turn it off.
 - **Opening effect, if you want it:** the page grows from where you double-clicked. It's off by default, because reading comes first.
 - **Find** with <kbd>Ctrl</kbd>+<kbd>F</kbd>, across the whole document and as you type. Accents and capitals don't matter, and it also finds words split between two lines.
+- **Follow links** with a click, also web addresses that are only written in the text. The corner of the window says where each one goes.
 - **Select and copy** with the mouse, even from one page to the next. Double-click picks a word; triple-click, a line.
 - **Print** with <kbd>P</kbd>, using the Windows dialog. You can keep reading while it prints.
 - **Long documents:** jump to any page. The file is read in parts instead of being loaded whole.
@@ -144,7 +145,7 @@ These are design choices. How much each one helps still has to be measured.
 
 - It uses a PDFium build without V8 or XFA: the JavaScript inside a PDF has nothing to run on.
 - An unsigned document never causes a connection. A signed one causes [only what is needed](#digital-signatures).
-- Documents cannot open links, send forms or launch anything.
+- A document cannot open anything by itself. A link opens only when you click it, only if it is a web page, an e-mail address or another page of the same document, and Pidi shows first where it goes.
 - Pidi never writes to your documents.
 - A password stays in memory only, and only while the document is open.
 - If the author doesn't allow copying or printing, Pidi respects it.

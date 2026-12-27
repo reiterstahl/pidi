@@ -130,6 +130,15 @@ En memoria hay un documento, hasta seis páginas interpretadas y los pedazos dib
 
 Pendiente: copiar con formato. Hoy va solo el texto. Rolando lo notó al probar la 1.0.0 y lo dejó para más adelante.
 
+## Enlaces
+
+- **Los abre la persona, nunca el documento.** Solo con un clic, y solo si llevan a `http`, `https`, `mailto` o a otra página del mismo PDF. Los que irían a un archivo, un programa, JavaScript u otro protocolo no se tienen en cuenta: ni cambian el cursor.
+- **Se ve a dónde van** en la esquina de abajo, como en un navegador: lo que dice el texto puede ser otra cosa.
+- **La dirección se limpia antes de dársela a Windows.** Comillas, espacios y barras invertidas van codificados, porque Windows arma con ella la línea de comandos del navegador.
+- **También valen las direcciones escritas** que nadie convirtió en enlace. Las encuentra PDFium.
+- **Llegan junto con el texto de las hojas que se ven,** así que no demoran la primera página ni la búsqueda.
+- **Un enlace se puede elegir y copiar como cualquier texto:** se sigue al soltar el botón, si el ratón no se movió.
+
 ## Contraseñas
 
 - Se piden en la misma ventana, en el lugar de la página.

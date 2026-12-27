@@ -4,7 +4,7 @@
 use super::*;
 use crate::buscador;
 use pidi_nucleo::Fin;
-use pidi_nucleo::texto::{Caja, Lugar, Texto};
+use pidi_nucleo::texto::{Caja, Destino, Lugar, Texto};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -152,6 +152,30 @@ impl App {
         let escala = self.mostrado.as_ref().map_or(1.0, |m| m.lugar.encuadre.escala);
         let aire = AIRE_TEXTO * self.area.ppp as f32 / 96.0 / escala;
         self.letras.textos.get(&pagina).is_some_and(|t| t.hay_en(p, aire))
+    }
+
+    /// A dónde lleva lo que hay en ese punto, si es un enlace.
+    pub fn enlace_en(&self, x: i32, y: i32) -> Option<&Destino> {
+        // Mientras se coloca la firma, un clic es para la firma.
+        if self.firmando() || !self.en_la_pagina(y) {
+            return None;
+        }
+        let (pagina, p) = self.en_hoja(x, y)?;
+        self.letras.textos.get(&pagina)?.enlace_en(p)
+    }
+
+    /// Va a otro lugar del documento.
+    pub fn seguir_enlace(&mut self, numero: usize, hoja: (f32, f32), arriba: Option<f32>) {
+        /// Un poco de lo que hay antes, para ubicarse.
+        const AIRE: i32 = 16;
+        match arriba {
+            Some(y) => {
+                let c = Caja { x0: 0.0, y0: y, x1: hoja.0, y1: y };
+                let aire = self.en_pixeles(AIRE);
+                self.llevar_a(numero, hoja, &c, aire);
+            }
+            None => self.ir_a(numero, Posicion::Inicio),
+        }
     }
 
     /// Lo que hay que elegir en ese punto.
@@ -395,7 +419,7 @@ impl App {
         let (caja, hoja) = (t.cajas(rango).first().copied(), t.hoja);
         self.letras.por_revelar = None;
         let Some(c) = caja else { return self.ir_a(pagina, Posicion::Inicio) };
-        let (area, p) = (self.area, self.gustos.presentacion);
+        let area = self.area;
         let Some(d) = self.doc.as_ref().filter(|d| d.lugar.is_some()) else { return };
         let a_la_vista = |l: &Disposicion| {
             let Some(q) = l.puestos.iter().find(|q| q.pagina == pagina) else { return false };
@@ -411,15 +435,22 @@ impl App {
         if d.lugar.as_ref().is_some_and(a_la_vista) {
             return;
         }
+        // A un tercio de la ventana, con lo que sigue a la vista.
+        self.llevar_a(pagina, hoja, &c, area.alto as i32 / 3);
+    }
+
+    /// Pone ese lugar de la página a esa distancia del borde de arriba.
+    fn llevar_a(&mut self, pagina: usize, hoja: (f32, f32), c: &Caja, desde: i32) {
+        let (area, p) = (self.area, self.gustos.presentacion);
+        let Some(d) = self.doc.as_ref().filter(|d| d.lugar.is_some()) else { return };
         let mut medida = |n: usize| d.hojas.get(&n).copied().or(Some(hoja));
         let fila = p.fila(pagina);
         let inicio = Posicion::Inicio;
         let lugar = disponer(p, d.paginas, d.ajuste, fila, inicio, area, &mut medida);
         let Some(l) = lugar else { return };
         let Some(q) = l.puestos.iter().find(|q| q.pagina == pagina) else { return };
-        let (e, r) = (l.encuadre, en_ventana(&c, &q.lugar));
-        // A un tercio de la ventana, con lo que sigue a la vista.
-        let y = e.y + area.alto as i32 / 3 - r.top;
+        let (e, r) = (l.encuadre, en_ventana(c, &q.lugar));
+        let y = e.y + desde - r.top;
         let x = if e.ancho > area.ancho as i32 {
             e.x + area.ancho as i32 / 2 - (r.left + r.right) / 2
         } else {

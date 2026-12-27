@@ -1,5 +1,6 @@
 //! Pruebas con PDFium de verdad y los PDF de muestras/. Antes: tools/pdfium.sh
 
+use pidi_nucleo::texto::Destino;
 use pidi_nucleo::vista::{
     Ajuste, Area, Encuadre, Posicion, Presentacion, Puesto, disponer, encuadrar, faltantes,
 };
@@ -522,4 +523,34 @@ fn sin_la_lista_de_fuentes_se_ve_igual() {
     }
     std::fs::remove_file(basicas).unwrap();
     std::fs::remove_file(raras).unwrap();
+}
+
+#[test]
+fn dice_a_donde_llevan_los_enlaces() {
+    let mut d = motor().abrir(&muestra("enlaces.pdf"), None).unwrap();
+    let t = d.texto_y_enlaces(0).unwrap();
+    let web = |d: &str| Some(Destino::Web(d.into()));
+    // En puntos desde arriba a la izquierda, sobre cada renglón.
+    let en = |x: f32, y: f32| t.enlace_en((x, y)).cloned();
+    assert_eq!(en(80.0, 96.0), web("https://ejemplo.com/a?b=1&c=%22d%20e%22"));
+    assert_eq!(en(80.0, 126.0), web("mailto:hola@ejemplo.com"));
+    assert_eq!(en(80.0, 156.0), web("http://www.ejemplo.com/corta"));
+    let Some(Destino::Pagina { numero: 2, hoja, arriba: Some(y) }) = en(80.0, 186.0) else {
+        panic!("{:?}", en(80.0, 186.0))
+    };
+    assert!((y - (hoja.1 - 316.0)).abs() < 1.0, "{y} de {hoja:?}");
+    // Nadie le puso un enlace, pero está escrito.
+    assert_eq!(en(150.0, 217.0), web("https://ejemplo.com/escrito"));
+    // Ni archivos, ni programas, ni JavaScript.
+    (0..4).for_each(|i| assert_eq!(en(80.0, 256.0 + 30.0 * i as f32), None, "{i}"));
+    assert_eq!(en(400.0, 500.0), None);
+    // Buscar no los necesita.
+    assert!(d.texto(0).unwrap().enlaces.is_empty());
+
+    let t = d.texto_y_enlaces(1).unwrap();
+    // El texto quedó acostado, y su enlace también.
+    let e = &t.enlaces[0];
+    assert_eq!(Some(e.destino.clone()), web("https://ejemplo.com/girada"));
+    assert!(e.caja.y1 - e.caja.y0 > e.caja.x1 - e.caja.x0, "{:?}", e.caja);
+    assert!(t.hay_en(((e.caja.x0 + e.caja.x1) / 2.0, e.caja.y0 + 20.0), 1.0));
 }
