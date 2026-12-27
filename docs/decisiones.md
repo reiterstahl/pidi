@@ -33,7 +33,9 @@ Como en Zas: sin framework, para cuidar el arranque. Los botones y el campo son 
 
 En Windows Server, de 94 a 74 ms hasta el cuadro definitivo en pantalla (mediana de 18 aperturas; 0.1.3 y 0.2.0).
 
-**En una PC con MacType, la barra en el primer cuadro sale cara.** Ese programa se mete en los demás para dibujar sus letras, y la primera que escribe cada proceso le toma entre 20 y 30 ms. En la 0.1.1 eso pasaba después de mostrar la página; desde la 0.2.0 pasa antes. El hilo aparte recupera parte: la ventana se destapa a los 53 ms, contra 59 de la 0.2.0 y 49 de la 0.1.1 (14 aperturas por versión). En una tanda donde MacType no llegó a entrar, una versión de prueba parecida la destapó a los 33 ms. Falta medir bien sin MacType.
+**En una PC con MacType, la barra en el primer cuadro sale cara.** Ese programa se mete en los demás para dibujar sus letras, y la primera que escribe cada proceso le toma entre 20 y 30 ms. En la 0.1.1 eso pasaba después de mostrar la página; desde la 0.2.0 pasa antes. El hilo aparte recupera parte: la ventana se destapa a los 53 ms, contra 59 de la 0.2.0 y 49 de la 0.1.1 (14 aperturas por versión).
+
+**Sin MacType,** cada versión mejoró a la anterior con la factura: la ventana se destapa a los 41 ms en la 0.1.1, 33 en la 0.2.0 y 30 en la 0.3.0 (14 aperturas por versión).
 
 ## Sin parpadeos
 
