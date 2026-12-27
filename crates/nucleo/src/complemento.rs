@@ -104,7 +104,7 @@ impl Medio {
         }
     }
 
-    fn nombre(self) -> &'static str {
+    pub fn nombre(self) -> &'static str {
         match self {
             Self::Tarjeta => "tarjeta",
             Self::Telefono => "telefono",

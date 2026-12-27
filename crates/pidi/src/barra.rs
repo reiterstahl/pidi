@@ -51,7 +51,8 @@ pub const DEJAR: u16 = 22;
 pub const PANEL_FIRMA: u16 = 23;
 pub const DICE: u16 = 24;
 pub const SEGUIR: u16 = 25;
-pub const DESISTIR: u16 = 26;
+pub const OTRO_MEDIO: u16 = 26;
+pub const DESISTIR: u16 = 27;
 
 /// Los controles de la barra, de izquierda a derecha.
 const DE_LA_BARRA: [u16; 11] =
@@ -78,7 +79,7 @@ fn boton(id: u16) -> Option<(&'static str, &'static str)> {
         PROXIMO => (t.resultado_siguiente, "↓"),
         DEJAR => (t.cerrar_busqueda, "×"),
         ENTRAR => (textos::entrar(), textos::entrar()),
-        SEGUIR | DESISTIR => {
+        SEGUIR | OTRO_MEDIO | DESISTIR => {
             let dice = panel_firma::rotulo(id);
             (dice, dice)
         }
@@ -131,7 +132,7 @@ pub struct Estado {
 impl Estado {
     fn activo(&self, id: u16) -> bool {
         match id {
-            ABRIR | ENTRAR | DEJAR | SEGUIR | DESISTIR => true,
+            ABRIR | ENTRAR | DEJAR | SEGUIR | OTRO_MEDIO | DESISTIR => true,
             ANTERIOR => self.pagina > 1,
             SIGUIENTE => self.hay_mas,
             _ => self.paginas > 0,
@@ -585,9 +586,9 @@ pub fn numero(padre: HWND) -> Option<usize> {
 
 /// Pasa el foco al control siguiente, o de vuelta a la página.
 pub fn tabular(padre: HWND, atras: bool) {
-    const ORDEN: [u16; 18] = [
+    const ORDEN: [u16; 19] = [
         ABRIR, BUSCAR, ANTERIOR, CAMPO, SIGUIENTE, ALEJAR, ACERCAR, ANCHO, PAGINA, FRANJA, CLAVE,
-        ENTRAR, BUSCADO, PREVIO, PROXIMO, DEJAR, SEGUIR, DESISTIR,
+        ENTRAR, BUSCADO, PREVIO, PROXIMO, DEJAR, SEGUIR, OTRO_MEDIO, DESISTIR,
     ];
     unsafe {
         let foco = GetFocus();

@@ -52,6 +52,8 @@ pub enum Accion {
     Firmar,
     /// El botón principal del panel de la firma.
     SeguirFirma,
+    /// Con el teléfono en vez de la tarjeta, o al revés.
+    OtroMedio,
     DejarDeFirmar,
     /// Hacia dónde, y si en vez de moverse cambia de tamaño.
     EmpujarAviso(i32, i32, bool),

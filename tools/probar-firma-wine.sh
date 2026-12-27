@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.." || exit 1
 docker build -q --target probar -t pidi-probar tools >/dev/null && docker build -q --target firmas -t pidi-firmas tools >/dev/null || exit 1
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); exes=$PWD/.cache/firma-pruebas
 salida=$PWD/.cache/humo-firma; mkdir -p "$salida"
-read -ra escenas <<<"${ESCENAS:-firmar firmar_giradas firmar_problemas firmar_ingles}"
+read -ra escenas <<<"${ESCENAS:-firmar firmar_giradas firmar_problemas firmar_ingles firmar_telefono telefono_problemas}"
 quien="$(id -u):$(id -g)"
 una() {
   local e=$1 mesa=$PWD/.cache/autoridad-$1 aut
@@ -19,7 +19,7 @@ una() {
   timeout -k 5 100 docker run --rm --init --network "container:$aut" --memory=1500m "${CUIDADO[@]}" "${PARA_WINE[@]}" --cpus="$(nucleos 2)" --user "$quien" \
     -e HOME=/tmp/casa -e LC_ALL=C.UTF-8 -e ESCENA="$e" -e VERSION="$version" -e WINEDEBUG=-all,warn+seh \
     -e PIDI_PRUEBA_MODULO='Z:\exes\tarjeta_falsa.dll' -e PIDI_PRUEBA_TSA=http://127.0.0.1:47612/tsa \
-    -e PIDI_PRUEBA_RAIZ='Z:\autoridad\raiz.cer' -e PIDI_PRUEBA_TARJETA='Z:\autoridad\tarjeta' \
+    -e PIDI_PRUEBA_RAIZ='Z:\autoridad\raiz.cer' -e PIDI_PRUEBA_TARJETA='Z:\autoridad\tarjeta' -e PIDI_PRUEBA_GAUDI='Z:\autoridad\gaudi' \
     -v "$PWD/dist/Pidi-$version:/dist:ro" -v "$exes:/exes:ro" -v "$salida/$e:/salida" -v "$PWD/tools:/tools:ro" -v "$mesa:/autoridad" \
     -v "$mesa/raiz.pem:/etc/ssl/certs/ca-certificates.crt:ro" pidi-probar bash -c '
       mkdir -p $HOME; cp -r /dist /tmp/pidi; mkdir /tmp/pidi/firma; cp /exes/pidi-firma.exe /tmp/pidi/firma/; cd /tmp/pidi

@@ -37,7 +37,7 @@ frases! {
     preparando: "Preparando la copia…", "Preparing the copy…";
     esperando: "Pidi sigue solo cuando GAUDI termine. Si la tarjeta está conectada, sácala: GAUDI la usaría en vez del teléfono.",
         "Pidi continues on its own when GAUDI finishes. If your card is connected, remove it: GAUDI would use it instead of the phone.";
-    comprobando: "Comprobando la firma…", "Checking the signature…";
+    no_enviado: "No se pudo preparar la copia", "The copy could not be prepared";
     enviar_otra_vez: "Enviar otra vez", "Send again";
     elegir_copia: "Ya la firmé…", "Already signed…";
     elegir_copia_firmada: "Elige la copia que firmó GAUDI", "Choose the copy signed by GAUDI";
@@ -54,8 +54,8 @@ pub fn se_guarda(nombre: &str) -> String {
 /// Cuando no se pudo entregar la copia: hay que elegirla a mano.
 pub fn sin_agente(copia: &str) -> String {
     let que = segun(
-        "No se pudo abrir el Agente GAUDI. Revisa que esté instalado, y elige en él esta copia:",
-        "The GAUDI Agent could not be opened. Check that it is installed, and choose this copy in it:",
+        "No se pudo abrir el Agente GAUDI. Revisa que esté instalado, y elige en él la copia que se muestra en la carpeta:",
+        "The GAUDI Agent could not be opened. Check that it is installed, and choose in it the copy shown in the folder:",
     );
     format!("{que} {copia}")
 }

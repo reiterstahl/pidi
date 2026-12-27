@@ -56,7 +56,7 @@ firmar_giradas() {
 firmar_problemas() {
   # Sin tarjeta, y después aparece.
   touch /autoridad/tarjeta/sin-tarjeta; documento muestras/factura.pdf problemas; tecla f; foto firmar_problemas-sin-tarjeta 3
-  rm /autoridad/tarjeta/sin-tarjeta; raton 1273 118; xdotool click 1; espera_aviso 'después de reintentar'
+  rm /autoridad/tarjeta/sin-tarjeta; raton 1155 118; xdotool click 1; espera_aviso 'después de reintentar'
   # Anulado: no se llega a usar el PIN.
   echo revocado >/autoridad/modo; tecla Return; espera_pin anulado; xdotool type 123456; tecla Return; foto firmar_problemas-anulado 3; rm /autoridad/modo
   [ "$(intentos)" = 3 ] || falla 'usó el PIN con un certificado anulado'
@@ -81,4 +81,47 @@ firmar_ingles() {
   tecla f; espera_aviso; foto firmar_ingles-colocando; tecla Return; espera_pin ingles; foto firmar_ingles-pin
   echo 'sin sello' >/autoridad/modo; xdotool type 123456; tecla Return; foto firmar_ingles-sin-sello 4; rm /autoridad/modo
   xdotool type 123456; tecla Return; firmado report-firmado; foto firmar_ingles-listo 1.5; cp /tmp/docs/*-firmado*.pdf /salida/firmados/; cierra
+}
+
+# Con el teléfono: la autoridad hace de Agente GAUDI y aprueba sola al rato.
+con_telefono() { raton 1263 122; xdotool click 1; }
+escribe_datos() { xdotool type --delay 20 "$1"; tecla Tab Tab Tab Tab; xdotool type --delay 20 "$2"; }
+solicitudes() { ls -d /autoridad/gaudi/firma-* 2>/dev/null | wc -l; }
+firmar_telefono() {
+  touch /autoridad/tarjeta/sin-tarjeta; echo 'gaudi espera' >/autoridad/modo
+  documento muestras/factura.pdf 'contrato ñandú'; cp /tmp/docs/*.pdf /tmp/original.pdf; tecla f; foto telefono-sin-tarjeta 3
+  con_telefono; espera_pin datos; foto telefono-datos
+  escribe_datos 'andrea munoz' 123; tecla Return; foto telefono-faltan; [ -n "$(hay_pin)" ] || falla 'aceptó datos incompletos'
+  tecla ctrl+a; xdotool type 101230456; tecla Return; sin_pin datos; espera_aviso; foto telefono-colocando
+  # Todavía no se aprueba: se puede cancelar, y corregir los datos.
+  tecla Return; espera_pin aprobar; foto telefono-esperando 2; [ "$(solicitudes)" = 1 ] || falla "hay $(solicitudes) copias"
+  tecla Escape; sin_pin cancelar; espera_aviso 'el aviso después de cancelar'; tecla Return; espera_pin 'otra vez'; sleep 1.5
+  tecla Tab; tecla Return; foto telefono-corregir 1; tecla ctrl+a; xdotool type --delay 20 'Andrea Muñoz Vega'; tecla Return; sin_pin corregir
+  espera_aviso 'el aviso corregido'; foto telefono-corregido; tecla Return; espera_pin tercera; sleep 1
+  # Se aprueba: Pidi sigue solo.
+  : >/autoridad/modo; firmado 'contrato ñandú-firmado'; sin_pin firmado; franja firmado "$VERDE"; foto telefono-listo 1
+  cmp -s /tmp/original.pdf '/tmp/docs/contrato ñandú.pdf' || falla 'cambió el original'
+  # Quedan las dos que se cancelaron: GAUDI podría tenerlas abiertas.
+  [ "$(solicitudes)" = 2 ] || falla "quedaron $(solicitudes) copias"
+  # Ya firmado, con el teléfono no se puede; con la tarjeta sí. Y se acuerda de lo último que se usó.
+  rm /autoridad/tarjeta/sin-tarjeta; tecla f; foto telefono-ya-firmado 2; raton 1310 122; xdotool click 1; espera_aviso 'con la tarjeta'; foto telefono-a-tarjeta
+  tecla Return; espera_pin tarjeta; xdotool type 123456; tecla Return; firmado 'contrato ñandú-firmado-2'; franja 'de las dos formas' "$VERDE"
+  cp /tmp/docs/*-firmado*.pdf /salida/firmados/; cierra; sleep 1; pgrep -fa pidi-firma && falla 'el complemento quedó abierto'; true
+}
+recordar() { wine reg add 'HKCU\Software\Pidi\Firma' /v "$1" /d "$2" /f >/dev/null 2>&1; }
+telefono_problemas() {
+  recordar Medio telefono; recordar Nombre "$(printf 'Andrea Mu\u00f1oz Vega')"; recordar Tipo "$(printf 'C\u00e9dula')"; recordar Identificacion 1-0123-0456; wineserver -w
+  # Lo que ya se escribió no se vuelve a pedir.
+  documento muestras/factura.pdf report en; tecla f; espera_aviso; foto problemas-colocando
+  touch /autoridad/gaudi/cerrado; tecla Return; espera_pin cerrado; foto problemas-sin-agente 2
+  # La aprueba otra persona, y no se guarda.
+  rm /autoridad/gaudi/cerrado; echo 'gaudi vecina' >/autoridad/modo; foto problemas-otra-persona 5; ls /tmp/docs | grep firmado && falla 'guardó la firma de otra persona'
+  tecla Escape; sin_pin vecina; echo 'gaudi cambia' >/autoridad/modo; tecla Return; espera_pin cambia; foto problemas-cambiada 5
+  ls /tmp/docs | grep firmado && falla 'guardó una copia cambiada'
+  # Con la copia al lado, y habiéndola enviado otra vez.
+  tecla Escape; sin_pin cambia; echo 'gaudi espera' >/autoridad/modo; tecla Return; espera_pin lado; sleep 1.5; tecla shift+Tab; tecla Return; foto problemas-otra-vez 1.5
+  echo 'gaudi al lado' >/autoridad/modo; firmado report-firmado; sin_pin lado; cp /tmp/docs/*-firmado*.pdf /salida/firmados/
+  # Se cierra Pidi mientras espera.
+  cierra; echo 'gaudi espera' >/autoridad/modo; documento muestras/informe.pdf cierre; tecla f; espera_aviso; tecla Return; espera_pin cierre
+  sleep 1; pkill -f 'pidi.exe' ; sleep 1.5; pgrep -fa pidi-firma && falla 'el complemento quedó abierto'; true
 }
