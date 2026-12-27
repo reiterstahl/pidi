@@ -5,7 +5,7 @@
 use esign_motor::pki::Cert;
 use esign_motor::red::Red;
 use esign_motor::{R, RAIZ_NACIONAL, TSA_SINPE};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(feature = "pruebas")]
 fn de_prueba(nombre: &str) -> Option<String> {
@@ -23,6 +23,26 @@ pub fn modulo() -> Option<PathBuf> {
 
 pub fn tsa() -> String {
     de_prueba("TSA").unwrap_or_else(|| TSA_SINPE.into())
+}
+
+/// Donde quedan las copias mientras se aprueban en el teléfono.
+pub fn carpeta_gaudi() -> PathBuf {
+    de_prueba("GAUDI").map_or_else(
+        || {
+            let casa = || std::env::home_dir().unwrap_or_default().join("AppData").join("Local");
+            let datos = std::env::var_os("LOCALAPPDATA").map_or_else(casa, PathBuf::from);
+            datos.join("Pidi").join("GAUDI")
+        },
+        PathBuf::from,
+    )
+}
+
+/// Le entrega el archivo al Agente GAUDI. El de mentira mira la carpeta por su cuenta.
+pub fn iniciar_gaudi(archivo: &Path) -> bool {
+    match de_prueba("GAUDI") {
+        Some(carpeta) => !Path::new(&carpeta).join("cerrado").exists(),
+        None => esign_motor::sistema::iniciar_gaudi(archivo),
+    }
 }
 
 pub fn red() -> Red {

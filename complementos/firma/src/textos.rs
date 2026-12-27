@@ -27,6 +27,20 @@ frases! {
     cancelar: "Cancelar", "Cancel";
     cambiar: "Cambiar…", "Change…";
     cambiar_lugar: "Cambiar dónde se guarda", "Change where it is saved";
+    quien_firma: "Tu nombre, como aparece en tu firma digital", "Your name, as it appears in your digital signature";
+    numero: "Número de identificación", "ID number";
+    solo_aqui: "Se guardan solo en este equipo, para la próxima vez.", "They are kept only on this computer, for next time.";
+    faltan_datos: "Escribe tu nombre completo y revisa el número.", "Type your full name and check the number.";
+    continuar: "Continuar", "Continue";
+    mis_datos: "Mis datos…", "My details…";
+    aprueba: "Aprueba la firma en tu teléfono", "Approve the signature on your phone";
+    preparando: "Preparando la copia…", "Preparing the copy…";
+    esperando: "Pidi sigue solo cuando GAUDI termine. Si la tarjeta está conectada, sácala: GAUDI la usaría en vez del teléfono.",
+        "Pidi continues on its own when GAUDI finishes. If your card is connected, remove it: GAUDI would use it instead of the phone.";
+    comprobando: "Comprobando la firma…", "Checking the signature…";
+    enviar_otra_vez: "Enviar otra vez", "Send again";
+    elegir_copia: "Ya la firmé…", "Already signed…";
+    elegir_copia_firmada: "Elige la copia que firmó GAUDI", "Choose the copy signed by GAUDI";
     falta_pin: "Escribe el PIN de la tarjeta.", "Type the PIN of your card.";
     suelto: "Este es el complemento con el que Pidi firma. Abre un PDF con Pidi y elige «Firmar…» con el clic derecho.",
         "This is the add-on that Pidi signs with. Open a PDF with Pidi and choose “Sign…” from the right-click menu.";
@@ -35,6 +49,15 @@ frases! {
 
 pub fn se_guarda(nombre: &str) -> String {
     format!("{} {nombre}", segun("Se guarda como", "Saved as"))
+}
+
+/// Cuando no se pudo entregar la copia: hay que elegirla a mano.
+pub fn sin_agente(copia: &str) -> String {
+    let que = segun(
+        "No se pudo abrir el Agente GAUDI. Revisa que esté instalado, y elige en él esta copia:",
+        "The GAUDI Agent could not be opened. Check that it is installed, and choose this copy in it:",
+    );
+    format!("{que} {copia}")
 }
 
 pub fn intentos(i: Intentos) -> &'static str {
@@ -126,11 +149,43 @@ pub fn fallo(f: &Fallo) -> String {
             segun("El PIN de la tarjeta venció.", "The PIN of this card has expired.")
         }
         Fallo::CertificadoVencido => segun(
-            "El certificado de la tarjeta venció. Si no, revisa la fecha del equipo.",
-            "The card certificate has expired. If not, check the date of this computer.",
+            "Tu certificado de firma venció. Si no, revisa la fecha del equipo.",
+            "Your signing certificate has expired. If not, check the date of this computer.",
         ),
         Fallo::CertificadoAnulado => {
-            segun("El certificado de la tarjeta fue anulado.", "The card certificate was revoked.")
+            segun("Tu certificado de firma fue anulado.", "Your signing certificate was revoked.")
+        }
+        Fallo::YaFirmado => segun(
+            "Este PDF ya está firmado, y con el teléfono no se le puede agregar otra firma. Usa la \
+             tarjeta.",
+            "This PDF is already signed, and the phone cannot add another signature. Use the card.",
+        ),
+        Fallo::OtraPersona => segun(
+            "La firma es de otra persona, o tus datos no son iguales a los de tu firma digital. \
+             Corrígelos en «Mis datos…».",
+            "Someone else signed, or your details do not match your digital signature. Fix them in \
+             “My details…”.",
+        ),
+        Fallo::CopiaCambiada(d) => {
+            return con(
+                segun(
+                    "Lo que devolvió GAUDI no es igual a lo que se le envió. No se guardó.",
+                    "What GAUDI returned does not match what was sent. It was not saved.",
+                ),
+                d,
+            );
+        }
+        Fallo::NoVale(d) => {
+            return con(
+                segun(
+                    "No se pudo comprobar la firma que hizo GAUDI. No se guardó.",
+                    "The signature made by GAUDI could not be checked. It was not saved.",
+                ),
+                d,
+            );
+        }
+        Fallo::SinFirma => {
+            segun("Ese archivo todavía no está firmado.", "That file is not signed yet.")
         }
         Fallo::SinCadena => segun(
             "No se pudo comprobar el certificado. Revisa la conexión a Internet. Si sigue igual, \
