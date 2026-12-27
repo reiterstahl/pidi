@@ -81,13 +81,12 @@ struct Estado {
     firmando: bool,
     /// Pidi se cerró mientras se firmaba: al terminar no queda nadie a quien avisarle.
     solo: bool,
-    /// Lo último que se dijo es un problema.
-    mal: bool,
 }
 
 thread_local! {
     static ESTADO: RefCell<Option<Estado>> = const { RefCell::new(None) };
     static LETRAS: Cell<[HFONT; 2]> = const { Cell::new([HFONT(std::ptr::null_mut()); 2]) };
+    /// Lo último que se dijo es un problema: va en rojo.
     static MAL: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -135,7 +134,6 @@ pub fn ejecutar() {
         destino: PathBuf::new(),
         firmando: false,
         solo: false,
-        mal: false,
     }));
     con(Estado::leer);
     let mut m = MSG::default();
@@ -237,8 +235,7 @@ impl Estado {
         control(self.hwnd, id)
     }
 
-    fn decir(&mut self, texto: &str, mal: bool) {
-        self.mal = mal;
+    fn decir(&self, texto: &str, mal: bool) {
         MAL.set(mal);
         escribir(self.control(DICHO), texto);
     }
