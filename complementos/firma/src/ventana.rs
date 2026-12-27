@@ -952,7 +952,8 @@ fn crear(pidi: HWND) -> windows::core::Result<HWND> {
             // Compuesta: cada cambio aparece entero, sin que se vea borrar lo anterior.
             WS_EX_DLGMODALFRAME | WS_EX_COMPOSITED,
             w!("PidiFirma"),
-            &HSTRING::from(textos::titulo()),
+            // Windows pone el título casi en el borde. Un espacio ancho lo alinea con lo de abajo, en cualquier escala.
+            &HSTRING::from(format!("\u{2003}{}", textos::titulo())),
             estilo,
             0,
             0,

@@ -3,7 +3,7 @@ VERDE='225 243 232'
 # El fondo del aviso, que no aparece en ninguna otra parte.
 AVISO='242 247 245'
 
-hay_pin() { xdotool search --onlyvisible --name '^(Firmar|Sign)$' 2>/dev/null | head -1; }
+hay_pin() { xdotool search --onlyvisible --name '^.*(Firmar|Sign)$' 2>/dev/null | head -1; }
 espera_pin() { for _ in $(seq 60); do [ -n "$(hay_pin)" ] && { sleep 0.4; return; }; sleep 0.1; done; falla "$1: no aparece la ventana del PIN"; }
 sin_pin() { for _ in $(seq 100); do [ -z "$(hay_pin)" ] && return; sleep 0.1; done; falla "$1: la ventana del PIN sigue ahí"; }
 # Deja un documento propio, lo abre y espera a que se vea.
