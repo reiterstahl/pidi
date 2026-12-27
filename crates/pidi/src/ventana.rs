@@ -63,6 +63,8 @@ thread_local! {
     static RECIBIDOS: RefCell<Option<mpsc::Receiver<Aviso>>> = const { RefCell::new(None) };
     /// Para los hilos que se crean después.
     static ENVIAR: RefCell<Option<mpsc::Sender<Aviso>>> = const { RefCell::new(None) };
+    /// Avisa cuando el compositor ya recogió lo primero que se pintó.
+    static RECOGIDO: RefCell<Option<mpsc::Receiver<()>>> = const { RefCell::new(None) };
     static OPCIONES: RefCell<Opciones> = RefCell::default();
     /// De qué punto de la pantalla sale la página, si se quiere el efecto.
     static EFECTO: Cell<Option<POINT>> = const { Cell::new(None) };
@@ -408,8 +410,9 @@ fn mostrar(hwnd: HWND) {
     }
 }
 
-/// El compositor tarda hasta un cuadro en recibir por primera vez lo que pinta una ventana, y si se
-/// destapa antes se ve lo que hay detrás. Pintar algo cuanto antes le da ese tiempo.
+/// El compositor tarda un cuadro en recibir por primera vez lo que pinta una ventana, y si se
+/// destapa antes se ve lo que hay detrás. Se pinta algo cuanto antes, y otro hilo espera ese cuadro
+/// mientras PDFium trabaja.
 fn pintar_fondo(hwnd: HWND) {
     if LISTA.get() {
         let mut r = RECT::default();
@@ -420,6 +423,12 @@ fn pintar_fondo(hwnd: HWND) {
             ReleaseDC(Some(hwnd), dc);
             _ = GdiFlush();
         }
+        let (avisar, recogido) = mpsc::channel();
+        std::thread::spawn(move || {
+            unsafe { _ = DwmFlush() };
+            _ = avisar.send(());
+        });
+        RECOGIDO.set(Some(recogido));
     }
 }
 
@@ -461,6 +470,10 @@ fn aparecer(hwnd: HWND) {
         }
         if con_app(|a| a.hay_pagina()) == Some(true) {
             marcar("cuadro_entregado_a_gdi");
+        }
+        if let Some(recogido) = RECOGIDO.take() {
+            // Con un límite, por si el compositor no responde.
+            _ = recogido.recv_timeout(Duration::from_millis(50));
         }
         atributo(hwnd, DWMWA_CLOAK, false);
         marcar("ventana_destapada");
