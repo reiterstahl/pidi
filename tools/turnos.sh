@@ -9,3 +9,5 @@ turno() {
 }
 # Si igual faltara, que Linux corte el contenedor y no otra cosa.
 CUIDADO=(--oom-score-adj=1000)
+# Docker no arranca si se le piden más núcleos de los que hay, y los equipos de GitHub tienen dos.
+nucleos() { local hay; hay=$(nproc); echo $(($1 < hay ? $1 : hay)); }

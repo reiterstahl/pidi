@@ -12,7 +12,7 @@ declare -A tareas
 lanzar() {
   local nombre=$1; shift
   turno 2 2500
-  docker run --rm --init --memory=2500m --memory-swap=2500m "${CUIDADO[@]}" --cpus=3 --user "$(id -u):$(id -g)" \
+  docker run --rm --init --memory=2500m --memory-swap=2500m "${CUIDADO[@]}" --cpus="$(nucleos 3)" --user "$(id -u):$(id -g)" \
     -v "$PWD:/src" -v "$PWD/.cache:/cache" pidi-compilar "$@" >".cache/registro/$nombre" 2>&1 &
   tareas[$nombre]=$!
 }
