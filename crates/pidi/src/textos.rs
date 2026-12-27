@@ -1,6 +1,7 @@
 //! Todo lo que Pidi dice, en español y en inglés. Usa el idioma de Windows.
 
 use pidi_nucleo::Fallo;
+use pidi_nucleo::complemento::Medio;
 use pidi_nucleo::firmas::{Dictamen, Estado, Vigencia};
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
@@ -56,9 +57,7 @@ frases! {
     no_se_copio: "No se pudo copiar: otro programa está usando el portapapeles.",
         "Copying failed: another program is using the clipboard.";
 
-    buscando_tarjeta: "Buscando la tarjeta…", "Looking for the card…";
     colocar_aviso: "Arrastra el aviso a donde lo quieras.", "Drag the stamp where you want it.";
-    esperando_pin: "Escribe el PIN en la otra ventana.", "Type the PIN in the other window.";
     sin_firmador: "El complemento que firma se cerró. Prueba de nuevo.",
         "The signing add-on closed. Try again.";
     firmar_aqui: "Firmar aquí", "Sign here";
@@ -122,6 +121,34 @@ pub fn pedir_clave(mala: bool) -> (&'static str, &'static str) {
         segun("Escríbela para abrirlo.", "Type it to open the document.")
     };
     (titulo, detalle)
+}
+
+/// Mientras el complemento averigua quién firma.
+pub fn averiguando(m: Medio) -> &'static str {
+    match m {
+        Medio::Tarjeta => segun("Buscando la tarjeta…", "Looking for the card…"),
+        Medio::Telefono => segun("Preparando el aviso…", "Preparing the stamp…"),
+    }
+}
+
+/// Mientras manda la ventana del complemento.
+pub fn esperando(m: Medio) -> &'static str {
+    match m {
+        Medio::Tarjeta => {
+            segun("Escribe el PIN en la otra ventana.", "Type the PIN in the other window.")
+        }
+        Medio::Telefono => {
+            segun("Aprueba la firma en tu teléfono.", "Approve the signature on your phone.")
+        }
+    }
+}
+
+/// El botón para firmar con otra cosa.
+pub fn usar(m: Medio) -> &'static str {
+    match m {
+        Medio::Tarjeta => segun("Con la tarjeta", "With the card"),
+        Medio::Telefono => segun("Con el teléfono", "With the phone"),
+    }
 }
 
 /// En el menú, cuando firmaron varios.

@@ -5,7 +5,7 @@ use super::*;
 use crate::firmador::Firmador;
 use crate::panel_firma::{self, Botones};
 use crate::tema::ACENTO;
-use pidi_nucleo::complemento::{Dibujo, Edicion, Noticia, Orden, Sitio};
+use pidi_nucleo::complemento::{Dibujo, Edicion, Medio, Noticia, Orden, Sitio};
 use std::cell::RefCell;
 
 /// Lado del cuadrito para estirar, y cuánto alrededor de él ya se lo puede agarrar. A 96 ppp.
@@ -38,6 +38,7 @@ pub(super) struct EnFirma {
     numero: u64,
     vive: bool,
     paso: Paso,
+    medio: Medio,
     /// El aviso, con lo que mide en puntos.
     aviso: Option<((f32, f32), Dibujo)>,
     /// El mismo, del tamaño con que se vio la última vez.
@@ -78,13 +79,14 @@ impl App {
             numero,
             vive: true,
             paso: Paso::Leyendo,
+            medio: Medio::default(),
             aviso: None,
             a_medida: RefCell::default(),
             sitio: None,
             lugares: HashMap::new(),
             agarre: None,
         });
-        self.decir_paso(Paso::Leyendo, textos::buscando_tarjeta());
+        self.decir_paso(Paso::Leyendo, textos::averiguando(Medio::default()));
     }
 
     /// Devuelve si había algo que dejar.
@@ -107,7 +109,7 @@ impl App {
             Paso::Problema(true) => Botones::ReintentarOCancelar,
             Paso::Problema(false) => Botones::Cerrar,
         };
-        panel_firma::decir(self.hwnd, texto, botones);
+        panel_firma::decir(self.hwnd, texto, botones, f.medio.otro());
         self.colocar_paneles();
         self.repintar_hojas();
     }
@@ -118,6 +120,10 @@ impl App {
             return Sigue::Nada;
         };
         match n {
+            Some(Noticia::Medio(medio)) => {
+                f.medio = medio;
+                self.decir_paso(Paso::Leyendo, textos::averiguando(medio));
+            }
             Some(Noticia::Aviso { medidas, dibujo }) => {
                 f.aviso = Some((medidas, dibujo));
                 f.a_medida.take();
@@ -127,6 +133,8 @@ impl App {
             Some(Noticia::Problema { texto, insistir }) => {
                 self.decir_paso(Paso::Problema(insistir), &texto)
             }
+            // No llegó a decir quién firma: no hay nada que colocar.
+            Some(Noticia::Desistio) if f.aviso.is_none() => _ = self.dejar_de_firmar(),
             Some(Noticia::Desistio) => self.decir_paso(Paso::Colocando, textos::colocar_aviso()),
             Some(Noticia::Firmado(ruta)) => return Sigue::Abrir(ruta),
             None => {
@@ -145,15 +153,32 @@ impl App {
         let Some(f) = &mut self.en_firma else { return true };
         let (orden, paso, texto) = match (f.paso, f.sitio) {
             (Paso::Colocando, Some(s)) => {
-                (Orden::Firmar(s), Paso::Esperando, textos::esperando_pin())
+                (Orden::Firmar(s), Paso::Esperando, textos::esperando(f.medio))
             }
-            (Paso::Problema(true), _) => (Orden::Leer, Paso::Leyendo, textos::buscando_tarjeta()),
+            (Paso::Problema(true), _) => (Orden::Leer, Paso::Leyendo, textos::averiguando(f.medio)),
             _ => return true,
         };
         if !f.vive || f.firmador.pedir(orden).is_err() {
             return false;
         }
         self.decir_paso(paso, texto);
+        true
+    }
+
+    /// Pasa de la tarjeta al teléfono, o al revés. Devuelve lo mismo que `seguir_firma`.
+    pub fn cambiar_medio(&mut self) -> bool {
+        let Some(f) = &mut self.en_firma else { return true };
+        if !matches!(f.paso, Paso::Colocando | Paso::Problema(_)) {
+            return true;
+        }
+        let medio = f.medio.otro();
+        if !f.vive || f.firmador.pedir(Orden::Con(medio)).is_err() {
+            return false;
+        }
+        // El aviso lleva los datos de quien firma: el que había ya no vale.
+        f.aviso = None;
+        f.medio = medio;
+        self.decir_paso(Paso::Leyendo, textos::averiguando(medio));
         true
     }
 

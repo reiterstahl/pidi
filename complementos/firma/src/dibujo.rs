@@ -3,6 +3,7 @@
 use crate::firma::{DISENO, Documento, Leida, huella};
 use esign_motor::aviso::{Datos, Momento, dibujar};
 use esign_motor::pdf::{Cambio, flujo, nuevo};
+use esign_motor::persona::Persona;
 use esign_motor::{R, ahora};
 use lopdf::{Dictionary, Object};
 use pidi_nucleo::complemento::Dibujo;
@@ -58,14 +59,31 @@ fn pixeles(motor: &Motor, pdf: &[u8]) -> Result<Dibujo, Fallo> {
 
 /// Cómo se va a ver, con los datos de la tarjeta y la hora de ahora. La definitiva la pone la firma.
 pub fn del_aviso(pdfium: &Path, d: &Documento, leida: &Leida) -> R<((f32, f32), Dibujo)> {
+    dibujado(pdfium, d, &leida.persona, Momento::Firma(ahora()), &leida.cadena)
+}
+
+/// Lo mismo, para firmar con el teléfono: con lo que escribió la persona.
+pub fn para_telefono(pdfium: &Path, d: &Documento, p: &Persona) -> R<((f32, f32), Dibujo)> {
+    // La misma cadena que pone el motor al preparar la copia.
+    let cadena = ["Raíz nacional de Costa Rica", "Política persona física", "CA SINPE"];
+    dibujado(pdfium, d, p, Momento::Solicitud(ahora()), &cadena.map(String::from))
+}
+
+fn dibujado(
+    pdfium: &Path,
+    d: &Documento,
+    persona: &Persona,
+    momento: Momento,
+    cadena: &[String],
+) -> R<((f32, f32), Dibujo)> {
     let datos = Datos {
-        nombre: leida.persona.nombre.clone(),
-        identificacion: leida.persona.identificacion.clone(),
-        tipo: leida.persona.tipo.clone(),
+        nombre: persona.nombre.clone(),
+        identificacion: persona.identificacion.clone(),
+        tipo: persona.tipo.clone(),
         huella: huella(d),
-        momento: Momento::Firma(ahora()),
+        momento,
         razon: String::new(),
-        cadena: leida.cadena.clone(),
+        cadena: cadena.to_vec(),
         muestra: false,
     };
     let motor = Motor::cargar(pdfium).map_err(|e| format!("{e:?}"))?;

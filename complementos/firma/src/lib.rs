@@ -3,4 +3,5 @@
 pub mod dibujo;
 pub mod firma;
 pub mod mundo;
+pub mod telefono;
 pub mod textos;

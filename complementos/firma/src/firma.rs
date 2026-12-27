@@ -49,6 +49,16 @@ pub enum Fallo {
     SinCadena,
     /// Los servicios que confirman el certificado o sellan la hora no contestaron.
     SinServicio(String),
+    /// Con el teléfono no se puede agregar otra firma.
+    YaFirmado,
+    /// Aprobó otra persona, o los datos que se escribieron no son los del certificado.
+    OtraPersona,
+    /// La copia que devolvió GAUDI no es la que se le dio.
+    CopiaCambiada(String),
+    /// La copia que devolvió GAUDI está firmada, pero la firma no se puede dar por buena.
+    NoVale(String),
+    /// El archivo que se eligió no tiene ninguna firma.
+    SinFirma,
     /// La carpeta no deja guardar.
     NoSeGuarda,
     YaExiste,
@@ -56,8 +66,26 @@ pub enum Fallo {
 }
 
 impl Fallo {
+    /// Lo que puede fallar al comprobar lo que devolvió GAUDI. Se hace sin conexión.
+    pub(crate) fn de_gaudi(e: &(dyn Error + 'static)) -> Self {
+        let s = e.to_string();
+        let dice = |t: &str| s.contains(t);
+        if dice("difiere del aviso") {
+            Self::OtraPersona
+        } else if ["cambió el documento", "cambios posteriores", "debe corresponder"]
+            .into_iter()
+            .any(dice)
+        {
+            Self::CopiaCambiada(s)
+        } else if dice("está REVOCADO") {
+            Self::CertificadoAnulado
+        } else {
+            Self::NoVale(s)
+        }
+    }
+
     /// El motor explica casi todo con palabras: acá se reconocen las que piden un texto propio.
-    fn de(e: &(dyn Error + 'static)) -> Self {
+    pub(crate) fn de(e: &(dyn Error + 'static)) -> Self {
         let s = e.to_string();
         let dice = |t: &str| s.contains(t);
         match Problema::motivo_de(e) {
@@ -109,20 +137,25 @@ impl Fallo {
     pub fn insistir(&self) -> bool {
         !matches!(
             self,
-            Self::Cambio | Self::Protegido | Self::NoAdmite | Self::PdfRaro(_) | Self::NoSeLee
+            Self::Cambio
+                | Self::Protegido
+                | Self::NoAdmite
+                | Self::PdfRaro(_)
+                | Self::NoSeLee
+                | Self::YaFirmado
         )
     }
 }
 
 /// Si el motor entrara en pánico con un PDF muy roto, es un problema más y no el fin del programa.
-fn a_salvo<T>(f: impl FnOnce() -> Result<T, Fallo>) -> Result<T, Fallo> {
+pub(crate) fn a_salvo<T>(f: impl FnOnce() -> Result<T, Fallo>) -> Result<T, Fallo> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
         .unwrap_or_else(|_| Err(Fallo::Otro(String::new())))
 }
 
 pub struct Documento {
     pub ruta: PathBuf,
-    contenido: Vec<u8>,
+    pub(crate) contenido: Vec<u8>,
 }
 
 impl Documento {
@@ -215,7 +248,7 @@ pub fn destino_para(origen: &Path) -> PathBuf {
 }
 
 /// Mejor saberlo antes de usar el PIN.
-fn se_puede_guardar(destino: &Path) -> Result<(), Fallo> {
+pub(crate) fn se_puede_guardar(destino: &Path) -> Result<(), Fallo> {
     if destino.exists() {
         return Err(Fallo::YaExiste);
     }

@@ -154,7 +154,7 @@ La página entera, salvo que quede por debajo del 70 %: entonces, todo el ancho.
 
 ## Pidi x eSign: firmar es un complemento aparte
 
-Está en `complementos/`, en la rama `firma`, sin publicar. Pidi sigue siendo un lector: si `firma\pidi-firma.exe` no está a su lado, no hay renglón en el menú ni nada nuevo que se ejecute al abrir.
+Está en `complementos/`, sin publicar en ninguna versión todavía. Pidi sigue siendo un lector: si `firma\pidi-firma.exe` no está a su lado, no hay renglón en el menú ni nada nuevo que se ejecute al abrir.
 
 - **Otro programa y otro workspace.** El motor de eSign trae unas 150 bibliotecas y pesa seis veces lo que Pidi. Así no entran a su `Cargo.lock`, no lo hacen más lento y un problema al firmar no se lleva el documento que se está leyendo.
 - **El motor es el de eSign, sin copiarlo:** una dependencia fijada a un commit. Sus errores son textos; `Fallo::de` reconoce los que Pidi explica con palabras propias, y si alguno cambia, cae en el mensaje general.
@@ -165,4 +165,16 @@ Está en `complementos/`, en la rama `firma`, sin publicar. Pidi sigue siendo un
 - **La copia se guarda entera o no se guarda,** nunca encima de algo que ya existe, y el original no se toca.
 - **Las pruebas usan una tarjeta de mentira** (`tarjeta-falsa`, un controlador PKCS#11) y una autoridad que atiende en el puerto 47612 de la propia computadora. Solo las acepta el programa compilado con `--features pruebas`; `compilar-firma.sh` revisa que el que se entrega no lo sea. pyHanko, que no comparte código con el motor, valida lo firmado.
 
-Falta: GAUDI, los PDF con contraseña, los demás diseños del aviso y un instalador para el complemento.
+### Con el teléfono, por medio del Agente GAUDI
+
+El agente es un programa del Banco Central que firma archivos. No tiene una manera oficial de recibirlos de otro programa: el motor de eSign elige «Agente GAUDI Firmar» en el menú del archivo, como lo haría una persona.
+
+- **Un solo «Firmar…» para los dos.** El panel ofrece el otro medio, y el complemento recuerda el último que sirvió (`HKCU\Software\Pidi\Firma`, que se borra al desinstalar).
+- **El nombre y la identificación se piden antes,** porque el aviso se dibuja antes de que GAUDI diga quién firma. Quedan en ese mismo lugar del registro. Si al final el certificado dice otra cosa, la copia no se guarda.
+- **Se firma una copia,** en `%LOCALAPPDATA%\Pidi\GAUDI`. El complemento mira esa carpeta cada segundo y medio: el agente puede firmar la misma copia o dejar otra al lado. Al terminar se borra; si se cancela queda un día, porque el agente podría tenerla abierta.
+- **Lo que vuelve se comprueba antes de guardarlo,** sin conexión: que sea la copia que se envió, que lo único nuevo sean firmas y sellos, que valgan y que sean de esa persona.
+- **No sirve para un PDF ya firmado:** agregarle el aviso cambiaría lo que se firmó. Se dice apenas se elige el teléfono.
+- **La copia pierde las etiquetas de accesibilidad,** como en eSign: el agente las toca después de firmar y Acrobat lo cuenta como un cambio. El original las conserva.
+- **En las pruebas, `autoridad.py` hace de agente.** Lo que no se puede probar así es la entrega al agente verdadero: eso lo tiene que hacer una persona.
+
+Falta: los PDF con contraseña, los demás diseños del aviso y un instalador para el complemento.

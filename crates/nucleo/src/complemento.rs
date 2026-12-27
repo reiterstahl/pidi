@@ -87,12 +87,46 @@ impl Sitio {
     }
 }
 
+/// Con qué se firma.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Medio {
+    #[default]
+    Tarjeta,
+    /// Con el teléfono, por medio del Agente GAUDI.
+    Telefono,
+}
+
+impl Medio {
+    pub fn otro(self) -> Self {
+        match self {
+            Self::Tarjeta => Self::Telefono,
+            Self::Telefono => Self::Tarjeta,
+        }
+    }
+
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Self::Tarjeta => "tarjeta",
+            Self::Telefono => "telefono",
+        }
+    }
+}
+
+impl FromStr for Medio {
+    type Err = ();
+    fn from_str(s: &str) -> Result<Self, ()> {
+        [Self::Tarjeta, Self::Telefono].into_iter().find(|m| m.nombre() == s).ok_or(())
+    }
+}
+
 /// Lo que Pidi le pide al complemento. Si la entrada se cierra, el complemento termina.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Orden {
-    /// Volver a buscar la tarjeta.
+    /// Volver a buscar la tarjeta, o a preparar lo del teléfono.
     Leer,
-    /// Pedir el PIN y firmar con el aviso ahí.
+    /// Firmar con otra cosa.
+    Con(Medio),
+    /// Firmar con el aviso ahí.
     Firmar(Sitio),
 }
 
@@ -145,11 +179,13 @@ impl Dibujo {
 /// Lo que el complemento cuenta.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Noticia {
-    /// Encontró la tarjeta. El aviso mide eso en puntos.
+    /// Con qué va a firmar. Es lo primero que dice, y lo repite si cambia.
+    Medio(Medio),
+    /// Ya sabe quién firma. El aviso mide eso en puntos.
     Aviso { medidas: (f32, f32), dibujo: Dibujo },
     /// No se puede seguir. `insistir` si vale la pena probar otra vez.
     Problema { texto: String, insistir: bool },
-    /// La persona cerró la ventana del PIN sin firmar.
+    /// La persona cerró la ventana del complemento sin firmar.
     Desistio,
     /// La copia firmada ya está guardada.
     Firmado(PathBuf),
@@ -175,19 +211,21 @@ fn renglon(r: &mut impl BufRead) -> io::Result<Option<Vec<String>>> {
     Ok(Some(s.split('\t').map(String::from).collect()))
 }
 
-fn numero<T: FromStr>(s: &str) -> io::Result<T> {
+/// Un campo que no es texto.
+fn valor<T: FromStr>(s: &str) -> io::Result<T> {
     s.parse().map_err(|_| mal())
 }
 
 /// Un número que sirve para medir.
 fn medida(s: &str) -> io::Result<f32> {
-    numero(s).and_then(|n: f32| if n.is_finite() { Ok(n) } else { Err(mal()) })
+    valor(s).and_then(|n: f32| if n.is_finite() { Ok(n) } else { Err(mal()) })
 }
 
 impl Orden {
     pub fn escribir(&self, w: &mut impl Write) -> io::Result<()> {
         match self {
             Self::Leer => writeln!(w, "leer")?,
+            Self::Con(m) => writeln!(w, "con\t{}", m.nombre())?,
             Self::Firmar(s) => writeln!(w, "firmar\t{}\t{}\t{}\t{}", s.pagina, s.x, s.y, s.escala)?,
         }
         w.flush()
@@ -198,8 +236,9 @@ impl Orden {
         let campos: Vec<&str> = campos.iter().map(String::as_str).collect();
         Ok(Some(match campos[..] {
             ["leer"] => Self::Leer,
+            ["con", medio] => Self::Con(valor(medio)?),
             ["firmar", pagina, x, y, escala] => Self::Firmar(Sitio {
-                pagina: numero(pagina)?,
+                pagina: valor(pagina)?,
                 x: medida(x)?,
                 y: medida(y)?,
                 escala: medida(escala)?,
@@ -212,6 +251,7 @@ impl Orden {
 impl Noticia {
     pub fn escribir(&self, w: &mut impl Write) -> io::Result<()> {
         match self {
+            Self::Medio(m) => writeln!(w, "medio\t{}", m.nombre())?,
             Self::Aviso { medidas: (a, b), dibujo: d } => {
                 writeln!(w, "aviso\t{a}\t{b}\t{}\t{}", d.ancho, d.alto)?;
                 w.write_all(&d.pixeles)?;
@@ -229,9 +269,10 @@ impl Noticia {
         let Some(campos) = renglon(r)? else { return Ok(None) };
         let campos: Vec<&str> = campos.iter().map(String::as_str).collect();
         Ok(Some(match campos[..] {
+            ["medio", medio] => Self::Medio(valor(medio)?),
             ["aviso", a, b, ancho, alto] => {
                 let medidas = (medida(a)?, medida(b)?);
-                let (ancho, alto): (usize, usize) = (numero(ancho)?, numero(alto)?);
+                let (ancho, alto): (usize, usize) = (valor(ancho)?, valor(alto)?);
                 let total = ancho.checked_mul(alto).filter(|t| (1..=PIXELES_MAXIMOS).contains(t));
                 let mut pixeles = vec![0; total.ok_or_else(mal)? * 4];
                 r.read_exact(&mut pixeles)?;
@@ -241,7 +282,7 @@ impl Noticia {
                 Self::Aviso { medidas, dibujo: Dibujo { ancho, alto, pixeles } }
             }
             ["problema", insistir, texto] => {
-                Self::Problema { texto: texto.into(), insistir: numero(insistir)? }
+                Self::Problema { texto: texto.into(), insistir: valor(insistir)? }
             }
             ["desistio"] => Self::Desistio,
             ["firmado", ruta] => Self::Firmado(ruta.into()),
@@ -258,6 +299,8 @@ mod pruebas {
     fn se_entienden() {
         let ordenes = [
             Orden::Leer,
+            Orden::Con(Medio::Telefono),
+            Orden::Con(Medio::Tarjeta),
             Orden::Firmar(Sitio { pagina: 7, x: 0.1, y: 612.75, escala: 1.333_333_4 }),
         ];
         let mut b = vec![];
@@ -271,6 +314,8 @@ mod pruebas {
         // El dibujo puede traer cualquier byte, también los que separan renglones.
         let pixeles: Vec<u8> = (0..3 * 2 * 4).map(|i| [b'\n', b'\t', 0, 0xFF][i % 4]).collect();
         let noticias = [
+            Noticia::Medio(Medio::default()),
+            Noticia::Medio(Medio::default().otro()),
             Noticia::Aviso {
                 medidas: (266.0, 96.0),
                 dibujo: Dibujo { ancho: 3, alto: 2, pixeles },
@@ -319,9 +364,15 @@ mod pruebas {
 
     #[test]
     fn lo_que_no_se_entiende_es_un_error() {
-        for s in
-            ["", "otra\n", "firmar\t1\n", "firmar\t1\tNaN\t0\t1\n", "firmar\t-1\t0\t0\t1\n", "leer"]
-        {
+        for s in [
+            "",
+            "otra\n",
+            "con\tfax\n",
+            "firmar\t1\n",
+            "firmar\t1\tNaN\t0\t1\n",
+            "firmar\t-1\t0\t0\t1\n",
+            "leer",
+        ] {
             let r = Orden::leer(&mut s.as_bytes());
             assert!(if s.is_empty() { matches!(r, Ok(None)) } else { r.is_err() }, "{s:?}");
         }

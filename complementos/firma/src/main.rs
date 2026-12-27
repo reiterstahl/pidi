@@ -5,6 +5,8 @@
 //! `pidi-firma --idioma es|en --ventana <la de Pidi> --edicion <la del archivo> documento.pdf`
 
 #[cfg(windows)]
+mod recuerdos;
+#[cfg(windows)]
 #[path = "../../../crates/pidi/src/tema.rs"]
 #[allow(dead_code)]
 mod tema;

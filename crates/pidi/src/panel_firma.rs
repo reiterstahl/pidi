@@ -1,9 +1,10 @@
 //! El panel que acompaña a la firma: qué está pasando y dos botones. Cuelga de la barra, como el de
 //! buscar, y no le quita lugar a la página.
 
-use crate::barra::{self, DESISTIR, DICE, PANEL_FIRMA, SEGUIR, control};
+use crate::barra::{self, DESISTIR, DICE, OTRO_MEDIO, PANEL_FIRMA, SEGUIR, control};
 use crate::lienzo::Lienzo;
 use crate::{buscador, tema, textos};
+use pidi_nucleo::complemento::Medio;
 use std::cell::Cell;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -16,6 +17,9 @@ use windows::core::{HSTRING, w};
 /// Medidas a 96 ppp.
 const MARGEN: i32 = 14;
 const BOTON: (i32, i32) = (94, 30);
+const BOTON_MEDIO: i32 = 112;
+/// Los botones, de izquierda a derecha.
+const TODOS: [u16; 3] = [SEGUIR, OTRO_MEDIO, DESISTIR];
 const TEXTO_MAXIMO: i32 = 330;
 /// Aire arriba y abajo del texto.
 const AIRE: i32 = 13;
@@ -35,19 +39,22 @@ pub enum Botones {
 
 thread_local! {
     static BOTONES: Cell<Botones> = const { Cell::new(Botones::Cancelar) };
+    /// Con qué más se puede firmar.
+    static OTRO: Cell<Medio> = const { Cell::new(Medio::Telefono) };
 }
 
 pub fn rotulo(id: u16) -> &'static str {
     match (id, BOTONES.get()) {
         (SEGUIR, Botones::ReintentarOCancelar) => textos::reintentar(),
         (SEGUIR, _) => textos::firmar_aqui(),
+        (OTRO_MEDIO, _) => textos::usar(OTRO.get()),
         (_, Botones::Cerrar) => textos::cerrar(),
         _ => textos::cancelar(),
     }
 }
 
 /// Lo muestra o cambia lo que dice. Falta colocarlo.
-pub fn decir(padre: HWND, texto: &str, botones: Botones) {
+pub fn decir(padre: HWND, texto: &str, botones: Botones, otro: Medio) {
     if control(padre, PANEL_FIRMA).is_invalid() {
         unsafe {
             let modulo = GetModuleHandleW(None).unwrap_or_default();
@@ -66,14 +73,16 @@ pub fn decir(padre: HWND, texto: &str, botones: Botones) {
             return;
         }
         barra::crear(panel, w!("STATIC"), "", barra::SS_OWNERDRAW, DICE);
-        barra::crear_boton(panel, "", SEGUIR);
-        barra::crear_boton(panel, "", DESISTIR);
+        for id in TODOS {
+            barra::crear_boton(panel, "", id);
+        }
         unsafe { _ = ShowWindow(control(padre, DICE), SW_SHOWNA) };
     }
     BOTONES.set(botones);
+    OTRO.set(otro);
     unsafe {
         _ = SetWindowTextW(control(padre, DICE), &HSTRING::from(texto));
-        for id in [SEGUIR, DESISTIR] {
+        for id in TODOS {
             let c = control(padre, id);
             _ = SetWindowTextW(c, &HSTRING::from(rotulo(id)));
             let va = hay(id);
@@ -90,7 +99,9 @@ pub fn decir(padre: HWND, texto: &str, botones: Botones) {
 fn hay(id: u16) -> bool {
     match BOTONES.get() {
         Botones::Ninguno => false,
-        Botones::Cancelar | Botones::Cerrar => id == DESISTIR,
+        Botones::Cancelar => id == DESISTIR,
+        // Aunque con esto no se pueda, quizá con lo otro sí.
+        Botones::Cerrar => id != SEGUIR,
         _ => true,
     }
 }
@@ -113,7 +124,7 @@ pub fn colocar(padre: HWND, ancho: i32, arriba: i32, ppp: u32) {
         return;
     }
     let k = |v: i32| v * ppp as i32 / 96;
-    let botones = [SEGUIR, DESISTIR].into_iter().filter(|&id| hay(id)).count() as i32;
+    let botones = TODOS.into_iter().filter(|&id| hay(id)).count() as i32;
     let (dice, mut caja) = (barra::escrito(control(padre, DICE)), RECT::default());
     caja.right = k(TEXTO_MAXIMO);
     unsafe {
@@ -127,8 +138,8 @@ pub fn colocar(padre: HWND, ancho: i32, arriba: i32, ppp: u32) {
     let y = (alto - h) / 2;
     barra::colocar_en(control(padre, DICE), &RECT { left: x, top: y, right: x + w, bottom: y + h });
     x += w + if botones > 0 { k(SEPARACION) } else { 0 };
-    for id in [SEGUIR, DESISTIR].into_iter().filter(|&id| hay(id)) {
-        let (bw, bh) = (k(BOTON.0), k(BOTON.1));
+    for id in TODOS.into_iter().filter(|&id| hay(id)) {
+        let (bw, bh) = (k(if id == OTRO_MEDIO { BOTON_MEDIO } else { BOTON.0 }), k(BOTON.1));
         let y = (alto - bh) / 2;
         barra::colocar_en(
             control(padre, id),

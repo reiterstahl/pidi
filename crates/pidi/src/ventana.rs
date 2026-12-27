@@ -829,6 +829,11 @@ fn hacer(hwnd: HWND, a: Accion) {
                 firmar_de_nuevo(hwnd);
             }
         }
+        Accion::OtroMedio => {
+            if con_app(App::cambiar_medio) == Some(false) {
+                firmar_de_nuevo(hwnd);
+            }
+        }
         Accion::DejarDeFirmar => _ = con_app(App::dejar_de_firmar),
         Accion::Soltar if con_app(App::dejar_de_firmar) == Some(true) => {}
         Accion::Soltar => {
@@ -1097,6 +1102,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 barra::DEJAR => Accion::DejarDeBuscar,
                 barra::ENTRAR => Accion::Entrar,
                 barra::SEGUIR => Accion::SeguirFirma,
+                barra::OTRO_MEDIO => Accion::OtroMedio,
                 barra::DESISTIR => Accion::DejarDeFirmar,
                 _ => return LRESULT(0),
             };
