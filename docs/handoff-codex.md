@@ -13,8 +13,7 @@ Pendientes y cómo comprobarlos:
 
 - **Windows real:** faltan arrastrar y soltar y pasar la ventana a una pantalla con otra escala.
 - **Firmas en Windows real:** lo que toque `firmas.rs` se prueba con el flujo «Windows» de Actions, a mano o subiendo una rama `prueba-windows/…`. Wine se comporta distinto y no alcanza. La prueba usa el puerto 47611 de la propia computadora.
-- **Uso completo en Windows real:** el flujo «Windows» corre `tools/probar-windows.ps1 -Entero`, que además copia al portapapeles, instala, elige a Pidi como lector, abre con doble clic y desinstala. En una PC prestada va sin `-Entero`.
-- **Impresión en papel:** probada solo con «Microsoft Print to PDF», en Actions. Falta una impresora de verdad y su diálogo.
+- **Uso completo en Windows real:** el flujo «Windows» corre `tools/probar-windows.ps1 -Entero`, que además copia al portapapeles, instala, abre un PDF por la asociación de Pidi y desinstala. En una PC prestada va sin `-Entero`.
 - **Parpadeos y tiempos:** el flujo «Windows» compara con `main` y deja los cuadros grabados en `cuadros`. En una PC: `medidor.exe --parpadeo --documento muestras\factura.pdf`.
 - **Memoria al compilar:** los guiones usan `tools/turnos.sh` para no lanzar demasiado a la vez.
 - **Pruebas en cada PR:** corren en Asu, la máquina de Rolando. Cómo se lanzan y qué no va ahí: [ejecutor-asu.md](ejecutor-asu.md).

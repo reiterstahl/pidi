@@ -127,6 +127,8 @@ En memoria hay un documento, hasta seis páginas interpretadas y los pedazos dib
 - **Sobre el texto se elige; en lo demás sigue la manita.** Con el botón del medio, la manita vale en cualquier lado.
 - **Lo que abarca varias páginas lo copia el hilo de PDFium.** Si se cierra la ventana mientras tanto, espera a que llegue.
 
+Pendiente: copiar con formato. Hoy va solo el texto. Rolando lo notó al probar la 1.0.0 y lo dejó para más adelante.
+
 ## Contraseñas
 
 - Se piden en la misma ventana, en el lugar de la página.

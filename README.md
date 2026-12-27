@@ -158,7 +158,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass on Windows Server. Updating the list of authorities still has to be tested |
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, searches, selects and copies, types passwords, recovers from errors, changes the page layout, drags, uses only the keyboard | Pass |
 | Text | Letters are where you see them, on rotated pages too. Searches 800 pages without delaying reading, and copies the whole document | Pass |
-| Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, a document with a password, and pages of different sizes and rotations | Pass on Windows Server. Still to be tested on paper |
+| Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, a document with a password, and pages of different sizes and rotations | Pass on Windows Server. Also tried on paper |
 | Flicker | Records every frame on screen while opening: none half drawn | Pass over 54 openings on Windows 11. On Windows Server with no graphics card, about 6 in 100 show one, the same as 0.3.1 |
 | Smooth movement | Measures how often a frame comes out while the wheel turns, at 4K and 240 Hz | Median of 4.2 ms, one for every screen frame |
 | Installer | Installs, opens a PDF by file type, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine and on Windows Server |
@@ -219,7 +219,8 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Passwords
 - [x] Searching and selecting text
 - [x] Interface in English
-- [x] Default reader: Pidi is on the Windows list and opens PDFs by file type. Choosing it in Settings still has to be tried by hand
+- [x] Default reader
+- [ ] Copying text with its formatting
 - [ ] macOS version
 
 ## License
