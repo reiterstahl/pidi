@@ -23,11 +23,12 @@ Exige ([Asociados]::De('.pdf') -contains 'Pidi') 'sale en «Abrir con»'
 Exige ((Get-ItemProperty 'HKCU:\Software\RegisteredApplications').Pidi -eq 'Software\Pidi\Capabilities') 'está en la lista de aplicaciones predeterminadas'
 $pidi = "$env:LOCALAPPDATA\Programs\Pidi\pidi.exe"
 Abre "$muestras\factura.pdf"; Tecla 0x5D; Start-Sleep -Milliseconds 300; Foto 18-menu-instalado; Tecla 0x1B; Cierra
-# Nadie eligió un lector en este equipo, así que alcanza con decir cuál es. Quien ya eligió, lo cambia
-# en la Configuración: Windows no le deja hacerlo a un programa.
+# Quien ya tiene un lector lo cambia en la Configuración: Windows no le deja hacerlo a un programa. En
+# este equipo descartable se borra la elección, y queda como uno donde nadie eligió.
 $eleccion = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice'
 Anota "elección previa: $((Get-ItemProperty $eleccion -ErrorAction SilentlyContinue).ProgId)"
-New-Item 'HKCU:\Software\Classes\.pdf' -Force | Out-Null; Set-Item 'HKCU:\Software\Classes\.pdf' 'Pidi.PDF'
+[Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf', $false)
+if (-not (Test-Path 'HKCU:\Software\Classes\.pdf')) { New-Item 'HKCU:\Software\Classes\.pdf' | Out-Null }; Set-Item 'HKCU:\Software\Classes\.pdf' 'Pidi.PDF'
 [Asociados]::SHChangeNotify(0x08000000, 0, 0, 0); Start-Sleep 1
 Exige ([Asociados]::Lector('.pdf') -eq 'Pidi.PDF') "ahora se abren con $([Asociados]::Lector('.pdf'))"
 Copy-Item "$muestras\factura.pdf" "$salida\Con doble clic, ñandú 東京.pdf"

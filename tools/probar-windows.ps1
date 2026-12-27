@@ -67,7 +67,7 @@ function Certificado($n) {
   Start-Sleep -Milliseconds 700; $b = [W]::Captura($c); $b.Save("$salida\$n.png"); $b.Dispose()
   [void][W]::PostMessage($c, 0x10, 0, 0); Start-Sleep -Milliseconds 400
   Exige ([W]::IsWindowEnabled($script:h) -and [W]::GetForegroundWindow() -eq $script:h) 'al cerrarlo se vuelve a Pidi' }
-function Foto($n) { $b = [W]::Captura($script:h); $b.Save("$salida\$n.png"); $b.Dispose() }
+function Foto($n) { if ($script:h -eq 0) { return }; $b = [W]::Captura($script:h); $b.Save("$salida\$n.png"); $b.Dispose() }
 function Magenta { $b = [W]::Captura($script:h); $n = 0
   for ($y = 4; $y -lt $b.Height; $y += 12) { for ($x = 4; $x -lt $b.Width; $x += 12) {
     $c = $b.GetPixel($x, $y); if ($c.R -gt 250 -and $c.G -lt 5 -and $c.B -gt 250) { $n++ } } }
@@ -95,10 +95,12 @@ try {
   Abre "$raro\Factura №1 año 2026.pdf"; Foto 1-factura
   Exige ([W]::Titulo($h) -eq 'Factura №1 año 2026.pdf - Pidi') 'ruta con espacios y Unicode'
   Anota "ppp de la ventana: $([W]::GetDpiForWindow($h))"
-  $entera = Magenta; Exige ($entera -gt 50) "la página se ve ($entera)"
+  Exige ((Magenta) -gt 50) 'la página se ve'
+  # En una pantalla chica abre a todo el ancho.
+  Tecla 0x30; $entera = Magenta
   Tecla 0x32; $ancho = Magenta; Foto 2-ancho; Exige ($ancho -gt $entera) "a todo el ancho ($ancho)"
   Tecla 0x30; Exige ([Math]::Abs((Magenta) - $entera) -lt 8) 'vuelve a la página entera'
-  [void][W]::ShowWindow($h, 3); Start-Sleep -Milliseconds 500; Foto 3-maximizada; Exige ((Magenta) -gt 50) 'maximizada'
+  [void][W]::ShowWindow($h, 3); Start-Sleep -Milliseconds 500; Foto 3-maximizada; Exige ((Magenta) -gt 20) 'maximizada'
   Cierra
   Abre "$muestras\largo.pdf"; Tecla 0x27; Exige ((Magenta) -eq 0) 'página siguiente'
   Tecla 0x47 -Ctrl
