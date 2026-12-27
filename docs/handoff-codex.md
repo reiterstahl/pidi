@@ -16,7 +16,7 @@ Pendientes y cómo comprobarlos:
 - **Uso completo en Windows real:** el flujo «Windows» corre `tools/probar-windows.ps1 -Entero`, que además copia al portapapeles, instala, abre un PDF por la asociación de Pidi y desinstala. En una PC prestada va sin `-Entero`.
 - **Parpadeos y tiempos:** el flujo «Windows» compara con `main` y deja los cuadros grabados en `cuadros`. En una PC: `medidor.exe --parpadeo --documento muestras\factura.pdf`.
 - **Memoria al compilar:** los guiones usan `tools/turnos.sh` para no lanzar demasiado a la vez.
-- **Pruebas en cada PR:** corren en Asu, la máquina de Rolando. Cómo se lanzan y qué no va ahí: [ejecutor-asu.md](ejecutor-asu.md).
+- **Pruebas en cada PR:** el flujo «Pruebas» compila y prueba con Wine en los equipos de GitHub. Nunca conectar un ejecutor propio: en un repositorio público, cualquiera podría correr código en él con un PR.
 - **Núcleo en un Mac:** `tools/pdfium.sh mac-arm64 && cargo test -p pidi-nucleo`.
 - **Ventana de macOS:** falta escribirla, con `application:openURLs:` para Finder, tanto al lanzarse como estando abierta.
 
