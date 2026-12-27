@@ -37,6 +37,7 @@ pub struct Tamano {
     pub alto: c_float,
 }
 
+/// `FS_RECTF`.
 #[repr(C)]
 #[derive(Default)]
 pub struct Rectangulo {
@@ -47,7 +48,8 @@ pub struct Rectangulo {
 }
 
 /// `FPDF_FORMFILLINFO` con todas las funciones en nulo: Pidi muestra los formularios, pero no
-/// ofrece a un documento forma alguna de abrir enlaces, enviar datos o ejecutar acciones.
+/// ofrece a un documento forma alguna de enviar datos o ejecutar acciones. Los enlaces los abre la
+/// persona, y Pidi revisa antes a dónde llevan.
 #[repr(C)]
 pub struct AccionesDeFormulario {
     pub version: c_int,
@@ -82,6 +84,9 @@ pub const PERMISO_COPIAR: c_ulong = 1 << 4;
 pub const MAPA_BGRX: c_int = 3;
 pub const ERROR_CLAVE: c_ulong = 4;
 pub const ERROR_SEGURIDAD: c_ulong = 5;
+/// Tipos de acción: ir a un lugar del documento, y abrir una dirección.
+pub const ACCION_IR: c_ulong = 1;
+pub const ACCION_DIRECCION: c_ulong = 3;
 pub const DIBUJO_SIGUE: c_int = 1;
 pub const DIBUJO_LISTO: c_int = 2;
 
@@ -131,6 +136,25 @@ funciones! {
     FPDFText_GetUnicode: fn(Puntero, c_int) -> c_uint;
     FPDFText_IsHyphen: fn(Puntero, c_int) -> c_int;
     FPDFText_GetLooseCharBox: fn(Puntero, c_int, *mut Rectangulo) -> c_int;
+    FPDFLink_Enumerate: fn(Puntero, *mut c_int, *mut Puntero) -> c_int;
+    FPDFLink_GetAnnotRect: fn(Puntero, *mut Rectangulo) -> c_int;
+    FPDFLink_GetDest: fn(Puntero, Puntero) -> Puntero;
+    FPDFLink_GetAction: fn(Puntero) -> Puntero;
+    FPDFAction_GetType: fn(Puntero) -> c_ulong;
+    FPDFAction_GetDest: fn(Puntero, Puntero) -> Puntero;
+    FPDFAction_GetURIPath: fn(Puntero, Puntero, *mut c_char, c_ulong) -> c_ulong;
+    FPDFDest_GetDestPageIndex: fn(Puntero, Puntero) -> c_int;
+    FPDFDest_GetLocationInPage: fn(
+        Puntero, *mut c_int, *mut c_int, *mut c_int, *mut c_float, *mut c_float, *mut c_float
+    ) -> c_int;
+    FPDFLink_LoadWebLinks: fn(Puntero) -> Puntero;
+    FPDFLink_CountWebLinks: fn(Puntero) -> c_int;
+    FPDFLink_GetURL: fn(Puntero, c_int, *mut u16, c_int) -> c_int;
+    FPDFLink_CountRects: fn(Puntero, c_int) -> c_int;
+    FPDFLink_GetRect: fn(
+        Puntero, c_int, c_int, *mut c_double, *mut c_double, *mut c_double, *mut c_double
+    ) -> c_int;
+    FPDFLink_CloseWebLinks: fn(Puntero);
     #[cfg(windows)]
     FPDFPage_Flatten: fn(Puntero, c_int) -> c_int;
     #[cfg(windows)]

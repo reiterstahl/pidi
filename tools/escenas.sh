@@ -273,6 +273,26 @@ version() {
   done
 }
 
+# Los enlaces: a dónde dicen que llevan, qué abren y qué no.
+navego() { local n; for _ in $(seq 40); do n=$(cat /tmp/navegador.txt); [ "$n" = "$2" ] && { : >/tmp/navegador.txt; return; }; sleep 0.1; done; falla "$1: se esperaba «$2» y se abrió «$n»"; }
+enlaces() {
+  local y de; printf '#!/bin/sh\necho "$1" >>/tmp/navegador.txt\n' >/tmp/navegador; chmod +x /tmp/navegador; : >/tmp/navegador.txt
+  for de in Browsers Mailers; do wine reg add 'HKCU\Software\Wine\WineBrowser' /v $de /d /tmp/navegador /f >/dev/null 2>&1; done
+  abre --idioma es 'muestras\enlaces.pdf'; espera_titulo 'enlaces.pdf - Pidi'; sleep 1
+  de=$(raton 900 700; cursor); raton 720 212; foto enlaces-encima; [ "$(cursor)" != "$de" ] || falla 'el cursor no cambia'
+  xdotool click 1; navego web 'https://ejemplo.com/a?b=1&c=%22d%20e%22'
+  raton 720 246; xdotool click 1; navego correo mailto:hola@ejemplo.com
+  raton 720 279; xdotool click 1; navego 'sin principio' http://www.ejemplo.com/corta
+  raton 820 346; foto enlaces-escrito; xdotool click 1; navego escrito https://ejemplo.com/escrito
+  # Ni archivos, ni JavaScript, ni con otro protocolo. Y elegir el texto de un enlace no lo abre.
+  for y in 391 424 458 491; do raton 720 $y; xdotool click 1; done; foto enlaces-no 1
+  arrastra 686 212 792 212; foto enlaces-elegido 0.3; tecla ctrl+c; copiado elegido 'Una página web'
+  [ -s /tmp/navegador.txt ] && falla "se abrió «$(cat /tmp/navegador.txt)»"
+  # A otra página, a la altura que dice.
+  raton 720 313; foto enlaces-adentro; xdotool click 1; foto enlaces-pagina-3 1; tecla Home; sleep 0.5
+  tecla 2; sleep 0.5; foto enlaces-ancho; cierra
+}
+
 # La huella de la forma que tiene el cursor.
 cursor() {
   python3 - <<'P'

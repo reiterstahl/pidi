@@ -241,7 +241,7 @@ impl App {
         Some(RECT { left, top, right: left + w, bottom: top + h })
     }
 
-    fn en_pixeles(&self, v: i32) -> i32 {
+    pub(super) fn en_pixeles(&self, v: i32) -> i32 {
         v * self.area.ppp as i32 / 96
     }
 

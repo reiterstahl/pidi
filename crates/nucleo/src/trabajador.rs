@@ -354,7 +354,7 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
         match tarea {
             Tarea::Leer => {}
             Tarea::Texto(pagina) => {
-                if let Some(texto) = abierto.as_mut().and_then(|d| d.texto(pagina).ok()) {
+                if let Some(texto) = abierto.as_mut().and_then(|d| d.texto_y_enlaces(pagina).ok()) {
                     avisar(Respuesta::Texto { turno, pagina, texto });
                 }
                 continue;

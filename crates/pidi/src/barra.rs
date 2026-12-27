@@ -53,6 +53,8 @@ pub const DICE: u16 = 24;
 pub const SEGUIR: u16 = 25;
 pub const OTRO_MEDIO: u16 = 26;
 pub const DESISTIR: u16 = 27;
+/// A dónde lleva el enlace que está bajo el ratón.
+pub const LLEVA_A: u16 = 28;
 
 /// Los controles de la barra, de izquierda a derecha.
 const DE_LA_BARRA: [u16; 11] =
@@ -271,6 +273,36 @@ pub fn colocar_en(c: HWND, r: &RECT) {
             _ = InvalidateRect(Some(c), None, false);
         }
     }
+}
+
+/// Dice en la esquina de abajo a dónde lleva un enlace, como en un navegador. `alto` es el de la ventana.
+pub fn decir_destino(padre: HWND, destino: Option<&str>, (ancho, alto): (i32, i32), ppp: u32) {
+    let c = control(padre, LLEVA_A);
+    let Some(destino) = destino else {
+        if !c.is_invalid() {
+            unsafe { _ = DestroyWindow(c) };
+        }
+        return;
+    };
+    if !c.is_invalid() && escrito(c) == destino {
+        return;
+    }
+    if !c.is_invalid() {
+        // Uno más corto dejaría a la vista un resto del anterior.
+        unsafe { _ = DestroyWindow(c) };
+    }
+    let c = crear(padre, w!("STATIC"), destino, SS_OWNERDRAW, LLEVA_A);
+    let k = |v: i32| v * ppp as i32 / 96;
+    let mut r = RECT::default();
+    unsafe {
+        let dc = GetDC(Some(padre));
+        let modo = DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX;
+        texto(dc, destino, LETRAS.get().normal, tema::actual().texto, &mut r, modo);
+        ReleaseDC(Some(padre), dc);
+    }
+    let w = (r.right + k(20)).min(ancho * 3 / 4);
+    colocar_en(c, &RECT { left: 0, top: alto - k(28), right: w, bottom: alto });
+    unsafe { _ = ShowWindow(c, SW_SHOWNA) };
 }
 
 /// Lo muestra sin borrar lo que hay: en ese lugar la ventana ya dibujó lo mismo.
@@ -685,6 +717,16 @@ pub fn pintar_control(d: &DRAWITEMSTRUCT) {
                 &mut r,
                 modo,
             );
+        },
+        LLEVA_A => unsafe {
+            let (t, k) = (tema::actual(), |v: i32| v * LETRAS.get().ppp as i32 / 96);
+            SetDCBrushColor(dc, t.borde);
+            FillRect(dc, &r, HBRUSH(GetStockObject(DC_BRUSH).0));
+            // Los otros dos lados son los de la ventana.
+            FillRect(dc, &RECT { top: r.top + 1, right: r.right - 1, ..r }, t.pincel_barra);
+            let mut r = RECT { left: r.left + k(10), right: r.right - k(8), ..r };
+            let modo = DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+            texto(dc, &escrito(d.hwndItem), LETRAS.get().normal, t.texto, &mut r, modo);
         },
         _ => {
             let t = tema::actual();
