@@ -170,11 +170,13 @@ Está en `complementos/`, sin publicar en ninguna versión todavía. Pidi sigue 
 El agente es un programa del Banco Central que firma archivos. No tiene una manera oficial de recibirlos de otro programa: el motor de eSign elige «Agente GAUDI Firmar» en el menú del archivo, como lo haría una persona.
 
 - **Un solo «Firmar…» para los dos.** El panel ofrece el otro medio, y el complemento recuerda el último que sirvió (`HKCU\Software\Pidi\Firma`, que se borra al desinstalar).
-- **El nombre y la identificación se piden antes,** porque el aviso se dibuja antes de que GAUDI diga quién firma. Quedan en ese mismo lugar del registro. Si al final el certificado dice otra cosa, la copia no se guarda.
+- **Se pregunta solo la identificación, y antes de firmar,** porque el aviso se dibuja antes de que GAUDI diga quién firma. La cédula toma sola la forma 1-2345-6789.
+- **El nombre sale de la firma digital:** de la tarjeta, si se usó en esa sesión, o de los certificados personales de Windows, que suele guardar los de cada tarjeta que se conecta. Se busca por el número, sin red y sin tarjeta. Si no aparece, se escribe esa vez.
+- **Al firmar se aprende el nombre del certificado,** que queda con el número en ese mismo lugar del registro. Si no era el del aviso, la copia no se guarda: Pidi corrige el nombre y pide aprobarla de nuevo, porque el aviso es parte de lo firmado. Si firmó otra persona, tampoco se guarda.
 - **Se firma una copia,** en `%LOCALAPPDATA%\Pidi\GAUDI`. El complemento mira esa carpeta cada segundo y medio: el agente puede firmar la misma copia o dejar otra al lado. Al terminar se borra; si se cancela queda un día, porque el agente podría tenerla abierta.
 - **Lo que vuelve se comprueba antes de guardarlo,** sin conexión: que sea la copia que se envió, que lo único nuevo sean firmas y sellos, que valgan y que sean de esa persona.
 - **No sirve para un PDF ya firmado:** agregarle el aviso cambiaría lo que se firmó. Se dice apenas se elige el teléfono.
 - **La copia pierde las etiquetas de accesibilidad,** como en eSign: el agente las toca después de firmar y Acrobat lo cuenta como un cambio. El original las conserva.
-- **En las pruebas, `autoridad.py` hace de agente.** Lo que no se puede probar así es la entrega al agente verdadero: eso lo tiene que hacer una persona.
+- **En las pruebas, `autoridad.py` hace de agente.** Lo que no se puede probar así es la entrega al agente verdadero: eso lo tiene que hacer una persona. El 27/12/2026 funcionó, con un teléfono de verdad.
 
 Falta: los PDF con contraseña, los demás diseños del aviso y un instalador para el complemento.

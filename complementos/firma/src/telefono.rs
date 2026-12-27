@@ -3,7 +3,7 @@
 //! guardarlo.
 
 use crate::firma::{DISENO, Documento, Fallo, a_salvo, se_puede_guardar};
-use crate::mundo;
+use crate::{mundo, nombres};
 use esign_motor::gaudi::{self, Pedido, Respuesta};
 use esign_motor::pagina::{Pagina, Recuadro};
 use esign_motor::pdf::Pdf;
@@ -16,30 +16,67 @@ use std::path::{Path, PathBuf};
 /// Los documentos con que se identifica quien tiene firma digital.
 pub const TIPOS: [&str; 3] = ["Cédula", "DIMEX", "DIDI"];
 
+pub const CEDULA: &str = TIPOS[0];
+
+fn digitos(texto: &str) -> String {
+    texto.chars().filter(char::is_ascii_digit).collect()
+}
+
+/// En el certificado, la cédula lleva un cero de más: 01-0123-0456.
+fn sobra_un_cero(digitos: &str) -> bool {
+    digitos.len() > 9 && digitos.starts_with('0')
+}
+
+/// Un número a medio escribir, con la forma de su documento: la cédula, siempre 1-2345-6789.
+pub fn con_forma(tipo: &str, texto: &str) -> String {
+    let mut n = digitos(texto);
+    if tipo != CEDULA {
+        n.truncate(12);
+        return n;
+    }
+    if sobra_un_cero(&n) {
+        n.remove(0);
+    }
+    n.truncate(9);
+    for guion in [5, 1] {
+        if n.len() > guion {
+            n.insert(guion, '-');
+        }
+    }
+    n
+}
+
+/// Dónde queda el cursor después de darle forma: detrás de los mismos dígitos que tenía antes.
+pub fn cursor(tipo: &str, antes: &str, posicion: usize) -> usize {
+    let despues = con_forma(tipo, antes);
+    let previos = digitos(&antes.chars().take(posicion).collect::<String>()).len();
+    let quita = tipo == CEDULA && sobra_un_cero(&digitos(antes));
+    let Some(ultimo) = previos.saturating_sub(quita.into()).checked_sub(1) else { return 0 };
+    let mut cifras = despues.bytes().enumerate().filter(|(_, b)| b.is_ascii_digit());
+    cifras.nth(ultimo).map_or(despues.len(), |(i, _)| i + 1)
+}
+
+/// El número tal como va en el aviso. `None` si no puede ser.
+pub fn identificacion(tipo: &str, numero: &str) -> Option<String> {
+    if numero.chars().any(|c| !c.is_ascii_digit() && c != '-' && !c.is_whitespace()) {
+        return None;
+    }
+    let d = digitos(numero);
+    if tipo != CEDULA {
+        return (10..=12).contains(&d.len()).then_some(d);
+    }
+    let n = con_forma(tipo, &d);
+    let entera = d.len() - usize::from(sobra_un_cero(&d)) == 9;
+    (entera && !n.starts_with('0')).then_some(n)
+}
+
 /// Lo que escribió la persona, ordenado. `None` si falta algo o el número no puede ser.
 pub fn persona(nombre: &str, tipo: &str, numero: &str) -> Option<Persona> {
     let nombre = nombre.split_whitespace().collect::<Vec<_>>().join(" ");
     let tipo = TIPOS.into_iter().find(|t| *t == tipo)?;
-    if numero.chars().any(|c| !c.is_ascii_digit() && c != '-' && !c.is_whitespace()) {
-        return None;
-    }
-    let mut n: String = numero.chars().filter(char::is_ascii_digit).collect();
-    let bien = if tipo == "Cédula" {
-        // En el certificado lleva un cero de más: 01-0123-0456.
-        if n.len() == 10 && n.starts_with('0') {
-            n.remove(0);
-        }
-        n.len() == 9 && !n.starts_with('0')
-    } else {
-        (10..=12).contains(&n.len())
-    };
-    if !bien || !nombre.contains(' ') || nombre.chars().any(char::is_control) {
-        return None;
-    }
-    if tipo == "Cédula" {
-        n = format!("{}-{}-{}", &n[..1], &n[1..5], &n[5..]);
-    }
-    Some(Persona { nombre, identificacion: n, tipo: tipo.into() })
+    let identificacion = identificacion(tipo, numero)?;
+    let bien = nombre.contains(' ') && !nombre.chars().any(char::is_control);
+    bien.then(|| Persona { nombre, identificacion, tipo: tipo.into() })
 }
 
 /// El aviso cambiaría lo que ya está firmado: con el teléfono no se puede agregar otra firma.
@@ -104,15 +141,17 @@ impl Solicitud {
         &self.copia.archivo
     }
 
-    /// Busca la copia firmada, y si está bien la guarda en `destino`. `false` si todavía no llega.
+    /// Busca la copia firmada, y si está bien la guarda en `destino`. Devuelve quién firmó, con el nombre
+    /// que dice su certificado, o `None` si todavía no llega.
     /// `elegido` es el archivo que señaló la persona, si el agente lo dejó en otra carpeta.
-    pub fn revisar(&self, elegido: Option<&Path>, destino: &Path) -> Result<bool, Fallo> {
+    pub fn revisar(
+        &self,
+        elegido: Option<&Path>,
+        destino: &Path,
+    ) -> Result<Option<Persona>, Fallo> {
         if let Some(ruta) = elegido {
             let contenido = std::fs::read(ruta).map_err(|_| Fallo::NoSeLee)?;
-            return match self.comprobar(&contenido, destino)? {
-                true => Ok(true),
-                false => Err(Fallo::SinFirma),
-            };
+            return self.comprobar(&contenido, destino)?.ok_or(Fallo::SinFirma).map(Some);
         }
         // El agente puede firmar la misma copia, o dejar otra al lado con otro nombre.
         let mut otros: Vec<PathBuf> = std::fs::read_dir(self.copia.carpeta())
@@ -133,27 +172,37 @@ impl Solicitud {
             // Si el agente todavía lo está escribiendo, la próxima vez.
             let Ok(Some(contenido)) = sistema::leer_estable(ruta) else { continue };
             match self.comprobar(&contenido, destino) {
-                Ok(true) => return Ok(true),
-                Ok(false) => {}
+                Ok(Some(p)) => return Ok(Some(p)),
+                Ok(None) => {}
                 Err(f) => fallo = fallo.or(Some(f)),
             }
         }
-        fallo.map_or(Ok(false), Err)
+        fallo.map_or(Ok(None), Err)
     }
 
-    fn comprobar(&self, contenido: &[u8], destino: &Path) -> Result<bool, Fallo> {
+    fn comprobar(&self, contenido: &[u8], destino: &Path) -> Result<Option<Persona>, Fallo> {
         a_salvo(|| {
+            let oficial = || {
+                let nombre = nombres::en_el_pdf(contenido, &self.persona)?;
+                Some(Persona { nombre, ..self.persona.clone() })
+            };
             let raices = mundo::raices().map_err(|e| Fallo::de(&*e))?;
             match gaudi::verificar(&self.preparado, contenido, &self.persona, &raices) {
-                Ok(Respuesta::Pendiente(_)) => return Ok(false),
+                Ok(Respuesta::Pendiente(_)) => return Ok(None),
                 Ok(Respuesta::Firmada(_)) => {}
-                Err(e) => return Err(Fallo::de_gaudi(&*e)),
+                Err(e) => {
+                    return Err(match (Fallo::de_gaudi(&*e), oficial()) {
+                        // Firmó quien tenía que firmar, pero se llama de otra manera.
+                        (Fallo::OtraPersona, Some(p)) => Fallo::OtroNombre(p.nombre),
+                        (f, _) => f,
+                    });
+                }
             }
             self.copia.publicar(contenido, destino).map_err(|e| match Fallo::de(&*e) {
                 Fallo::YaExiste => Fallo::YaExiste,
                 _ => Fallo::NoSeGuarda,
             })?;
-            Ok(true)
+            Ok(Some(oficial().unwrap_or_else(|| self.persona.clone())))
         })
     }
 
@@ -166,6 +215,44 @@ impl Solicitud {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn la_cedula_se_escribe_con_guiones() {
+        let mut campo = String::new();
+        let mut vistos = vec![];
+        for c in "101230456789".chars() {
+            campo = con_forma(CEDULA, &format!("{campo}{c}"));
+            vistos.push(campo.clone());
+        }
+        let esperado =
+            ["1", "1-0", "1-01", "1-012", "1-0123", "1-0123-0", "1-0123-04", "1-0123-045"];
+        assert_eq!(vistos[..8], esperado);
+        assert!(vistos[8..].iter().all(|v| v == "1-0123-0456"), "{vistos:?}");
+        for (texto, queda) in [
+            ("", ""),
+            ("-", ""),
+            ("1-", "1"),
+            ("abc", ""),
+            ("1 0123 0456", "1-0123-0456"),
+            ("01-0123-0456", "1-0123-0456"),
+            ("CPF-01-0123-0456", "1-0123-0456"),
+        ] {
+            assert_eq!(con_forma(CEDULA, texto), queda, "{texto}");
+        }
+        assert_eq!(con_forma("DIMEX", "1558-1234 56789"), "155812345678");
+        // Al final, en el medio, con un dígito de más, con el cero de más y al borrar.
+        for (antes, posicion, queda) in [
+            ("10", 2, 3),
+            ("1-90123-045", 3, 3),
+            ("1-90123-0456", 3, 3),
+            ("1-0123-0456", 11, 11),
+            ("01-0123-0456", 12, 11),
+            ("-0123-0456", 0, 0),
+            ("x", 1, 0),
+        ] {
+            assert_eq!(cursor(CEDULA, antes, posicion), queda, "{antes} {posicion}");
+        }
+    }
 
     #[test]
     fn ordena_lo_que_se_escribe() {

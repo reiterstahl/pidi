@@ -44,17 +44,31 @@ PideFirmar 34-otra; AbrePin 34-otra; EnPin (0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 
 Cierra
 # Con el teléfono: la autoridad hace de Agente GAUDI. Toca lo que recuerda el complemento, así que solo en un equipo de prueba.
 if ($Entero -and $env:PIDI_PRUEBA_GAUDI) {
-  $clave = 'HKCU:\Software\Pidi\Firma'; New-Item $clave -Force | Out-Null
-  $d = @{ Medio = 'telefono'; Nombre = 'Andrea Muñoz Vega'; Tipo = 'Cédula'; Identificacion = '1-0123-0456' }
-  foreach ($n in $d.Keys) { Set-ItemProperty $clave $n $d[$n] }
+  $clave = 'HKCU:\Software\Pidi\Firma'; New-Item $clave -Force | Out-Null; Set-ItemProperty $clave Medio telefono
+  function Recuerda($n) { (Get-ItemProperty $clave -Name $n -ErrorAction SilentlyContinue).$n }
+  # Como cuando Windows copia el certificado de la tarjeta: con el número alcanza.
+  $suyo = Import-Certificate "$env:PIDI_PRUEBA_TARJETA\firma.crt" -CertStoreLocation Cert:\CurrentUser\My
   $modo = Join-Path (Split-Path $env:PIDI_PRUEBA_GAUDI) 'modo'; Set-Content $modo 'gaudi espera' -NoNewline
   $propio = "$salida\acta teléfono.pdf"; Copy-Item "$muestras\factura.pdf" $propio; $antes = (Get-FileHash $propio).Hash
-  Abre $propio; PideFirmar 35-telefono; AbrePin 35-telefono; Start-Sleep 3
+  Abre $propio; Tecla 0x46; Exige (Espera 80 { (VentanaPin) -ne 0 }) 'pregunta quién firma'; Start-Sleep -Milliseconds 300; $pin = VentanaPin
+  EnPin (0x31, 0x30, 0x31, 0x32, 0x33, 0x30, 0x34, 0x35, 0x36)
+  $b = [W]::Captura($pin); $b.Save("$salida\35-telefono-cedula.png"); $b.Dispose(); EnPin 0x0D
+  Exige (Espera 80 { (Pixeles 242 247 245) -gt 300 }) 'con la cédula alcanza para mostrar el aviso'; Foto 35-telefono-colocando
+  Exige ((Recuerda Identificacion) -eq '1-0123-0456' -and (Recuerda Nombre) -eq 'ANDREA MUÑOZ VEGA') "el nombre sale de la firma digital ($(Recuerda Identificacion) $(Recuerda Nombre))"
+  AbrePin 35-telefono; Start-Sleep 3
   $b = [W]::Captura($pin); $b.Save("$salida\35-telefono-espera.png"); $b.Dispose()
   Exige ((VentanaPin) -ne 0 -and -not (Test-Path "$salida\acta teléfono-firmado.pdf")) 'espera la aprobación en el teléfono'
   EnPin 0x1B; Exige (Espera 30 { (VentanaPin) -eq 0 }) 'se puede dejar de esperar'; Start-Sleep -Milliseconds 200
   AbrePin 36-aprobar; Set-Content $modo '' -NoNewline; Firmada 36-aprobar 'acta teléfono-firmado'
   Exige ((Get-FileHash $propio).Hash -eq $antes) 'con el teléfono, el original queda igual'; Cierra
+  # Su certificado trae otro apellido: se corrige solo, y se envía otra vez desde la misma ventana.
+  $propio = "$salida\otro apellido.pdf"; Copy-Item "$muestras\factura.pdf" $propio; Set-Content $modo 'gaudi otro nombre' -NoNewline
+  Abre $propio; PideFirmar 37-apellido; AbrePin 37-apellido
+  Exige (Espera 200 { (Recuerda Nombre) -eq 'ANDREA MUÑOZ SOLÍS' }) "corrige el nombre ($(Recuerda Nombre))"; Start-Sleep -Milliseconds 300
+  $b = [W]::Captura($pin); $b.Save("$salida\37-apellido-corregido.png"); $b.Dispose()
+  Exige (-not (Test-Path "$salida\otro apellido-firmado.pdf")) 'no guarda la que decía otro nombre'
+  EnPin (0x09, 0x09, 0x09, 0x09, 0x09, 0x0D); Firmada 37-apellido 'otro apellido-firmado'; Cierra
+  Set-Content $modo '' -NoNewline; Remove-Item "Cert:\CurrentUser\My\$($suyo.Thumbprint)"
 }
 Exige (Espera 30 { -not (Get-Process pidi-firma -ErrorAction SilentlyContinue) }) 'el complemento no queda abierto'
 Exige (-not (Get-ChildItem $env:TEMP -Filter 'pidi-*.tmp')) 'no deja archivos temporales'
