@@ -1,14 +1,7 @@
-# Compila Pidi para Windows y lo prueba con Wine, en Asu (el ejecutor de la casa).
-# Guía: docs/ejecutor-asu.md. Las firmas se prueban aparte, en un Windows real: windows.yml.
+# Compila Pidi para Windows y lo prueba con Wine. Las firmas se prueban aparte, en un Windows real: windows.yml.
 name: Pruebas
 on:
   workflow_dispatch:
-    inputs:
-      equipo:
-        description: Dónde corre
-        type: choice
-        options: [asu, github]
-        default: asu
   pull_request:
     paths-ignore: ["**.md", "docs/**"]
   push:
@@ -21,14 +14,17 @@ concurrency:
   cancel-in-progress: true
 jobs:
   probar:
-    # Con el repositorio público no corre: cualquiera podría ejecutar código en la casa.
-    if: github.event.repository.private
-    runs-on: ${{ (inputs.equipo || vars.CI_RUNNER) == 'github' && 'ubuntu-latest' || fromJSON('["self-hosted","casa"]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Las imágenes de Docker y lo compilado no caben en el disco del equipo de GitHub. Esto viene instalado y no se usa.
+      - name: Hacer lugar
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h / | tail -1
       - name: Compilar, pruebas, clippy y formato
         run: |
           docker build -q --target probar -t pidi-probar tools >/dev/null & imagen=$!
@@ -37,7 +33,7 @@ jobs:
       - name: Pruebas compiladas para Windows, en Wine
         run: tools/probar-exe.sh
       - name: Usar Pidi en Wine
-        run: tools/probar-wine.sh
+        run: df -h / | tail -1; tools/probar-wine.sh
       - name: Guardar las capturas si algo falló
         if: failure()
         uses: actions/upload-artifact@v4

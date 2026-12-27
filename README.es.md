@@ -11,6 +11,10 @@ Un lector de PDF sencillo para Windows, con una sola obsesión: que la página a
 
 Hermano de **[Zas](https://github.com/reiterstahl/zas)**, el visor de imágenes.
 
+**[⬇ Descargar Pidi 1.0.1 para Windows (.exe, 3,5 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Instalar-Pidi-1.0.1.exe)**
+
+**[pidi.centeran.com](https://pidi.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Pidi-portable-1.0.1.zip)
+
 [English](README.md) · **Español**
 
 </div>
@@ -77,10 +81,12 @@ Los documentos escaneados son imágenes: ahí no hay texto para buscar ni copiar
 
 **Versión 1.0.1**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
 
-Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
+En [Releases](https://github.com/reiterstahl/pidi/releases) hay dos descargas:
 
-- **Instalador**, `Instalar-Pidi-1.0.1.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas: al terminar de instalar, o después con clic derecho.
-- **Versión portable**, `Pidi-portable-1.0.1.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
+- **[Instalador](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Instalar-Pidi-1.0.1.exe)**: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas: al terminar de instalar, o después con clic derecho.
+- **[Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Pidi-portable-1.0.1.zip)**: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
+
+El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia: «Más información» y luego «Ejecutar de todas formas».
 
 ## Controles
 
