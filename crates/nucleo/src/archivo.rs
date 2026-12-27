@@ -1,5 +1,6 @@
 //! Lee el PDF por partes, según lo pide PDFium: un archivo enorme no se carga entero en memoria.
 
+use crate::complemento::Edicion;
 use std::collections::VecDeque;
 use std::ffi::{c_int, c_ulong, c_void};
 use std::fs::File;
@@ -12,14 +13,15 @@ const BLOQUES: usize = 64;
 pub struct Lector {
     pub archivo: File,
     pub largo: u64,
+    pub edicion: Edicion,
     /// Número de bloque y contenido; el usado más recientemente va al final.
     guardados: VecDeque<(u64, Vec<u8>)>,
 }
 
 impl Lector {
     pub fn nuevo(archivo: File) -> io::Result<Self> {
-        let largo = archivo.metadata()?.len();
-        Ok(Self { archivo, largo, guardados: VecDeque::new() })
+        let edicion = Edicion::del_archivo(&archivo)?;
+        Ok(Self { archivo, largo: edicion.largo(), edicion, guardados: VecDeque::new() })
     }
 
     pub fn leer(&mut self, desde: u64, destino: &mut [u8]) -> io::Result<()> {

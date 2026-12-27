@@ -2,7 +2,7 @@
 
 use crate::app::Accion;
 use crate::preferencias::Preferencias;
-use crate::{predeterminado, textos};
+use crate::{firmador, predeterminado, textos};
 use pidi_nucleo::vista::Presentacion;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -50,6 +50,10 @@ fn armar(m: HMENU, s: &Situacion, acciones: &mut Vec<Accion>) -> Result<()> {
     renglon(textos::menu_abrir(), true, Accion::Abrir)?;
     renglon(textos::menu_imprimir(), hay, Accion::Imprimir)?;
     renglon(textos::menu_buscar(), hay, Accion::Buscar)?;
+    // Quien solo lee no se entera de que se puede.
+    if firmador::instalado().is_some() {
+        renglon(textos::menu_firmar(), hay, Accion::Firmar)?;
+    }
     separar()?;
     renglon(textos::menu_copiar(), s.hay_seleccion, Accion::Copiar)?;
     renglon(textos::menu_todo(), hay, Accion::SeleccionarTodo)?;

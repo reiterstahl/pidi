@@ -1,14 +1,15 @@
 //! La ventana de Windows: la crea, traduce mensajes en acciones y decide cuándo aparece.
 
-use crate::app::{Accion, App, Copia, Unidad, area_de, primer_pedido};
+use crate::app::{Accion, App, Copia, Sigue, Unidad, area_de, primer_pedido};
 use crate::firmas::Firmante;
 use crate::imprimir::EnWindows;
 use crate::lienzo::Lienzo;
 use crate::preferencias::Preferencias;
 use crate::{
-    apertura, barra, buscador, dinamico, firmas, imprimir, informe, menu, portapapeles,
+    apertura, barra, buscador, dinamico, firmador, firmas, imprimir, informe, menu, portapapeles,
     predeterminado, preferencias, tema, textos,
 };
+use pidi_nucleo::complemento::Noticia;
 use pidi_nucleo::firmas::Dictamen;
 use pidi_nucleo::tiempos::{self, marcar};
 use pidi_nucleo::{Respuesta, Trabajador};
@@ -43,6 +44,8 @@ enum Aviso {
     /// Con el turno en que se abrió el documento, si todavía falta consultar en línea y quiénes
     /// firmaron.
     Firma(u64, Dictamen, bool, Vec<Firmante>),
+    /// Del complemento que firma, con el número de esa vez. `None` si terminó.
+    Firmador(u64, Option<Noticia>),
 }
 
 #[derive(Default)]
@@ -58,6 +61,10 @@ struct Opciones {
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
     static RECIBIDOS: RefCell<Option<mpsc::Receiver<Aviso>>> = const { RefCell::new(None) };
+    /// Para los hilos que se crean después.
+    static ENVIAR: RefCell<Option<mpsc::Sender<Aviso>>> = const { RefCell::new(None) };
+    /// Avisa cuando el compositor ya recogió lo primero que se pintó.
+    static RECOGIDO: RefCell<Option<mpsc::Receiver<()>>> = const { RefCell::new(None) };
     static OPCIONES: RefCell<Opciones> = RefCell::default();
     /// De qué punto de la pantalla sale la página, si se quiere el efecto.
     static EFECTO: Cell<Option<POINT>> = const { Cell::new(None) };
@@ -75,6 +82,12 @@ thread_local! {
     static ARRASTRE: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     /// Si la movió, o fue solo un clic.
     static ARRASTRO: Cell<bool> = const { Cell::new(false) };
+    /// Se está arrastrando el aviso de la firma.
+    static LLEVANDO: Cell<bool> = const { Cell::new(false) };
+    /// Cuántas veces se empezó a firmar.
+    static FIRMAS: Cell<u64> = const { Cell::new(0) };
+    /// La copia recién firmada, que falta mostrar.
+    static FIRMADO: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     /// Se está eligiendo texto.
     static ELIGIENDO: Cell<bool> = const { Cell::new(false) };
     /// El último clic y cuántos van seguidos en el mismo lugar.
@@ -138,6 +151,7 @@ pub fn ejecutar() {
 
     let (tx, rx) = mpsc::channel();
     RECIBIDOS.set(Some(rx));
+    ENVIAR.set(Some(tx.clone()));
     let pdfium = std::env::current_exe().unwrap_or_default().with_file_name("pdfium.dll");
     let trabajador = Trabajador::nuevo(pdfium, move |r| {
         let Respuesta::Firmas { turno, firmas, archivo } = r else {
@@ -396,8 +410,9 @@ fn mostrar(hwnd: HWND) {
     }
 }
 
-/// El compositor tarda hasta un cuadro en recibir por primera vez lo que pinta una ventana, y si se
-/// destapa antes se ve lo que hay detrás. Pintar algo cuanto antes le da ese tiempo.
+/// El compositor tarda un cuadro en recibir por primera vez lo que pinta una ventana, y si se
+/// destapa antes se ve lo que hay detrás. Se pinta algo cuanto antes, y otro hilo espera ese cuadro
+/// mientras PDFium trabaja.
 fn pintar_fondo(hwnd: HWND) {
     if LISTA.get() {
         let mut r = RECT::default();
@@ -408,6 +423,12 @@ fn pintar_fondo(hwnd: HWND) {
             ReleaseDC(Some(hwnd), dc);
             _ = GdiFlush();
         }
+        let (avisar, recogido) = mpsc::channel();
+        std::thread::spawn(move || {
+            unsafe { _ = DwmFlush() };
+            _ = avisar.send(());
+        });
+        RECOGIDO.set(Some(recogido));
     }
 }
 
@@ -449,6 +470,10 @@ fn aparecer(hwnd: HWND) {
         }
         if con_app(|a| a.hay_pagina()) == Some(true) {
             marcar("cuadro_entregado_a_gdi");
+        }
+        if let Some(recogido) = RECOGIDO.take() {
+            // Con un límite, por si el compositor no responde.
+            _ = recogido.recv_timeout(Duration::from_millis(50));
         }
         atributo(hwnd, DWMWA_CLOAK, false);
         marcar("ventana_destapada");
@@ -505,6 +530,9 @@ fn recibir(hwnd: HWND) {
             unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
         }
     }
+    if let Some(ruta) = FIRMADO.take() {
+        con_app(|a| a.abrir_copia(ruta));
+    }
     if FALLO_IMPRESION.replace(false) {
         decir(hwnd, textos::no_se_imprimio());
     }
@@ -515,6 +543,17 @@ fn atender(a: Aviso) -> bool {
     match a {
         Aviso::Firma(turno, d, falta, quienes) => {
             con_app(|a| a.firma_comprobada(turno, &d, falta, quienes));
+            false
+        }
+        Aviso::Firmador(numero, n) => {
+            if n.is_none() {
+                // Mientras pide el PIN la deja apagada: si se cayó, que no quede así.
+                let hwnd = HWND(VENTANA.load(Ordering::SeqCst) as _);
+                unsafe { _ = EnableWindow(hwnd, true) };
+            }
+            if let Some(Sigue::Abrir(ruta)) = con_app(|a| a.noticia(numero, n)) {
+                FIRMADO.set(Some(ruta));
+            }
             false
         }
         Aviso::Motor(Respuesta::Impresa { bien }) => {
@@ -701,6 +740,23 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
         }
         return tecla == VK_RETURN;
     }
+    if m.hwnd == hwnd && con_app(|a| a.colocando()) == Some(true) {
+        let hacia = match tecla {
+            VK_LEFT => Some((-1, 0)),
+            VK_RIGHT => Some((1, 0)),
+            VK_UP => Some((0, -1)),
+            VK_DOWN => Some((0, 1)),
+            _ => None,
+        };
+        if let Some((x, y)) = hacia {
+            hacer(hwnd, Accion::EmpujarAviso(x, y, mayus));
+            return true;
+        }
+        if tecla == VK_RETURN {
+            hacer(hwnd, Accion::SeguirFirma);
+            return true;
+        }
+    }
     let accion = match (ctrl, tecla) {
         (true, VK_O) => Accion::Abrir,
         (true, VK_W | VK_Q) => Accion::Cerrar,
@@ -712,6 +768,7 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
         (true, VK_A) => Accion::SeleccionarTodo,
         (false, VK_ESCAPE) => Accion::Soltar,
         (_, VK_P) => Accion::Imprimir,
+        (false, VK_F) => Accion::Firmar,
         (_, VK_OEM_PLUS | VK_ADD) => Accion::Acercar,
         (_, VK_OEM_MINUS | VK_SUBTRACT) => Accion::Alejar,
         (_, VK_0 | VK_NUMPAD0) => Accion::Pagina,
@@ -761,8 +818,19 @@ fn hacer(hwnd: HWND, a: Accion) {
         }
         Accion::DejarDeBuscar => {
             buscador::cerrar(hwnd);
-            con_app(App::dejar_de_buscar);
+            con_app(|a| {
+                a.dejar_de_buscar();
+                a.colocar_paneles();
+            });
         }
+        Accion::Firmar => firmar(hwnd),
+        Accion::SeguirFirma => {
+            if con_app(App::seguir_firma) == Some(false) {
+                firmar_de_nuevo(hwnd);
+            }
+        }
+        Accion::DejarDeFirmar => _ = con_app(App::dejar_de_firmar),
+        Accion::Soltar if con_app(App::dejar_de_firmar) == Some(true) => {}
         Accion::Soltar => {
             if con_app(App::soltar_seleccion) == Some(false) && buscador::abierto(hwnd) {
                 hacer(hwnd, Accion::DejarDeBuscar);
@@ -799,10 +867,33 @@ fn abrir_buscador(hwnd: HWND) {
     };
     buscador::abrir(hwnd, &frase);
     con_app(|a| {
-        a.colocar_buscador();
+        a.colocar_paneles();
         a.soltar_seleccion(); // taparía al resultado
         a.buscar(buscador::escrito(hwnd));
     });
+}
+
+/// Empieza a firmar lo que se está viendo, si el complemento está instalado.
+fn firmar(hwnd: HWND) {
+    if con_app(|a| a.firmando()) == Some(false) {
+        firmar_de_nuevo(hwnd);
+    }
+}
+
+fn firmar_de_nuevo(hwnd: HWND) {
+    let Some(programa) = firmador::instalado() else { return };
+    let Some((ruta, edicion)) = con_app(|a| a.para_firmar()).flatten() else { return };
+    let Some(tx) = ENVIAR.with_borrow(Clone::clone) else { return };
+    if buscador::abierto(hwnd) {
+        hacer(hwnd, Accion::DejarDeBuscar);
+    }
+    let numero = FIRMAS.get() + 1;
+    FIRMAS.set(numero);
+    let contar = move |n| mandar(&tx, Aviso::Firmador(numero, n));
+    match firmador::Firmador::lanzar(&programa, &ruta, edicion, hwnd, contar) {
+        Ok(f) => _ = con_app(|a| a.empezar_firma(f, numero)),
+        Err(_) => decir(hwnd, textos::sin_firmador()),
+    }
 }
 
 fn mandar_a_imprimir(hwnd: HWND) {
@@ -823,6 +914,12 @@ fn mandar_a_imprimir(hwnd: HWND) {
 /// Qué cursor corresponde en ese punto de la ventana. `None` si es la flecha.
 fn cursor(hwnd: HWND, (x, y): (i32, i32)) -> Option<HCURSOR> {
     let agarrada = ARRASTRE.get().is_some();
+    if !agarrada
+        && !ELIGIENDO.get()
+        && let Some(c) = con_app(|a| a.cursor_del_aviso(x, y)).flatten()
+    {
+        return unsafe { LoadCursorW(None, c).ok() };
+    }
     let (en_texto, se_mueve) =
         con_app(|a| (a.sobre_texto(x, y), a.en_la_pagina(y) && a.se_mueve()))?;
     unsafe {
@@ -843,6 +940,11 @@ fn cursor(hwnd: HWND, (x, y): (i32, i32)) -> Option<HCURSOR> {
 
 /// Un clic en la página: sobre el texto lo elige, y en lo demás agarra la hoja si hay algo para mover.
 fn apretar(h: HWND, x: i32, y: i32, mover: bool) {
+    if !mover && con_app(|a| a.agarrar_aviso(x, y)) == Some(true) {
+        LLEVANDO.set(true);
+        unsafe { SetCapture(h) };
+        return;
+    }
     let Some((en_texto, se_mueve)) = con_app(|a| {
         a.frenar();
         (a.sobre_texto(x, y), a.en_la_pagina(y) && a.se_mueve())
@@ -994,6 +1096,8 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 barra::PROXIMO => Accion::HallazgoSiguiente,
                 barra::DEJAR => Accion::DejarDeBuscar,
                 barra::ENTRAR => Accion::Entrar,
+                barra::SEGUIR => Accion::SeguirFirma,
+                barra::DESISTIR => Accion::DejarDeFirmar,
                 _ => return LRESULT(0),
             };
             hacer(h, accion);
@@ -1057,7 +1161,9 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         }
         WM_MOUSEMOVE => {
             let (x, y) = punto(lp);
-            if let Some((x0, y0)) = ARRASTRE.get() {
+            if LLEVANDO.get() {
+                con_app(|a| a.arrastrar_aviso(x, y));
+            } else if let Some((x0, y0)) = ARRASTRE.get() {
                 ARRASTRE.set(Some((x, y)));
                 if (x, y) != (x0, y0) {
                     ARRASTRO.set(true);
@@ -1081,6 +1187,9 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             unsafe { _ = ReleaseCapture() };
         }
         WM_CAPTURECHANGED => {
+            if LLEVANDO.replace(false) {
+                con_app(App::soltar_aviso);
+            }
             if ARRASTRE.take().is_some() | ELIGIENDO.replace(false) {
                 let p = raton(h);
                 unsafe {

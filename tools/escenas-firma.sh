@@ -1,0 +1,84 @@
+# Escenas de probar-firma-wine.sh: firmar con una tarjeta de mentira, como lo haría una persona. Van después de escenas.sh.
+VERDE='225 243 232'
+# El fondo del aviso, que no aparece en ninguna otra parte.
+AVISO='242 247 245'
+
+hay_pin() { xdotool search --onlyvisible --name '^(Firmar|Sign)$' 2>/dev/null | head -1; }
+espera_pin() { for _ in $(seq 60); do [ -n "$(hay_pin)" ] && { sleep 0.4; return; }; sleep 0.1; done; falla "$1: no aparece la ventana del PIN"; }
+sin_pin() { for _ in $(seq 100); do [ -z "$(hay_pin)" ] && return; sleep 0.1; done; falla "$1: la ventana del PIN sigue ahí"; }
+# Deja un documento propio, lo abre y espera a que se vea.
+documento() {
+  # Sin administrador de ventanas, Wine no llega a esconder las que cree administradas.
+  [ -e /tmp/docs ] || { wine reg add 'HKCU\Software\Wine\X11 Driver' /v Managed /d N /f >/dev/null 2>&1; wineserver -w; }
+  mkdir -p /tmp/docs; cp "$1" "/tmp/docs/$2.pdf"; abre --idioma "${3:-es}" "Z:\\tmp\\docs\\$2.pdf"
+  espera_titulo "$2.pdf - Pidi"; sleep 1
+}
+espera_aviso() { hay_color "${1:-el aviso sobre la página}" "$AVISO" 4000; }
+firmado() { for _ in $(seq 150); do [ "$(titulo)" = "$1.pdf - Pidi" ] && return; sleep 0.1; done; falla "no se abrió $1.pdf: «$(titulo)»"; }
+intentos() { cat /autoridad/tarjeta/intentos 2>/dev/null || echo 3; }
+
+firmar() {
+  documento muestras/factura.pdf 'contrato ñandú №1'; tecla f; espera_aviso; foto firmar-colocando
+  # Con el ratón: moverlo, y estirarlo por la esquina.
+  cp /tmp/docs/*.pdf /tmp/original.pdf
+  espera_pin_no; raton 1250 960; foto firmar-cursor 0; arrastra 1200 960 900 700; foto firmar-movido
+  tecla Left Left Down shift+Right; foto firmar-flechas
+  tecla Return; espera_pin primero; foto firmar-pin
+  [ "$(intentos)" = 3 ] || falla 'usó el PIN antes de tiempo'
+  # Cancelar vuelve a la página, y se puede seguir.
+  tecla Escape; sin_pin cancelar; espera_aviso 'el aviso después de cancelar'; foto firmar-cancelado
+  tecla Return; espera_pin segundo; tecla Return; foto firmar-sin-pin
+  xdotool type 000000; foto firmar-escrito; tecla Return; sleep 2; foto firmar-pin-malo; [ "$(intentos)" = 2 ] || falla "el PIN malo gastó $((3 - $(intentos))) intentos"
+  xdotool type 123456; tecla Return; foto firmar-avance 0.4; firmado 'contrato ñandú №1-firmado'; sin_pin firmado
+  franja firmado "$VERDE"; foto firmar-listo 1
+  cmp -s /tmp/original.pdf '/tmp/docs/contrato ñandú №1.pdf' || falla 'cambió el original'
+  # Otra firma, sobre la copia.
+  tecla f; espera_aviso; raton 1180 800; tecla Return; espera_pin otra; xdotool type 123456; tecla Return
+  firmado 'contrato ñandú №1-firmado-2'; franja 'dos veces' "$VERDE"; foto firmar-dos 1
+  cp /tmp/docs/*-firmado*.pdf /salida/firmados/
+  ls /tmp/docs /tmp/casa/.wine/drive_c/users/*/Temp 2>/dev/null; cierra
+  sleep 1; pgrep -fa pidi-firma && falla 'el complemento quedó abierto'; true
+}
+espera_pin_no() { [ -z "$(hay_pin)" ] || falla 'pide el PIN antes de tiempo'; }
+
+# Las hojas giradas y las de otros tamaños: tiene que quedar donde se vio.
+firmar_giradas() {
+  local n
+  documento muestras/tamanos.pdf hojas
+  for n in 1 2 3 4; do
+    tecla f; espera_aviso "hoja $n"; foto "firmar_giradas-$n-antes"; tecla Return; espera_pin "hoja $n"; xdotool type 123456; tecla Return
+    if [ $n = 1 ]; then firmado hojas-firmado; else firmado "hojas-firmado-$n"; fi
+    foto "firmar_giradas-$n-despues" 1.5; tecla Next Next; sleep 0.5; foto "firmar_giradas-$n-sigue" 0
+  done
+  cp /tmp/docs/*-firmado*.pdf /salida/firmados/; cierra
+}
+
+firmar_problemas() {
+  # Sin tarjeta, y después aparece.
+  touch /autoridad/tarjeta/sin-tarjeta; documento muestras/factura.pdf problemas; tecla f; foto firmar_problemas-sin-tarjeta 3
+  rm /autoridad/tarjeta/sin-tarjeta; raton 1273 118; xdotool click 1; espera_aviso 'después de reintentar'
+  # Anulado: no se llega a usar el PIN.
+  echo revocado >/autoridad/modo; tecla Return; espera_pin anulado; xdotool type 123456; tecla Return; foto firmar_problemas-anulado 3; rm /autoridad/modo
+  [ "$(intentos)" = 3 ] || falla 'usó el PIN con un certificado anulado'
+  tecla Escape; sin_pin anulado
+  # Se bloquea.
+  echo 1 >/autoridad/tarjeta/intentos; tecla Escape; sleep 0.5; tecla f; espera_aviso; tecla Return; espera_pin ultimo; foto firmar_problemas-ultimo
+  xdotool type 999999; tecla Return; foto firmar_problemas-bloqueada 3; [ "$(intentos)" = 0 ] || falla 'no llegó a la tarjeta'
+  tecla Escape; sin_pin bloqueada; tecla Escape; sleep 0.5; tecla f; foto firmar_problemas-ya-bloqueada 3; tecla Escape; rm /autoridad/tarjeta/intentos
+  # Cambió desde que se abrió.
+  echo '% otra cosa' >>/tmp/docs/problemas.pdf; tecla f; foto firmar_problemas-cambio 2.5; tecla Escape; cierra
+  documento muestras/sin-permisos.pdf protegido; tecla f; foto firmar_problemas-protegido 3
+  # Con la búsqueda abierta, el panel va debajo.
+  tecla ctrl+f; foto firmar_problemas-buscar; tecla Escape; cierra
+  ls /tmp/docs | grep firmado && falla 'quedó algo firmado'; true
+}
+
+# En inglés, oscuro y con la pantalla más grande.
+firmar_ingles() {
+  wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
+  wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 144 /f >/dev/null 2>&1; wineserver -w
+  documento muestras/informe.pdf report en; raton 900 500; xdotool click 3; foto firmar_ingles-menu; tecla Escape
+  tecla f; espera_aviso; foto firmar_ingles-colocando; tecla Return; espera_pin ingles; foto firmar_ingles-pin
+  echo 'sin sello' >/autoridad/modo; xdotool type 123456; tecla Return; foto firmar_ingles-sin-sello 4; rm /autoridad/modo
+  xdotool type 123456; tecla Return; firmado report-firmado; foto firmar_ingles-listo 1.5; cp /tmp/docs/*-firmado*.pdf /salida/firmados/; cierra
+}

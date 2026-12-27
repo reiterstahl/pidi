@@ -3,6 +3,7 @@
 //! No hay cola: se guarda una apertura y una página, y lo nuevo reemplaza a lo que todavía no
 //! empezó. Un dibujo que ya empezó se abandona en cuanto PDFium pregunta si hay que seguir.
 
+use crate::complemento::Edicion;
 use crate::firmas::Firma;
 use crate::motor::{Documento, Fallo, Mapa, Motor};
 use crate::texto::{Lugar, Plegado, Texto};
@@ -93,6 +94,7 @@ pub enum Respuesta {
         firmado: bool,
         imprimible: bool,
         copiable: bool,
+        edicion: Edicion,
     },
     /// Dónde va la página pedida, y cuánto miden las que tiene cerca.
     Lugar {
@@ -409,7 +411,14 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
                     let firmado = d.firmado();
                     let (paginas, imprimible, copiable) =
                         (d.paginas(), d.imprimible(), d.copiable());
-                    avisar(Respuesta::Abierto { turno, paginas, firmado, imprimible, copiable });
+                    avisar(Respuesta::Abierto {
+                        turno,
+                        paginas,
+                        firmado,
+                        imprimible,
+                        copiable,
+                        edicion: d.edicion(),
+                    });
                     recien_abierto = true;
                     abierto = Some(d);
                 }

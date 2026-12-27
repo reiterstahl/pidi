@@ -1,0 +1,15 @@
+# Una tarjeta de mentira para las pruebas: el controlador que cargaría el complemento, con una clave que está en un archivo.
+[package]
+name = "tarjeta-falsa"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+cryptoki-sys = "0.5"
+rsa = { version = "0.9", features = ["sha2"] }
+sha2 = "0.10"

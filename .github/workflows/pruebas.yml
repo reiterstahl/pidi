@@ -43,3 +43,34 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 5
+
+  # El complemento que firma, con una tarjeta y una autoridad de mentira.
+  firma:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Hacer lugar
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - name: Compilar
+        run: |
+          docker build -q --target probar -t pidi-probar tools >/dev/null & imagen=$!
+          tools/compilar.sh && tools/compilar-firma.sh --pruebas
+          wait $imagen
+      - name: Firmar en Linux y revisarlo con pyHanko
+        run: tools/probar-firma.sh
+      - name: Firmar con ventanas, en Wine
+        run: tools/probar-firma-wine.sh
+      - name: Que la entrega solo hable con los servicios oficiales
+        run: tools/compilar-firma.sh
+      - name: Guardar las capturas si algo falló
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-de-la-firma
+          path: .cache/humo-firma
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 5

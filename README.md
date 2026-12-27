@@ -192,6 +192,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | `crates/nucleo` | Core: PDFium, its worker thread and page layout. Independent of the operating system |
 | `crates/pidi` | The Windows reader |
 | `crates/medidor` | The benchmark tool |
+| `complementos` | Optional add-ons, built separately. In progress: signing with a Costa Rican digital signature card, using the [eSign](https://github.com/reiterstahl/esign) engine |
 | `muestras` | Sample PDFs, made up and free to redistribute |
 | `instalador` | Installer script |
 | `arte` | Logo, icon and animation |

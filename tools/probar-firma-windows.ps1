@@ -1,0 +1,45 @@
+﻿# Firma con el complemento, una tarjeta de mentira y la autoridad de tools/autoridad.py. Lo corre probar-windows.ps1 si el
+# complemento está al lado de Pidi. Nunca con una tarjeta de verdad: un PIN equivocado gasta un intento.
+if (-not $env:PIDI_PRUEBA_TARJETA) { throw 'falta la tarjeta de mentira' }
+function VentanaPin { $v = [W]::FindWindow('PidiFirma', [NullString]::Value); if ($v -ne 0 -and [W]::IsWindowVisible($v)) { $v } else { 0 } }
+function Espera($cuantas, $que) { foreach ($i in 1..$cuantas) { if (& $que) { return $true }; Start-Sleep -Milliseconds 100 }; $false }
+# Solo si la ventana del PIN está adelante.
+function EnPin($teclas) {
+  foreach ($k in $teclas) { if ([W]::GetForegroundWindow() -ne $script:pin) { throw 'la ventana del PIN no tiene el foco' }
+    [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 60 } }
+function PideFirmar($n) {
+  Tecla 0x46; Exige (Espera 80 { (Pixeles 242 247 245) -gt 300 }) "$n`: lee la tarjeta y muestra el aviso"; Foto "$n-colocando" }
+function AbrePin($n) {
+  Tecla 0x0D; $hay = Espera 50 { (VentanaPin) -ne 0 }; Start-Sleep -Milliseconds 300; $script:pin = VentanaPin
+  Exige ($hay -and [W]::GetForegroundWindow() -eq $script:pin) "$n`: la ventana del PIN queda adelante"
+  Exige (-not [W]::IsWindowEnabled($script:h)) "$n`: Pidi espera"
+  $b = [W]::Captura($script:pin); $b.Save("$salida\$n-pin.png"); $b.Dispose() }
+function Firmada($n, $titulo) {
+  Exige (Espera 200 { [W]::Titulo($script:h) -eq "$titulo.pdf - Pidi" }) "$n`: abre la copia firmada ($([W]::Titulo($script:h)))"
+  Exige (Espera 100 { (Pixeles 225 243 232) -gt 300 }) "$n`: la franja sale en verde"; Foto "$n-listo"
+  Exige ([W]::IsWindowEnabled($script:h) -and [W]::GetForegroundWindow() -eq $script:h) "$n`: se vuelve a Pidi" }
+
+$intentos = "$env:PIDI_PRUEBA_TARJETA\intentos"; $propio = "$salida\contrato ñandú.pdf"
+Copy-Item "$muestras\factura.pdf" $propio; $antes = (Get-FileHash $propio).Hash
+Abre $propio; PideFirmar 30-firma
+# Con el ratón: agarrar el aviso por el medio y subirlo.
+$r = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$r); $b = [W]::Captura($h); $xs = @(); $ys = @()
+for ($y = 100; $y -lt $b.Height; $y += 4) { for ($x = 4; $x -lt $b.Width; $x += 4) {
+  $c = $b.GetPixel($x, $y); if ($c.R -eq 242 -and $c.G -eq 247 -and $c.B -eq 245) { $xs += $x; $ys += $y } } }; $b.Dispose()
+$mx = [int](($xs | Measure-Object -Average).Average); $my = [int](($ys | Measure-Object -Average).Average)
+[void][W]::SetCursorPos($r.L + $mx, $r.T + $my); Start-Sleep -Milliseconds 100; [W]::mouse_event(2, 0, 0, 0, 0)
+foreach ($i in 1..8) { [void][W]::SetCursorPos($r.L + $mx - 10 * $i, $r.T + $my - 25 * $i); Start-Sleep -Milliseconds 30 }
+[W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 200; Foto 30-firma-movida
+$b = [W]::Captura($h); $c = $b.GetPixel(($xs | Measure-Object -Minimum).Minimum + 40, ($ys | Measure-Object -Maximum).Maximum); $b.Dispose()
+Exige (-not ($c.R -eq 242 -and $c.G -eq 247 -and $c.B -eq 245)) 'el aviso se arrastra'
+AbrePin 31-cancelar; EnPin 0x1B
+Exige (Espera 30 { (VentanaPin) -eq 0 }) 'Escape esconde la ventana del PIN'; Start-Sleep -Milliseconds 200
+Exige ([W]::IsWindowEnabled($h) -and [W]::GetForegroundWindow() -eq $h) 'y se vuelve a Pidi'
+AbrePin 32-mal; EnPin (0x30, 0x30, 0x30, 0x30, 0x0D); Start-Sleep 3
+Exige ((Get-Content $intentos) -eq '2' -and (VentanaPin) -ne 0) 'un PIN malo gasta un solo intento'
+$b = [W]::Captura($pin); $b.Save("$salida\32-mal-dicho.png"); $b.Dispose()
+EnPin (0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x0D); Firmada 33-firmado 'contrato ñandú-firmado'
+Exige ((Get-FileHash $propio).Hash -eq $antes) 'el original queda igual'
+PideFirmar 34-otra; AbrePin 34-otra; EnPin (0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x0D); Firmada 34-otra 'contrato ñandú-firmado-2'
+Cierra; Exige (Espera 30 { -not (Get-Process pidi-firma -ErrorAction SilentlyContinue) }) 'el complemento no queda abierto'
+Exige (-not (Get-ChildItem $env:TEMP -Filter 'pidi-*.tmp')) 'no deja archivos temporales'

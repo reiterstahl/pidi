@@ -49,7 +49,8 @@ En Windows Server, de 94 a 74 ms hasta el cuadro definitivo en pantalla (mediana
 - **Antes de cambiar de tamaño** (`WM_NCCALCSIZE`) se espera la página nítida, hasta 250 ms, y se deja dibujada la ventana entera. Al arrastrar un borde no se espera.
 - **En ese mismo mensaje** hay que completar los tres rectángulos, aunque se pida no copiar nada (`WVR_REDRAW`). Windows resta los dos últimos para mover los controles. Hasta la 0.3.1 Pidi no los completaba: los botones quedaban corridos 8 y 31 píxeles hasta `WM_SIZE`, y a veces «Abrir» se veía dos veces.
 
-- **Al abrir con otra cosa detrás,** el compositor tarda hasta un cuadro en recibir por primera vez lo que pinta una ventana. A 60 Hz, a veces se veía el marco con lo de atrás adentro. Ahora se pinta el fondo apenas existe la ventana, antes de ensayar la barra. No lo elimina del todo: en el Windows de Actions, que no tiene tarjeta gráfica, quedó en 2 de 150 aperturas (8 de 168 en la 0.2.0). Con más muestras, el 27/12/2026: 21 de 360 en la 1.0.0 y 19 de 360 en la 0.3.1, en los mismos equipos. En la PC con Windows 11 y 240 Hz no apareció en 54.
+- **Al abrir con otra cosa detrás,** el compositor tarda hasta un cuadro en recibir por primera vez lo que pinta una ventana. A 60 Hz, a veces se veía el marco con lo de atrás adentro. Ahora se pinta el fondo apenas existe la ventana, antes de ensayar la barra. No lo elimina del todo: en el Windows de Actions, que no tiene tarjeta gráfica, quedó en 2 de 150 aperturas (8 de 168 en la 0.2.0). Con más muestras, el 27/12/2026: 21 de 360 en la 1.0.0 y 19 de 360 en la 0.3.1, en los mismos equipos. En la PC con Windows 11 y 240 Hz no apareció en 54. En los equipos más rápidos de Actions pasaba en la mitad de las aperturas: la página llega 3 ms después de lo primero que se pinta, y el compositor arma un cuadro cada 16,7 ms.
+- **Por eso se espera ese cuadro antes de destapar.** Otro hilo llama a `DwmFlush` apenas se pinta el fondo, y si la página tarda más que eso no se espera nada. En diez equipos de Actions: 319 parpadeos en 600 aperturas sin la espera, 0 en 600 con ella. Cuesta hasta un cuadro y medio de la pantalla: a 60 Hz, la mediana hasta la página subió entre 0 y 25 ms según el equipo. Esperar menos no alcanza: contar cuadros con `DwmGetCompositionTimingInfo` dejó 129 en 300, y esperar solo al próximo refresco, 49 en 300.
 - **El medidor pone una lámina lisa detrás de Pidi:** un fondo de escritorio animado no se confunde con un parpadeo, y las imágenes no guardan nada del escritorio.
 
 ## Título al ras
@@ -150,3 +151,18 @@ Windows no deja que un programa se elija a sí mismo, ni que borre la elección 
 ## Zoom inicial
 
 La página entera, salvo que quede por debajo del 70 %: entonces, todo el ancho.
+
+## Pidi x eSign: firmar es un complemento aparte
+
+Está en `complementos/`, en la rama `firma`, sin publicar. Pidi sigue siendo un lector: si `firma\pidi-firma.exe` no está a su lado, no hay renglón en el menú ni nada nuevo que se ejecute al abrir.
+
+- **Otro programa y otro workspace.** El motor de eSign trae unas 150 bibliotecas y pesa seis veces lo que Pidi. Así no entran a su `Cargo.lock`, no lo hacen más lento y un problema al firmar no se lleva el documento que se está leyendo.
+- **El motor es el de eSign, sin copiarlo:** una dependencia fijada a un commit. Sus errores son textos; `Fallo::de` reconoce los que Pidi explica con palabras propias, y si alguno cambia, cae en el mensaje general.
+- **El PIN no pasa por Pidi.** Lo pide una ventana del complemento, que cuelga de la de Pidi. Se manda una sola vez a la tarjeta por cada «Firmar», nunca se repite solo, y se borra de la memoria.
+- **Se firma lo que se está viendo.** Pidi recuerda el tamaño y la fecha del archivo con que lo abrió. Si ya son otros, el complemento no firma.
+- **Hablan por la entrada y la salida estándar** (`nucleo/src/complemento.rs`), un renglón por mensaje. Al cerrarse Pidi se cierra la entrada, y el complemento termina; si justo está firmando, primero acaba.
+- **El aviso lo dibuja el mismo código que lo firma,** y Pidi muestra esa imagen sobre la página. El lugar y el tamaño se limitan igual en los dos lados.
+- **La copia se guarda entera o no se guarda,** nunca encima de algo que ya existe, y el original no se toca.
+- **Las pruebas usan una tarjeta de mentira** (`tarjeta-falsa`, un controlador PKCS#11) y una autoridad que atiende en el puerto 47612 de la propia computadora. Solo las acepta el programa compilado con `--features pruebas`; `compilar-firma.sh` revisa que el que se entrega no lo sea. pyHanko, que no comparte código con el motor, valida lo firmado.
+
+Falta: GAUDI, los PDF con contraseña, los demás diseños del aviso y un instalador para el complemento.

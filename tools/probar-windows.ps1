@@ -124,13 +124,15 @@ try {
   Abre "$Carpeta\firmas\dos-firmas.pdf"; ClicFranja; Start-Sleep -Milliseconds 300; Foto 11-menu
   foreach ($k in 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
   Certificado 12-segundo; Cierra
-  # Con el teclado: menú, siete renglones abajo, Hojas continuas.
-  Abre "$muestras\largo.pdf"; Tecla 0x5D; foreach ($k in 0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
+  # Con el teclado: menú, siete renglones abajo, Hojas continuas. Con el complemento hay uno más, «Firmar…».
+  $bajar = if (Test-Path "$Carpeta\Pidi-$Version\firma\pidi-firma.exe") { 8 } else { 7 }
+  Abre "$muestras\largo.pdf"; Tecla 0x5D; foreach ($k in @(0x28) * $bajar + 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
   Start-Sleep -Milliseconds 300; Exige ((Get-ItemProperty $clave).Presentacion -eq 1) 'recuerda las hojas continuas'
   foreach ($i in 1..12) { Tecla 0x28 }; Foto 13-continuas; Cierra
   Prefiere @{ Presentacion = 1; EfectoApertura = 1 }
   Abre "$muestras\largo.pdf"; Start-Sleep -Milliseconds 400; Foto 14-efecto; Exige ((Magenta) -gt 50) 'con el efecto de apertura'; Cierra
   Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
+  if (Test-Path "$Carpeta\Pidi-$Version\firma") { . "$PSScriptRoot\probar-firma-windows.ps1" }
   if ($Entero) { . "$PSScriptRoot\probar-instalado.ps1" }
   Anota "Fallas: $script:fallas"
   if ($Medidor) {

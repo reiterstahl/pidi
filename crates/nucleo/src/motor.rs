@@ -1,6 +1,7 @@
 //! PDFium detrás de una interfaz segura. No admite varios hilos: todo ocurre en el que lo cargó.
 
 use crate::archivo::{Lector, pedir};
+use crate::complemento::Edicion;
 use crate::firmas::Firma;
 use crate::fuentes;
 use crate::pdfium::*;
@@ -77,7 +78,14 @@ impl Motor {
     }
 
     pub fn abrir(&self, ruta: &Path, clave: Option<&str>) -> Result<Documento, Fallo> {
-        let archivo = std::fs::File::open(ruta).map_err(de_lectura)?;
+        self.abrir_archivo(std::fs::File::open(ruta).map_err(de_lectura)?, clave)
+    }
+
+    pub fn abrir_archivo(
+        &self,
+        archivo: std::fs::File,
+        clave: Option<&str>,
+    ) -> Result<Documento, Fallo> {
         // En Unix una carpeta se abre como si fuera un archivo.
         if archivo.metadata().is_ok_and(|m| m.is_dir()) {
             return Err(Fallo::Danado);
@@ -247,6 +255,11 @@ impl Documento {
         };
         let firmas = if self.firmado { self.campos_firmados().map(leer).collect() } else { vec![] };
         (firmas, self.lector.archivo.try_clone())
+    }
+
+    /// Con qué contenido se abrió el archivo.
+    pub fn edicion(&self) -> Edicion {
+        self.lector.edicion
     }
 
     pub fn paginas(&self) -> usize {

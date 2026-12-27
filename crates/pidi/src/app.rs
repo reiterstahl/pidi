@@ -3,10 +3,12 @@
 use crate::barra::{self, Barra, Estado};
 use crate::buscador;
 use crate::firmas::Firmante;
+use crate::panel_firma;
 use crate::preferencias::{self, Preferencias};
 use crate::tema::{self, PAPEL, Tono};
 use crate::textos;
 use crate::ventana::T_ESPERA;
+use pidi_nucleo::complemento::Edicion;
 use pidi_nucleo::firmas::{Dictamen, Estado as Firma};
 use pidi_nucleo::vista::{
     self, Ajuste, Area, Disposicion, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes,
@@ -21,6 +23,8 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::HSTRING;
 
+mod sitio;
+pub use sitio::Sigue;
 mod texto;
 pub use texto::{Copia, Unidad};
 
@@ -45,6 +49,12 @@ pub enum Accion {
     IrAPagina,
     Certificado,
     Imprimir,
+    Firmar,
+    /// El botón principal del panel de la firma.
+    SeguirFirma,
+    DejarDeFirmar,
+    /// Hacia dónde, y si en vez de moverse cambia de tamaño.
+    EmpujarAviso(i32, i32, bool),
     Presentar(Presentacion),
     AlternarSuave,
     AlternarEfecto,
@@ -85,6 +95,8 @@ struct Abierto {
     pagina: usize,
     imprimible: bool,
     copiable: bool,
+    /// Con qué contenido se abrió: se firma solo eso.
+    edicion: Edicion,
     ajuste: Ajuste,
     /// Tamaño de las páginas que ya se conocen.
     hojas: HashMap<usize, (f32, f32)>,
@@ -122,6 +134,7 @@ pub struct App {
     /// El que espera su contraseña.
     cerrado: Option<PathBuf>,
     letras: texto::Letras,
+    en_firma: Option<sitio::EnFirma>,
     laminas: Vec<Lamina>,
     mostrado: Option<Mostrado>,
     /// Lo pedido todavía no está: mientras tanto se sigue viendo lo de antes.
@@ -182,6 +195,7 @@ impl App {
             doc: None,
             cerrado: None,
             letras: Default::default(),
+            en_firma: None,
             laminas: vec![],
             mostrado: None,
             esperando: false,
@@ -206,6 +220,7 @@ impl App {
         self.frenar();
         self.decir_firma(None);
         self.olvidar_texto();
+        self.dejar_de_firmar();
         self.cerrado = None;
         let nombre = nombre_de(&apertura.ruta);
         self.titular(&nombre);
@@ -216,6 +231,7 @@ impl App {
             pagina: 0,
             imprimible: false,
             copiable: false,
+            edicion: Edicion::default(),
             ajuste: Ajuste::Legible,
             hojas: HashMap::new(),
             malas: HashSet::new(),
@@ -231,10 +247,29 @@ impl App {
     }
 
     fn abrir_con(&mut self, a: Apertura) {
-        let pedido = primer_pedido(self.libre, self.gustos.presentacion);
+        self.abrir_en(a, primer_pedido(self.libre, self.gustos.presentacion));
+    }
+
+    fn abrir_en(&mut self, a: Apertura, pedido: Pedido) {
+        let (pagina, ajuste) = (pedido.pagina, pedido.ajuste);
         let turno = self.trabajador.abrir(a.clone(), pedido);
         self.empezar(a, turno);
+        if let Some(d) = &mut self.doc {
+            (d.pagina, d.ajuste) = (pagina, ajuste);
+        }
         self.actualizar();
+    }
+
+    /// Una copia de lo que se está viendo: la muestra en el mismo lugar.
+    pub fn abrir_copia(&mut self, ruta: PathBuf) {
+        let mut pedido = primer_pedido(self.libre, self.gustos.presentacion);
+        if let Some(d) = &self.doc
+            && let Some(l) = &d.lugar
+        {
+            let posicion = Posicion::En(l.encuadre.x as f32, l.encuadre.y as f32);
+            pedido = Pedido { pagina: d.pagina, ajuste: d.ajuste, posicion, ..pedido };
+        }
+        self.abrir_en(ruta.into(), pedido);
     }
 
     /// Prueba otra vez con el que pidió contraseña.
@@ -252,15 +287,18 @@ impl App {
         barra::decir_firma(self.firma.clone());
         if self.barra.is_some() {
             barra::poner_franja(self.hwnd, self.area.ancho as i32, self.area.ppp);
-            self.colocar_buscador();
+            self.colocar_paneles();
         }
         if cambia || self.firma.is_some() {
             self.repintar();
         }
     }
 
-    pub fn colocar_buscador(&self) {
-        buscador::colocar(self.hwnd, self.area.ancho as i32, self.arriba(), self.area.ppp);
+    /// Los que cuelgan de la barra.
+    pub fn colocar_paneles(&self) {
+        let (ancho, arriba, ppp) = (self.area.ancho as i32, self.arriba(), self.area.ppp);
+        buscador::colocar(self.hwnd, ancho, arriba, ppp);
+        panel_firma::colocar(self.hwnd, ancho, arriba, ppp);
     }
 
     fn area_libre(&self) -> Area {
@@ -338,6 +376,7 @@ impl App {
         }
         self.soltar_textos();
         self.pedir_textos();
+        self.seguir_aviso();
         self.repintar_hojas();
     }
 
@@ -378,7 +417,7 @@ impl App {
         if let Some(b) = &self.barra {
             b.colocar(ancho, ppp);
             barra::colocar_franja(self.hwnd, ancho, ppp);
-            self.colocar_buscador();
+            self.colocar_paneles();
         }
         barra::colocar_aviso(self.hwnd, ancho, self.libre.alto as i32 + barra::alto(ppp), ppp);
     }
@@ -500,7 +539,7 @@ impl App {
         // Lo que se pidió antes de lo último ya no interesa, salvo saber que el documento abrió y lo
         // que alcanzó a dibujarse.
         match r {
-            Respuesta::Abierto { turno, paginas, firmado, imprimible, copiable }
+            Respuesta::Abierto { turno, paginas, firmado, imprimible, copiable, edicion }
                 if turno >= self.apertura =>
             {
                 self.decir_firma(firmado.then(|| barra::Firma {
@@ -511,6 +550,7 @@ impl App {
                 }));
                 if let Some(d) = &mut self.doc {
                     (d.paginas, d.imprimible, d.copiable) = (paginas, imprimible, copiable);
+                    d.edicion = edicion;
                 }
                 self.avisar(None);
                 // Con el panel abierto, lo buscado se busca también acá.
@@ -691,6 +731,7 @@ impl App {
                 self.gustos.efecto ^= true;
                 return preferencias::guardar(&self.gustos);
             }
+            Accion::EmpujarAviso(dx, dy, estirar) => return self.empujar_aviso(dx, dy, estirar),
             Accion::SeleccionarTodo => return self.seleccionar_todo(),
             Accion::HallazgoSiguiente => return self.otro_hallazgo(true),
             Accion::HallazgoAnterior => return self.otro_hallazgo(false),
@@ -1007,6 +1048,7 @@ impl App {
         // Cada cosa se pinta una sola vez, de adelante hacia atrás: así nada parpadea.
         unsafe {
             IntersectClipRect(dc, 0, arriba, ancho, arriba + self.area.alto as i32);
+            self.pintar_aviso(dc);
             if let Some(m) = &self.mostrado {
                 let papel = CreateSolidBrush(PAPEL);
                 for p in &m.lugar.puestos {
@@ -1048,21 +1090,25 @@ impl App {
     }
 }
 
-/// Pinta un pedazo donde va con el encuadre `e` de su página. Devuelve el rectángulo que ocupa.
-fn pintar_mapa(dc: HDC, l: &Lamina, e: &Encuadre, arriba: i32) -> (i32, i32, i32, i32) {
-    let m = &l.mapa;
-    let info = BITMAPINFO {
+fn informar(ancho: usize, alto: usize) -> BITMAPINFO {
+    BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: m.ancho as i32,
-            biHeight: -(m.alto as i32), // negativo: la primera fila es la de arriba
+            biWidth: ancho as i32,
+            biHeight: -(alto as i32), // negativo: la primera fila es la de arriba
             biPlanes: 1,
             biBitCount: 32,
             biCompression: BI_RGB.0,
             ..Default::default()
         },
         ..Default::default()
-    };
+    }
+}
+
+/// Pinta un pedazo donde va con el encuadre `e` de su página. Devuelve el rectángulo que ocupa.
+fn pintar_mapa(dc: HDC, l: &Lamina, e: &Encuadre, arriba: i32) -> (i32, i32, i32, i32) {
+    let m = &l.mapa;
+    let info = informar(m.ancho, m.alto);
     let puntos = m.pixeles.as_ptr().cast();
     let (dx, dy) = (l.pieza.x, l.pieza.y);
     let (w, h) = (m.ancho as i32, m.alto as i32);
