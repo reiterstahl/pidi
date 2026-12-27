@@ -15,7 +15,7 @@ for e in "${escenas[@]}"; do
   [[ $e == instalador ]] && wait
   rm -rf "${salida:?}/${e:?}"*
   turno 4 1500
-  timeout -k 5 90 docker run --rm --init --network none --memory=1500m "${CUIDADO[@]}" --cpus="$(nucleos 2)" --user "$(id -u):$(id -g)" \
+  timeout -k 5 90 docker run --rm --init --network none --memory=1500m "${CUIDADO[@]}" "${PARA_WINE[@]}" --cpus="$(nucleos 2)" --user "$(id -u):$(id -g)" \
     -e HOME=/tmp/casa -e LC_ALL=C.UTF-8 -e ESCENA="$e" -e VERSION="$version" -e WINEDEBUG=-all,warn+seh -v "$dist:/dist:ro" -v "$PWD/dist/Instalar-Pidi-$version.exe:/instalar.exe:ro" -v "$salida:/salida" \
     -v "$PWD/tools:/tools:ro" -v "$PWD/muestras/firmas:/firmas:ro" \
     -v "$PWD/.cache/raiz.pem:/etc/ssl/certs/ca-certificates.crt:ro" pidi-probar bash -c '
