@@ -6,6 +6,7 @@
 
 use crate::firmas::Firmante;
 use crate::lienzo::Lienzo;
+use crate::panel_firma;
 use crate::tema::{self, ACENTO, Tono};
 use crate::textos;
 use std::cell::{Cell, RefCell};
@@ -46,6 +47,11 @@ pub const CUENTA: u16 = 19;
 pub const PREVIO: u16 = 20;
 pub const PROXIMO: u16 = 21;
 pub const DEJAR: u16 = 22;
+/// Y lo que sigue, adentro del panel de la firma.
+pub const PANEL_FIRMA: u16 = 23;
+pub const DICE: u16 = 24;
+pub const SEGUIR: u16 = 25;
+pub const DESISTIR: u16 = 26;
 
 /// Los controles de la barra, de izquierda a derecha.
 const DE_LA_BARRA: [u16; 11] =
@@ -72,6 +78,10 @@ fn boton(id: u16) -> Option<(&'static str, &'static str)> {
         PROXIMO => (t.resultado_siguiente, "↓"),
         DEJAR => (t.cerrar_busqueda, "×"),
         ENTRAR => (textos::entrar(), textos::entrar()),
+        SEGUIR | DESISTIR => {
+            let dice = panel_firma::rotulo(id);
+            (dice, dice)
+        }
         _ => return None,
     })
 }
@@ -121,7 +131,7 @@ pub struct Estado {
 impl Estado {
     fn activo(&self, id: u16) -> bool {
         match id {
-            ABRIR | ENTRAR | DEJAR => true,
+            ABRIR | ENTRAR | DEJAR | SEGUIR | DESISTIR => true,
             ANTERIOR => self.pagina > 1,
             SIGUIENTE => self.hay_mas,
             _ => self.paginas > 0,
@@ -362,7 +372,11 @@ fn pintar_icono(dc: HDC, x: i32, y: i32, lado: i32, tono: Tono, t: &tema::Franja
 }
 
 pub fn control(padre: HWND, id: u16) -> HWND {
-    let padre = if id > PANEL { control(padre, PANEL) } else { padre };
+    let padre = match id {
+        BUSCADO..=DEJAR => control(padre, PANEL),
+        DICE..=DESISTIR => control(padre, PANEL_FIRMA),
+        _ => padre,
+    };
     if padre.is_invalid() {
         return padre;
     }
@@ -410,7 +424,7 @@ fn letras(padre: HWND, ppp: u32) -> Letras {
         detalle: letra_de(14 * ppp as i32 / 96, 400),
     };
     LETRAS.set(l);
-    for id in ABRIR..=DEJAR {
+    for id in ABRIR..=DESISTIR {
         poner_letra(control(padre, id), id);
     }
     for f in [antes.normal, antes.fuerte, antes.signo, antes.titulo, antes.firma, antes.detalle] {
@@ -571,9 +585,9 @@ pub fn numero(padre: HWND) -> Option<usize> {
 
 /// Pasa el foco al control siguiente, o de vuelta a la página.
 pub fn tabular(padre: HWND, atras: bool) {
-    const ORDEN: [u16; 16] = [
+    const ORDEN: [u16; 18] = [
         ABRIR, BUSCAR, ANTERIOR, CAMPO, SIGUIENTE, ALEJAR, ACERCAR, ANCHO, PAGINA, FRANJA, CLAVE,
-        ENTRAR, BUSCADO, PREVIO, PROXIMO, DEJAR,
+        ENTRAR, BUSCADO, PREVIO, PROXIMO, DEJAR, SEGUIR, DESISTIR,
     ];
     unsafe {
         let foco = GetFocus();
@@ -693,7 +707,7 @@ fn pintar_pieza(dc: HDC, mut r: RECT, id: u16, e: &Estado, toque: Toque) {
         TOTAL | ZOOM => color = t.apagado,
         _ => {
             let (activo, elegido) = (e.activo(id), e.elegido == id);
-            let relleno = if toque.apretado || elegido || id == ENTRAR {
+            let relleno = if toque.apretado || elegido || matches!(id, ENTRAR | SEGUIR) {
                 t.elegido
             } else if toque.encima && activo {
                 t.encima
@@ -714,6 +728,11 @@ fn pintar_pieza(dc: HDC, mut r: RECT, id: u16, e: &Estado, toque: Toque) {
         }
     }
     texto(dc, &dice, fuente, color, &mut r, modo);
+}
+
+/// Un texto común de los paneles.
+pub fn escribir_texto(dc: HDC, s: &str, r: &mut RECT, modo: DRAW_TEXT_FORMAT) {
+    texto(dc, s, LETRAS.get().normal, tema::actual().texto, r, modo);
 }
 
 fn texto(dc: HDC, s: &str, f: HFONT, color: COLORREF, r: &mut RECT, modo: DRAW_TEXT_FORMAT) {

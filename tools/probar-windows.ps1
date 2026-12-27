@@ -131,6 +131,7 @@ try {
   Prefiere @{ Presentacion = 1; EfectoApertura = 1 }
   Abre "$muestras\largo.pdf"; Start-Sleep -Milliseconds 400; Foto 14-efecto; Exige ((Magenta) -gt 50) 'con el efecto de apertura'; Cierra
   Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
+  if (Test-Path "$Carpeta\Pidi-$Version\firma") { . "$PSScriptRoot\probar-firma-windows.ps1" }
   if ($Entero) { . "$PSScriptRoot\probar-instalado.ps1" }
   Anota "Fallas: $script:fallas"
   if ($Medidor) {

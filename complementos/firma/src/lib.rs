@@ -1,0 +1,6 @@
+//! Lo que hace el complemento que firma, sin su ventana: leer la tarjeta, dibujar el aviso y firmar.
+
+pub mod dibujo;
+pub mod firma;
+pub mod mundo;
+pub mod textos;

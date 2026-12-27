@@ -18,6 +18,8 @@ mod buscador;
 #[cfg(windows)]
 mod dinamico;
 #[cfg(windows)]
+mod firmador;
+#[cfg(windows)]
 mod firmas;
 #[cfg(windows)]
 mod imprimir;
@@ -27,6 +29,8 @@ mod informe;
 mod lienzo;
 #[cfg(windows)]
 mod menu;
+#[cfg(windows)]
+mod panel_firma;
 #[cfg(windows)]
 mod portapapeles;
 #[cfg(windows)]

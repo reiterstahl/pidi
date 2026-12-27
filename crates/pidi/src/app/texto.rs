@@ -131,7 +131,7 @@ impl App {
     // --- Seleccionar -----------------------------------------------------------------------------
 
     /// La hoja más cercana a un punto de la ventana, y el punto en ella.
-    fn en_hoja(&self, x: i32, y: i32) -> Option<(usize, (f32, f32))> {
+    pub(super) fn en_hoja(&self, x: i32, y: i32) -> Option<(usize, (f32, f32))> {
         let m = self.mostrado.as_ref().filter(|m| m.apertura == self.apertura)?;
         let y = y - self.arriba();
         let lejos = |e: &Encuadre| {

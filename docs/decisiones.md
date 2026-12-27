@@ -150,3 +150,18 @@ Windows no deja que un programa se elija a sí mismo, ni que borre la elección 
 ## Zoom inicial
 
 La página entera, salvo que quede por debajo del 70 %: entonces, todo el ancho.
+
+## Pidi x eSign: firmar es un complemento aparte
+
+Está en `complementos/`, en la rama `firma`, sin publicar. Pidi sigue siendo un lector: si `firma\pidi-firma.exe` no está a su lado, no hay renglón en el menú ni nada nuevo que se ejecute al abrir.
+
+- **Otro programa y otro workspace.** El motor de eSign trae unas 150 bibliotecas y pesa seis veces lo que Pidi. Así no entran a su `Cargo.lock`, no lo hacen más lento y un problema al firmar no se lleva el documento que se está leyendo.
+- **El motor es el de eSign, sin copiarlo:** una dependencia fijada a un commit. Sus errores son textos; `Fallo::de` reconoce los que Pidi explica con palabras propias, y si alguno cambia, cae en el mensaje general.
+- **El PIN no pasa por Pidi.** Lo pide una ventana del complemento, que cuelga de la de Pidi. Se manda una sola vez a la tarjeta por cada «Firmar», nunca se repite solo, y se borra de la memoria.
+- **Se firma lo que se está viendo.** Pidi recuerda el tamaño y la fecha del archivo con que lo abrió. Si ya son otros, el complemento no firma.
+- **Hablan por la entrada y la salida estándar** (`nucleo/src/complemento.rs`), un renglón por mensaje. Al cerrarse Pidi se cierra la entrada, y el complemento termina; si justo está firmando, primero acaba.
+- **El aviso lo dibuja el mismo código que lo firma,** y Pidi muestra esa imagen sobre la página. El lugar y el tamaño se limitan igual en los dos lados.
+- **La copia se guarda entera o no se guarda,** nunca encima de algo que ya existe, y el original no se toca.
+- **Las pruebas usan una tarjeta de mentira** (`tarjeta-falsa`, un controlador PKCS#11) y una autoridad que atiende en el puerto 47612 de la propia computadora. Solo las acepta el programa compilado con `--features pruebas`; `compilar-firma.sh` revisa que el que se entrega no lo sea. pyHanko, que no comparte código con el motor, valida lo firmado.
+
+Falta: GAUDI, los PDF con contraseña, los demás diseños del aviso y un instalador para el complemento.

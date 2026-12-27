@@ -37,6 +37,7 @@ frases! {
     menu_abrir: "Abrir…\tCtrl+O", "Open…\tCtrl+O";
     menu_imprimir: "Imprimir…\tP", "Print…\tP";
     menu_buscar: "Buscar…\tCtrl+F", "Find…\tCtrl+F";
+    menu_firmar: "Firmar…\tF", "Sign…\tF";
     menu_copiar: "Copiar\tCtrl+C", "Copy\tCtrl+C";
     menu_todo: "Seleccionar todo\tCtrl+A", "Select all\tCtrl+A";
     menu_suave: "Desplazamiento suave", "Smooth scrolling";
@@ -55,12 +56,27 @@ frases! {
     no_se_copio: "No se pudo copiar: otro programa está usando el portapapeles.",
         "Copying failed: another program is using the clipboard.";
 
+    buscando_tarjeta: "Buscando la tarjeta…", "Looking for the card…";
+    colocar_aviso: "Arrastra el aviso a donde lo quieras.", "Drag the stamp where you want it.";
+    esperando_pin: "Escribe el PIN en la otra ventana.", "Type the PIN in the other window.";
+    sin_firmador: "El complemento que firma se cerró. Prueba de nuevo.",
+        "The signing add-on closed. Try again.";
+    firmar_aqui: "Firmar aquí", "Sign here";
+    reintentar: "Reintentar", "Try again";
+    cancelar: "Cancelar", "Cancel";
+    cerrar: "Cerrar", "Close";
+
     comprobando: "Comprobando la firma…", "Checking the signature…";
     entrar: "Abrir", "Open";
     buscando: "Buscando…", "Searching…";
     sin_resultados: "Sin resultados", "No results";
     sin_texto: "Sin texto", "No text";
     el_archivo: "el archivo", "the file";
+}
+
+/// Lo que se le pasa al complemento con `--idioma`.
+pub fn idioma() -> &'static str {
+    segun("es", "en")
 }
 
 /// La página que dice si hay una versión nueva. La de Pidi va después del «#»: el navegador no se la
