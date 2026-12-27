@@ -1,7 +1,7 @@
 //! Si los PDF se abren con Pidi. Windows no deja que un programa se elija a sí mismo: lo más que se
 //! puede es llevar a la persona a donde se elige.
 
-use crate::dinamico::{Funcion, funcion};
+use crate::dinamico::{abrir_direccion, funcion};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Registry::*;
 use windows::core::{HRESULT, PCWSTR, PWSTR, s, w};
@@ -38,10 +38,5 @@ fn lector() -> Option<String> {
 /// Abre la Configuración de Windows. La 11 tiene una página para cada programa; la 10 muestra la
 /// lista general.
 pub fn elegir(hwnd: HWND) {
-    type F = unsafe extern "system" fn(HWND, PCWSTR, PCWSTR, PCWSTR, PCWSTR, i32) -> isize;
-    let donde = w!("ms-settings:defaultapps?registeredAppUser=Pidi");
-    if let Ok(f) = funcion(w!("shell32.dll"), s!("ShellExecuteW")) {
-        let nada = PCWSTR::null();
-        unsafe { std::mem::transmute::<Funcion, F>(f)(hwnd, w!("open"), donde, nada, nada, 1) };
-    }
+    _ = abrir_direccion(hwnd, "ms-settings:defaultapps?registeredAppUser=Pidi");
 }

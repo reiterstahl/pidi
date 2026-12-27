@@ -78,5 +78,8 @@ fn armar(m: HMENU, s: &Situacion, acciones: &mut Vec<Accion>) -> Result<()> {
         renglon(textos::menu_predeterminado(), true, Accion::Predeterminado)?;
     }
     renglon(textos::menu_cerrar(), true, Accion::Cerrar)?;
+    separar()?;
+    let version = format!("Pidi {} · {}", env!("CARGO_PKG_VERSION"), textos::ver_si_hay_nueva());
+    renglon(&version, true, Accion::VerSiHayNueva)?;
     Ok(())
 }

@@ -9,14 +9,14 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 dist=$PWD/dist/Pidi-$version; [[ -d $dist ]] || { echo "Falta compilar"; exit 1; }
 salida=$PWD/.cache/humo; mkdir -p "$salida"
 openssl x509 -inform der -in muestras/firmas/raiz.cer -out .cache/raiz.pem || exit 1
-read -ra escenas <<<"${ESCENAS:-leer zoom errores tamanos teclado firmas enlinea certificado presentaciones suave manita buscar seleccionar contrasena idiomas imprimir mediciones medidor instalador}"
+read -ra escenas <<<"${ESCENAS:-leer zoom errores tamanos teclado firmas enlinea certificado presentaciones suave manita buscar seleccionar contrasena idiomas version imprimir mediciones medidor instalador}"
 for e in "${escenas[@]}"; do
   # La del instalador es la más pesada: va sola, o Wine no llega a tiempo a abrir y dibujar.
   [[ $e == instalador ]] && wait
   rm -rf "${salida:?}/${e:?}"*
   turno 4 1500
   timeout -k 5 90 docker run --rm --init --network none --memory=1500m "${CUIDADO[@]}" --cpus="$(nucleos 2)" --user "$(id -u):$(id -g)" \
-    -e HOME=/tmp/casa -e LC_ALL=C.UTF-8 -e ESCENA="$e" -e WINEDEBUG=-all,warn+seh -v "$dist:/dist:ro" -v "$PWD/dist/Instalar-Pidi-$version.exe:/instalar.exe:ro" -v "$salida:/salida" \
+    -e HOME=/tmp/casa -e LC_ALL=C.UTF-8 -e ESCENA="$e" -e VERSION="$version" -e WINEDEBUG=-all,warn+seh -v "$dist:/dist:ro" -v "$PWD/dist/Instalar-Pidi-$version.exe:/instalar.exe:ro" -v "$salida:/salida" \
     -v "$PWD/tools:/tools:ro" -v "$PWD/muestras/firmas:/firmas:ro" \
     -v "$PWD/.cache/raiz.pem:/etc/ssl/certs/ca-certificates.crt:ro" pidi-probar bash -c '
       mkdir -p $HOME; cp -r /dist /tmp/pidi; cp /instalar.exe /tmp; cd /tmp/pidi

@@ -773,6 +773,12 @@ fn hacer(hwnd: HWND, a: Accion) {
             con_app(|a| a.entrar(clave));
         }
         Accion::Predeterminado => predeterminado::elegir(hwnd),
+        // Se conecta el navegador, y solo si se pide.
+        Accion::VerSiHayNueva => {
+            if dinamico::abrir_direccion(hwnd, textos::pagina_version()).is_err() {
+                decir(hwnd, textos::sin_navegador());
+            }
+        }
         Accion::Cerrar => unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
         Accion::IrAPagina => {
             let campo = barra::campo(hwnd);

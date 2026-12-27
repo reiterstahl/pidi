@@ -49,7 +49,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 
 - Open, read, find, copy, zoom, print, close. That's all.
 - No editing, no accounts, no cloud.
-- Your documents never leave your computer. Pidi only goes online to [confirm a digital signature](#digital-signatures).
+- Your documents never leave your computer. Pidi only goes online to [confirm a digital signature](#digital-signatures). It doesn't look for new versions on its own either: the last line of the menu opens a page that tells you, and your version stays in the browser.
 - Nothing may delay the first page. Not even our own logo.
 
 ## Features
@@ -75,12 +75,12 @@ Scanned documents are images: there is no text to find or copy in them, and Pidi
 
 ## Status
 
-**Version 1.0.0**, for 64-bit Windows 10 or later. It has been tried on a Windows 11 PC, on Windows Server and under Wine.
+**Version 1.0.1**, for 64-bit Windows 10 or later. It has been tried on a Windows 11 PC, on Windows Server and under Wine.
 
 There is no published download yet. [Build it](#build) and you get two:
 
-- **Installer**, `Instalar-Pidi-1.0.0.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it: when the installer finishes, or later with a right-click.
-- **Portable version**, `Pidi-portable-1.0.0.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
+- **Installer**, `Instalar-Pidi-1.0.1.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it: when the installer finishes, or later with a right-click.
+- **Portable version**, `Pidi-portable-1.0.1.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
 
 ## Controls
 

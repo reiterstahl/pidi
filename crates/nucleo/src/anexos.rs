@@ -78,6 +78,31 @@ fn comun(c: u8) -> bool {
     !blanco(c) && !b"()<>[]{}/%".contains(&c)
 }
 
+/// El mismo número siempre escrito igual: `612.0`, `+612` y `612` son el mismo, y al guardar un
+/// sello hay programas que los pasan de una forma a otra. Es exacto, sin redondear. Lo que no sea un
+/// número bien escrito queda como está.
+fn sin_adornos(p: &[u8]) -> Vec<u8> {
+    let (signo, resto) = match p {
+        [b'-', resto @ ..] => (&b"-"[..], resto),
+        [b'+', resto @ ..] => (&b""[..], resto),
+        _ => (&b""[..], p),
+    };
+    let punto = resto.iter().position(|&c| c == b'.').unwrap_or(resto.len());
+    let (entera, decimal) = (&resto[..punto], resto.get(punto + 1..).unwrap_or_default());
+    let mut cifras = entera.iter().chain(decimal);
+    if entera.len() + decimal.len() == 0 || !cifras.all(u8::is_ascii_digit) {
+        return p.to_vec();
+    }
+    let desde = entera.iter().position(|&c| c != b'0').unwrap_or(entera.len());
+    let hasta = decimal.iter().rposition(|&c| c != b'0').map_or(0, |i| i + 1);
+    let entera = if desde == entera.len() { b"0" } else { &entera[desde..] };
+    match (entera, &decimal[..hasta]) {
+        (b"0", b"") => b"0".to_vec(), // tampoco hay un cero negativo
+        (e, b"") => [signo, e].concat(),
+        (e, d) => [signo, e, b".", d].concat(),
+    }
+}
+
 struct Objeto<'a> {
     numero: u32,
     valor: Valor,
@@ -306,7 +331,7 @@ impl<'a> Texto<'a> {
                 self.i = luego;
                 let numero = p.iter().all(|c| c.is_ascii_digit() || b"+-.".contains(c));
                 (numero || matches!(p, b"true" | b"false" | b"null"))
-                    .then(|| Valor::Simple(p.to_vec()))
+                    .then(|| Valor::Simple(sin_adornos(p)))
             }
         }
     }
@@ -1030,6 +1055,34 @@ mod pruebas {
         agregar(&mut d, &[(1, &catalogo)], "");
         agregar(&mut d, &[(5, "<</Title(Contrato)>>")], "");
         assert!(revisar(&d, fin).is_some());
+    }
+
+    #[test]
+    fn un_numero_escrito_de_otra_forma_es_el_mismo() {
+        for (a, b) in [
+            ("612.0", "612"),
+            ("+612", "612"),
+            ("007.50", "7.5"),
+            (".5", "0.5"),
+            ("-.50", "-0.5"),
+            ("-0.0", "0"),
+            ("5.", "5"),
+            ("100", "100"),
+        ] {
+            assert_eq!(sin_adornos(a.as_bytes()), b.as_bytes(), "{a}");
+        }
+        // Lo que no se entiende no se toca.
+        for t in ["", ".", "-", "--5", "1.2.3", "5-3", "true", "null"] {
+            assert_eq!(sin_adornos(t.as_bytes()), t.as_bytes(), "{t}");
+        }
+        let pagina =
+            |m: &str| format!("{PAGINA}/Otro 77 0 R/Annots[8 0 R]>>").replace("[0 0 9 9]", m);
+        for modo in [Clasico, Comprimido, Mixto] {
+            assert!(largo_plazo(&[(3, &pagina("[ 0.0 0.0 9.0 9.00 ]"))], modo), "{modo:?}");
+            for otra in ["[0 0 9 9.01]", "[0 0 9 -9]", "[0 0 9 90]", "[0 0 9 0.9]"] {
+                assert!(!largo_plazo(&[(3, &pagina(otra))], modo), "{modo:?} {otra}");
+            }
+        }
     }
 
     #[test]
