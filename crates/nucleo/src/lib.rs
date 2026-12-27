@@ -7,9 +7,10 @@ pub mod firmas;
 mod fuentes;
 mod motor;
 mod pdfium;
+pub mod texto;
 pub mod tiempos;
 mod trabajador;
 pub mod vista;
 
 pub use motor::{Documento, Fallo, Mapa, Motor};
-pub use trabajador::{Hoja, Impresion, Impresora, Pedido, Respuesta, Trabajador};
+pub use trabajador::{Apertura, Fin, Hoja, Impresion, Impresora, Pedido, Respuesta, Trabajador};

@@ -38,15 +38,15 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "..\arte\instalador.bmp"
 !define MUI_ABORTWARNING
 
-!define MUI_WELCOMEPAGE_TITLE "Instalar Pidi"
-!define MUI_WELCOMEPAGE_TEXT "Un lector de PDF simple y muy rápido.$\r$\n$\r$\nSe instala solo para tu usuario, sin permisos de administrador. Tu lector de siempre sigue siendo el predeterminado hasta que tú lo cambies.$\r$\n$\r$\nTodavía es un prototipo: no pide contraseñas ni busca texto."
+!define MUI_WELCOMEPAGE_TITLE "$(TITULO)"
+!define MUI_WELCOMEPAGE_TEXT "$(BIENVENIDA)"
 
-!define MUI_FINISHPAGE_TITLE "Pidi está listo"
-!define MUI_FINISHPAGE_TEXT "Para probarlo: clic derecho en un PDF, Abrir con, Pidi.$\r$\n$\r$\nSi quieres que todos tus PDF se abran con Pidi, marca la casilla. Se abre la Configuración de Windows para que lo confirmes."
+!define MUI_FINISHPAGE_TITLE "$(LISTO)"
+!define MUI_FINISHPAGE_TEXT "$(FINAL)"
 !define MUI_FINISHPAGE_TEXT_LARGE
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
-!define MUI_FINISHPAGE_RUN_TEXT "Elegir Pidi como lector predeterminado"
+!define MUI_FINISHPAGE_RUN_TEXT "$(ELEGIR)"
 !define MUI_FINISHPAGE_RUN_FUNCTION ElegirPredeterminado
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
 
@@ -56,8 +56,30 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 
-; Solo español, como Pidi por ahora.
+; El de Windows. Con uno que no sea ninguno de los dos, el primero de la lista.
+!insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Spanish"
+!insertmacro MUI_LANGUAGE "SpanishInternational"
+
+!macro FRASE NOMBRE INGLES ESPANOL
+  LangString ${NOMBRE} ${LANG_ENGLISH} "${INGLES}"
+  LangString ${NOMBRE} ${LANG_SPANISH} "${ESPANOL}"
+  LangString ${NOMBRE} ${LANG_SPANISHINTERNATIONAL} "${ESPANOL}"
+!macroend
+!define FRASE "!insertmacro FRASE"
+
+${FRASE} TITULO "Install Pidi" "Instalar Pidi"
+${FRASE} BIENVENIDA "A simple and very fast PDF reader.$\r$\n$\r$\nIt installs for your user only, without administrator permissions. Your usual reader remains the default until you change it." \
+  "Un lector de PDF simple y muy rápido.$\r$\n$\r$\nSe instala solo para tu usuario, sin permisos de administrador. Tu lector de siempre sigue siendo el predeterminado hasta que tú lo cambies."
+${FRASE} LISTO "Pidi is ready" "Pidi está listo"
+${FRASE} FINAL "To try it: right-click a PDF, Open with, Pidi.$\r$\n$\r$\nIf you want all your PDFs to open with Pidi, check the box. Windows Settings will open so you can confirm it." \
+  "Para probarlo: clic derecho en un PDF, Abrir con, Pidi.$\r$\n$\r$\nSi quieres que todos tus PDF se abran con Pidi, marca la casilla. Se abre la Configuración de Windows para que lo confirmes."
+${FRASE} ELEGIR "Choose Pidi as the default reader" "Elegir Pidi como lector predeterminado"
+${FRASE} ABIERTO "Pidi is open and will be closed to continue." "Pidi está abierto y se va a cerrar para continuar."
+${FRASE} SIGUE_ABIERTO "Pidi is still open. Close it and try again." "Pidi sigue abierto. Ciérralo y prueba de nuevo."
+${FRASE} NECESITA "Pidi needs 64-bit Windows 10 or later." "Pidi necesita Windows 10 o posterior, de 64 bits."
+${FRASE} DOCUMENTO "PDF document" "Documento PDF"
+${FRASE} DESCRIPCION "A simple and very fast PDF reader." "Lector de PDF simple y muy rápido."
 
 ; --- Ayudas --------------------------------------------------------------------------------------
 
@@ -71,7 +93,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !macro CERRAR_PIDI
   FindWindow $0 "Pidi"
   ${If} $0 P<> 0
-    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "Pidi está abierto y se va a cerrar para continuar." /SD IDOK IDOK +2
+    MessageBox MB_OKCANCEL|MB_ICONINFORMATION "$(ABIERTO)" /SD IDOK IDOK +2
     Abort
     ${For} $1 1 40
       FindWindow $0 "Pidi"
@@ -87,7 +109,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
       Sleep 50
     ${Next}
     ${If} $0 P<> 0
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Pidi sigue abierto. Ciérralo y prueba de nuevo." /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(SIGUE_ABIERTO)" /SD IDOK
       Abort
     ${EndIf}
   ${EndIf}
@@ -104,7 +126,7 @@ Section "Pidi"
   WriteUninstaller "$INSTDIR\Desinstalar.exe"
   CreateShortcut "$SMPROGRAMS\Pidi.lnk" "$INSTDIR\pidi.exe"
 
-  WriteRegStr HKCU "${CLASES}\Pidi.PDF" "" "Documento PDF"
+  WriteRegStr HKCU "${CLASES}\Pidi.PDF" "" "$(DOCUMENTO)"
   WriteRegStr HKCU "${CLASES}\Pidi.PDF\DefaultIcon" "" "$INSTDIR\pidi.exe,0"
   WriteRegStr HKCU "${CLASES}\Pidi.PDF\shell\open\command" "" '"$INSTDIR\pidi.exe" "%1"'
   WriteRegStr HKCU "${CLASES}\.pdf\OpenWithProgids" "Pidi.PDF" ""
@@ -113,7 +135,7 @@ Section "Pidi"
   WriteRegStr HKCU "${CLASES}\Applications\pidi.exe\shell\open\command" "" '"$INSTDIR\pidi.exe" "%1"'
   WriteRegStr HKCU "Software\Pidi" "Carpeta" "$INSTDIR"
   WriteRegStr HKCU "Software\Pidi\Capabilities" "ApplicationName" "Pidi"
-  WriteRegStr HKCU "Software\Pidi\Capabilities" "ApplicationDescription" "Lector de PDF simple y muy rápido."
+  WriteRegStr HKCU "Software\Pidi\Capabilities" "ApplicationDescription" "$(DESCRIPCION)"
   WriteRegStr HKCU "Software\Pidi\Capabilities" "ApplicationIcon" "$INSTDIR\pidi.exe,0"
   WriteRegStr HKCU "Software\Pidi\Capabilities\FileAssociations" ".pdf" "Pidi.PDF"
   WriteRegStr HKCU "Software\RegisteredApplications" "Pidi" "Software\Pidi\Capabilities"
@@ -135,7 +157,7 @@ SectionEnd
 Function .onInit
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
-    MessageBox MB_OK|MB_ICONSTOP "Pidi necesita Windows 10 o posterior, de 64 bits." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "$(NECESITA)" /SD IDOK
     Abort
   ${EndIf}
 FunctionEnd

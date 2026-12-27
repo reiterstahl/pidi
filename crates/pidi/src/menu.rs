@@ -2,7 +2,7 @@
 
 use crate::app::Accion;
 use crate::preferencias::Preferencias;
-use crate::textos;
+use crate::{predeterminado, textos};
 use pidi_nucleo::vista::Presentacion;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -16,12 +16,19 @@ const PRESENTACIONES: [Presentacion; 4] = [
     Presentacion { continua: true, doble: true },
 ];
 
+/// Lo que decide qué renglones se pueden elegir.
+pub struct Situacion {
+    pub hay_documento: bool,
+    pub hay_seleccion: bool,
+    pub gustos: Preferencias,
+}
+
 /// Atiende mensajes hasta que se elige algo, así que debe llamarse con `App` libre.
-pub fn elegir(hwnd: HWND, donde: POINT, hay_documento: bool, p: &Preferencias) -> Option<Accion> {
+pub fn elegir(hwnd: HWND, donde: POINT, s: &Situacion) -> Option<Accion> {
     let mut acciones = Vec::new();
     unsafe {
         let menu = CreatePopupMenu().ok()?;
-        let elegido = armar(menu, hay_documento, p, &mut acciones).map(|()| {
+        let elegido = armar(menu, s, &mut acciones).map(|()| {
             let opciones = TPM_RETURNCMD | TPM_RIGHTBUTTON;
             TrackPopupMenu(menu, opciones, donde.x, donde.y, None, hwnd, None).0 as usize
         });
@@ -31,30 +38,45 @@ pub fn elegir(hwnd: HWND, donde: POINT, hay_documento: bool, p: &Preferencias) -
 }
 
 /// El número de cada renglón es su lugar en `acciones`, contando desde 1.
-fn armar(m: HMENU, hay: bool, p: &Preferencias, acciones: &mut Vec<Accion>) -> Result<()> {
+fn armar(m: HMENU, s: &Situacion, acciones: &mut Vec<Accion>) -> Result<()> {
+    let (hay, p) = (s.hay_documento, &s.gustos);
     let mut renglon = |texto: &str, activo: bool, a: Accion| {
         acciones.push(a);
         let modo = if activo { MF_ENABLED } else { MF_GRAYED };
-        unsafe { AppendMenuW(m, MF_STRING | modo, acciones.len(), &HSTRING::from(texto)) }
+        unsafe { AppendMenuW(m, MF_STRING | modo, acciones.len(), &HSTRING::from(texto))? };
+        Result::Ok(acciones.len() as u32)
     };
     let separar = || unsafe { AppendMenuW(m, MF_SEPARATOR, 0, w!("")) };
-    renglon(textos::MENU_ABRIR, true, Accion::Abrir)?;
-    renglon(textos::MENU_IMPRIMIR, hay, Accion::Imprimir)?;
+    renglon(textos::menu_abrir(), true, Accion::Abrir)?;
+    renglon(textos::menu_imprimir(), hay, Accion::Imprimir)?;
+    renglon(textos::menu_buscar(), hay, Accion::Buscar)?;
     separar()?;
-    for (texto, p) in textos::PRESENTACIONES.into_iter().zip(PRESENTACIONES) {
-        renglon(texto, true, Accion::Presentar(p))?;
+    renglon(textos::menu_copiar(), s.hay_seleccion, Accion::Copiar)?;
+    renglon(textos::menu_todo(), hay, Accion::SeleccionarTodo)?;
+    separar()?;
+    let mut lugares = [0; 4];
+    for ((texto, p), n) in
+        textos::presentaciones().into_iter().zip(PRESENTACIONES).zip(&mut lugares)
+    {
+        *n = renglon(texto, true, Accion::Presentar(p))?;
     }
     if let Some(i) = PRESENTACIONES.iter().position(|o| *o == p.presentacion) {
         let marcado = MF_BYCOMMAND.0;
-        unsafe { CheckMenuRadioItem(m, 3, 6, 3 + i as u32, marcado)? };
+        unsafe { CheckMenuRadioItem(m, lugares[0], lugares[3], lugares[i], marcado)? };
     }
     separar()?;
-    renglon(textos::MENU_SUAVE, true, Accion::AlternarSuave)?;
-    renglon(textos::MENU_EFECTO, true, Accion::AlternarEfecto)?;
-    for (numero, si) in [(7, p.suave), (8, p.efecto)] {
+    for (texto, si, a) in [
+        (textos::menu_suave(), p.suave, Accion::AlternarSuave),
+        (textos::menu_efecto(), p.efecto, Accion::AlternarEfecto),
+    ] {
+        let n = renglon(texto, true, a)?;
         let modo = if si { MF_CHECKED } else { MF_UNCHECKED };
-        unsafe { CheckMenuItem(m, numero, (MF_BYCOMMAND | modo).0) };
+        unsafe { CheckMenuItem(m, n, (MF_BYCOMMAND | modo).0) };
     }
     separar()?;
-    renglon(textos::MENU_CERRAR, true, Accion::Cerrar)
+    if predeterminado::falta() {
+        renglon(textos::menu_predeterminado(), true, Accion::Predeterminado)?;
+    }
+    renglon(textos::menu_cerrar(), true, Accion::Cerrar)?;
+    Ok(())
 }

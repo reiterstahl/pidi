@@ -5,16 +5,33 @@
 
 use crate::firmas::Firma;
 use crate::motor::{Documento, Fallo, Mapa, Motor};
+use crate::texto::{Lugar, Plegado, Texto};
 use crate::tiempos::marcar;
 use crate::vista::{Ajuste, Area, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes};
 use std::collections::VecDeque;
 use std::ffi::c_void;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// De cuántas páginas para cada lado se informa el tamaño.
 const CERCA: usize = 24;
+/// Cuántas letras se recuerdan para que la búsqueda siguiente sea inmediata: unos 64 MB.
+const LETRAS_RECORDADAS: usize = 8 << 20;
+
+/// Un documento por abrir. La contraseña no se guarda ni se anota en ningún lado.
+#[derive(Clone)]
+pub struct Apertura {
+    pub ruta: PathBuf,
+    pub clave: Option<String>,
+}
+
+impl From<PathBuf> for Apertura {
+    fn from(ruta: PathBuf) -> Self {
+        Self { ruta, clave: None }
+    }
+}
 
 /// Qué mostrar. El hilo conoce el tamaño de cada hoja y decide dónde va cada una.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,7 +66,7 @@ impl Pedido {
 /// Páginas que esperan para salir por una impresora.
 pub struct Impresion {
     /// Se abre aparte: así se puede pasar a otro documento mientras sale.
-    pub ruta: PathBuf,
+    pub documento: Apertura,
     pub paginas: Vec<usize>,
     pub impresora: Box<dyn Impresora>,
 }
@@ -75,6 +92,7 @@ pub enum Respuesta {
         paginas: usize,
         firmado: bool,
         imprimible: bool,
+        copiable: bool,
     },
     /// Dónde va la página pedida, y cuánto miden las que tiene cerca.
     Lugar {
@@ -95,6 +113,25 @@ pub enum Respuesta {
         firmas: Vec<Firma>,
         archivo: std::io::Result<std::fs::File>,
     },
+    /// El texto de una página que se ve.
+    Texto {
+        turno: u64,
+        pagina: usize,
+        texto: Texto,
+    },
+    /// Dónde está lo buscado en una página. Al terminar llega una más, con `fin`.
+    Hallado {
+        turno: u64,
+        busqueda: u64,
+        pagina: usize,
+        letras: Vec<Range<usize>>,
+        fin: Option<Fin>,
+    },
+    /// El texto elegido, listo para copiar.
+    Copia {
+        turno: u64,
+        texto: String,
+    },
     Fallo {
         turno: u64,
         fallo: Fallo,
@@ -105,6 +142,13 @@ pub enum Respuesta {
     },
 }
 
+/// Cómo terminó una búsqueda.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fin {
+    /// Un documento escaneado no tiene: no es que no se haya encontrado.
+    pub hay_texto: bool,
+}
+
 impl Respuesta {
     pub fn turno(&self) -> u64 {
         match self {
@@ -112,6 +156,9 @@ impl Respuesta {
             | Self::Lugar { turno, .. }
             | Self::Pagina { turno, .. }
             | Self::Firmas { turno, .. }
+            | Self::Texto { turno, .. }
+            | Self::Hallado { turno, .. }
+            | Self::Copia { turno, .. }
             | Self::Fallo { turno, .. } => *turno,
             Self::Impresa { .. } => u64::MAX,
         }
@@ -120,12 +167,39 @@ impl Respuesta {
 
 #[derive(Default)]
 struct Pendiente {
-    abrir: Option<PathBuf>,
+    abrir: Option<Apertura>,
     pintar: Option<Pedido>,
+    /// Las páginas de las que se quiere el texto.
+    textos: VecDeque<usize>,
+    copiar: Option<Range<Lugar>>,
+    /// Una búsqueda nueva, o dejar la que hay.
+    buscar: Option<Option<Busqueda>>,
     imprimir: VecDeque<Impresion>,
     /// Contando la que está saliendo.
     impresiones: usize,
     fin: bool,
+}
+
+impl Pendiente {
+    /// Si no hay nada que mostrar. Eso va siempre antes que todo lo demás.
+    fn sin_apuro(&self) -> bool {
+        self.abrir.is_none() && self.pintar.is_none()
+    }
+
+    fn quieto(&self) -> bool {
+        self.sin_apuro()
+            && self.textos.is_empty()
+            && self.copiar.is_none()
+            && self.buscar.is_none()
+            && self.imprimir.is_empty()
+    }
+}
+
+struct Busqueda {
+    numero: u64,
+    que: String,
+    /// Se empieza por la página que se está leyendo, y se da la vuelta.
+    desde: usize,
 }
 
 #[derive(Default)]
@@ -156,10 +230,13 @@ impl Trabajador {
     }
 
     /// Cambia de documento y pide su primera página. Devuelve el turno de las respuestas.
-    pub fn abrir(&self, ruta: PathBuf, pedido: Pedido) -> u64 {
+    pub fn abrir(&self, documento: impl Into<Apertura>, pedido: Pedido) -> u64 {
         self.encargar(|p| {
-            p.abrir = Some(ruta);
+            p.abrir = Some(documento.into());
             p.pintar = Some(pedido);
+            // Lo que faltaba del anterior ya no interesa.
+            p.textos.clear();
+            (p.copiar, p.buscar) = (None, None);
         })
     }
 
@@ -168,11 +245,35 @@ impl Trabajador {
         self.encargar(|p| p.pintar = Some(pedido))
     }
 
+    /// Pide el texto de esas páginas. Reemplaza a lo que se haya pedido antes.
+    pub fn textos(&self, paginas: impl IntoIterator<Item = usize>) {
+        self.agregar(|p| p.textos = paginas.into_iter().collect());
+    }
+
+    pub fn copiar(&self, que: Range<Lugar>) {
+        self.agregar(|p| p.copiar = Some(que));
+    }
+
+    /// Busca en todo el documento, empezando por una página. Reemplaza a la búsqueda anterior.
+    pub fn buscar(&self, numero: u64, que: &str, desde: usize) {
+        self.agregar(|p| p.buscar = Some(Some(Busqueda { numero, que: que.into(), desde })));
+    }
+
+    pub fn dejar_de_buscar(&self) {
+        self.agregar(|p| p.buscar = Some(None));
+    }
+
     /// Lo manda página por página, sin demorar lo que se está leyendo.
     pub fn imprimir(&self, i: Impresion) {
-        let mut p = self.mesa.pendiente.lock().unwrap();
-        p.impresiones += 1;
-        p.imprimir.push_back(i);
+        self.agregar(|p| {
+            p.impresiones += 1;
+            p.imprimir.push_back(i);
+        });
+    }
+
+    /// Algo que no cambia lo que se está mostrando.
+    fn agregar(&self, cambio: impl FnOnce(&mut Pendiente)) {
+        cambio(&mut self.mesa.pendiente.lock().unwrap());
         self.mesa.hay.notify_all();
     }
 
@@ -207,49 +308,108 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
     // Lo entregado hace poco, y el último pedido que había en ese momento.
     let mut entregado: Vec<(u64, Pieza)> = Vec::new();
     let mut imprimiendo: Option<Saliendo> = None;
+    let mut buscando: Option<Buscando> = None;
+    let mut copiando: Option<Copiando> = None;
+    let mut recordado = Recordado::default();
     loop {
-        let (abrir, pintar, turno, imprimir) = {
+        let (abrir, pintar, turno, tarea) = {
             let mut p = mesa.pendiente.lock().unwrap();
-            let quieto =
-                |p: &Pendiente| p.abrir.is_none() && p.pintar.is_none() && p.imprimir.is_empty();
-            while !p.fin && imprimiendo.is_none() && quieto(&p) {
+            let ocupado = imprimiendo.is_some() || buscando.is_some() || copiando.is_some();
+            while !p.fin && !ocupado && p.quieto() {
                 p = mesa.hay.wait(p).unwrap();
             }
             if p.fin {
                 return;
             }
-            // Lo que se está leyendo va primero.
-            let toca = p.abrir.is_none() && p.pintar.is_none();
-            let nueva = if toca && imprimiendo.is_none() { p.imprimir.pop_front() } else { None };
+            // Si hay algo por abrir, lo buscado es de ese documento: tiene que esperarlo.
+            if p.sin_apuro() {
+                if let Some(b) = p.buscar.take() {
+                    buscando = b.map(Buscando::nueva);
+                }
+                if let Some(c) = p.copiar.take() {
+                    copiando = Some(Copiando { que: c, texto: String::new() });
+                }
+            }
+            // Lo que se está leyendo va primero. De lo demás, un paso por vuelta.
+            let tarea = if !p.sin_apuro() {
+                Tarea::Leer
+            } else if let Some(n) = p.textos.pop_front() {
+                Tarea::Texto(n)
+            } else if copiando.is_some() {
+                Tarea::Copiar
+            } else if buscando.is_some() {
+                Tarea::Buscar
+            } else if imprimiendo.is_some() {
+                Tarea::Imprimir(None)
+            } else if let Some(i) = p.imprimir.pop_front() {
+                Tarea::Imprimir(Some(i))
+            } else {
+                continue;
+            };
             let turno = mesa.turno.load(Ordering::SeqCst);
-            (p.abrir.take(), p.pintar.take(), turno, toca.then_some(nueva))
+            (p.abrir.take(), p.pintar.take(), turno, tarea)
         };
-        if let Some(nueva) = imprimir {
-            if let Some(i) = nueva {
-                imprimiendo = Some(Saliendo::nueva(motor.as_ref().ok(), i));
+        match tarea {
+            Tarea::Leer => {}
+            Tarea::Texto(pagina) => {
+                if let Some(texto) = abierto.as_mut().and_then(|d| d.texto(pagina).ok()) {
+                    avisar(Respuesta::Texto { turno, pagina, texto });
+                }
+                continue;
             }
-            if let Some(s) = &mut imprimiendo
-                && let Some(bien) = s.otra()
-            {
-                imprimiendo.take().unwrap().impresora.cerrar(bien);
-                mesa.pendiente.lock().unwrap().impresiones -= 1;
-                mesa.hay.notify_all();
-                avisar(Respuesta::Impresa { bien });
+            Tarea::Copiar => {
+                let c = copiando.as_mut().unwrap();
+                if abierto.as_mut().is_none_or(|d| c.otra(d)) {
+                    let texto = copiando.take().unwrap().texto;
+                    avisar(Respuesta::Copia { turno, texto });
+                }
+                continue;
             }
-            continue;
+            Tarea::Buscar => {
+                let b = buscando.as_mut().unwrap();
+                let Some(d) = &mut abierto else {
+                    buscando = None;
+                    continue;
+                };
+                let (busqueda, (pagina, letras, fin)) = (b.numero, b.otra(d, &mut recordado));
+                if fin.is_some() {
+                    buscando = None;
+                }
+                if fin.is_some() || !letras.is_empty() {
+                    avisar(Respuesta::Hallado { turno, busqueda, pagina, letras, fin });
+                }
+                continue;
+            }
+            Tarea::Imprimir(nueva) => {
+                if let Some(i) = nueva {
+                    imprimiendo = Some(Saliendo::nueva(motor.as_ref().ok(), i));
+                }
+                if let Some(s) = &mut imprimiendo
+                    && let Some(bien) = s.otra()
+                {
+                    imprimiendo.take().unwrap().impresora.cerrar(bien);
+                    mesa.pendiente.lock().unwrap().impresiones -= 1;
+                    mesa.hay.notify_all();
+                    avisar(Respuesta::Impresa { bien });
+                }
+                continue;
+            }
         }
         let mut recien_abierto = false;
-        if let Some(ruta) = abrir {
+        if let Some(Apertura { ruta, clave }) = abrir {
             // Primero se cierra el anterior: nunca hay dos en memoria.
             abierto = None;
+            (buscando, copiando, recordado) = (None, None, Recordado::default());
             entregado.clear();
             marcar("documento_inicio");
-            match motor.as_ref().map_err(Clone::clone).and_then(|m| m.abrir(&ruta)) {
+            let motor = motor.as_ref().map_err(Clone::clone);
+            match motor.and_then(|m| m.abrir(&ruta, clave.as_deref())) {
                 Ok(d) => {
                     marcar("documento_abierto");
                     let firmado = d.firmado();
-                    let (paginas, imprimible) = (d.paginas(), d.imprimible());
-                    avisar(Respuesta::Abierto { turno, paginas, firmado, imprimible });
+                    let (paginas, imprimible, copiable) =
+                        (d.paginas(), d.imprimible(), d.copiable());
+                    avisar(Respuesta::Abierto { turno, paginas, firmado, imprimible, copiable });
                     recien_abierto = true;
                     abierto = Some(d);
                 }
@@ -272,6 +432,99 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
     }
 }
 
+enum Tarea {
+    /// Abrir o dibujar.
+    Leer,
+    Texto(usize),
+    Copiar,
+    Buscar,
+    /// Otra página de lo que está saliendo, o empezar con esto.
+    Imprimir(Option<Impresion>),
+}
+
+/// El texto ya leído de cada página, listo para buscar otra vez.
+#[derive(Default)]
+struct Recordado {
+    paginas: Vec<Option<Plegado>>,
+    letras: usize,
+}
+
+impl Recordado {
+    /// Usa el texto de una página, que se lee si no se recuerda.
+    fn con<R>(&mut self, d: &mut Documento, n: usize, f: impl FnOnce(&Plegado) -> R) -> R {
+        self.paginas.resize_with(d.paginas(), || None);
+        if let Some(p) = &self.paginas[n] {
+            return f(p);
+        }
+        // Una página dañada es como una sin texto.
+        let p = d.texto(n).map(|t| t.plegar()).unwrap_or_default();
+        let r = f(&p);
+        if self.letras + p.largo() <= LETRAS_RECORDADAS {
+            self.letras += p.largo();
+            self.paginas[n] = Some(p);
+        }
+        r
+    }
+}
+
+struct Buscando {
+    numero: u64,
+    que: Plegado,
+    desde: usize,
+    revisadas: usize,
+    hay_texto: bool,
+}
+
+impl Buscando {
+    fn nueva(b: Busqueda) -> Self {
+        let que = Plegado::de(&b.que);
+        Self { numero: b.numero, que, desde: b.desde, revisadas: 0, hay_texto: false }
+    }
+
+    /// Busca en una página más.
+    fn otra(
+        &mut self,
+        d: &mut Documento,
+        recordado: &mut Recordado,
+    ) -> (usize, Vec<Range<usize>>, Option<Fin>) {
+        let paginas = d.paginas();
+        let n = (self.desde.min(paginas - 1) + self.revisadas) % paginas;
+        let letras = recordado.con(d, n, |p| {
+            self.hay_texto |= !p.en_blanco();
+            if self.que.en_blanco() { vec![] } else { p.buscar(&self.que) }
+        });
+        self.revisadas += 1;
+        let fin = (self.revisadas == paginas).then_some(Fin { hay_texto: self.hay_texto });
+        (n, letras, fin)
+    }
+}
+
+struct Copiando {
+    /// Lo que falta.
+    que: Range<Lugar>,
+    texto: String,
+}
+
+impl Copiando {
+    /// Agrega una página. Devuelve si era la última.
+    fn otra(&mut self, d: &mut Documento) -> bool {
+        let (n, desde) = self.que.start;
+        let ultima = self.que.end.0.min(d.paginas() - 1);
+        if n > ultima {
+            return true;
+        }
+        if let Ok(t) = d.texto(n) {
+            let hasta = if n == self.que.end.0 { self.que.end.1 } else { t.largo() };
+            self.texto.push_str(&t.copiar(desde..hasta));
+        }
+        if n < ultima && !self.texto.is_empty() && !self.texto.ends_with('\n') {
+            self.texto.push_str("\r\n");
+        }
+        self.que.start = (n + 1, 0);
+        n == ultima
+    }
+}
+
 struct Saliendo {
     documento: Option<Documento>,
     paginas: std::vec::IntoIter<usize>,
@@ -283,7 +536,8 @@ impl Saliendo {
         // En el papel no se puede corregir una fuente después: se empieza con todas a mano.
         motor.inspect(|m| m.listar_fuentes());
         Self {
-            documento: motor.and_then(|m| m.abrir(&i.ruta).ok()),
+            documento: motor
+                .and_then(|m| m.abrir(&i.documento.ruta, i.documento.clave.as_deref()).ok()),
             paginas: i.paginas.into_iter(),
             impresora: i.impresora,
         }

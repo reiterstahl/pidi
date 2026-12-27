@@ -1,6 +1,7 @@
 //! Lo que se está viendo y cómo responde a cada acción. No espera nunca a PDFium.
 
 use crate::barra::{self, Barra, Estado};
+use crate::buscador;
 use crate::firmas::Firmante;
 use crate::preferencias::{self, Preferencias};
 use crate::tema::{self, PAPEL, Tono};
@@ -10,7 +11,7 @@ use pidi_nucleo::firmas::{Dictamen, Estado as Firma};
 use pidi_nucleo::vista::{
     self, Ajuste, Area, Disposicion, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes,
 };
-use pidi_nucleo::{Fallo, Impresion, Impresora, Mapa, Pedido, Respuesta, Trabajador};
+use pidi_nucleo::{Apertura, Fallo, Impresion, Impresora, Mapa, Pedido, Respuesta, Trabajador};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -19,6 +20,9 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::HSTRING;
+
+mod texto;
+pub use texto::{Copia, Unidad};
 
 /// Después de este rato sin respuesta, la página anterior deja de mostrarse.
 const ESPERA_MS: u32 = 150;
@@ -44,6 +48,17 @@ pub enum Accion {
     Presentar(Presentacion),
     AlternarSuave,
     AlternarEfecto,
+    Predeterminado,
+    Copiar,
+    SeleccionarTodo,
+    Buscar,
+    DejarDeBuscar,
+    HallazgoSiguiente,
+    HallazgoAnterior,
+    /// Probar con la contraseña que se escribió.
+    Entrar,
+    /// Escape: deja lo que se esté haciendo.
+    Soltar,
     Anterior,
     Siguiente,
     Primera,
@@ -62,12 +77,13 @@ pub enum Accion {
 }
 
 struct Abierto {
-    ruta: PathBuf,
+    apertura: Apertura,
     nombre: String,
     /// Cero mientras no se sepa.
     paginas: usize,
     pagina: usize,
     imprimible: bool,
+    copiable: bool,
     ajuste: Ajuste,
     /// Tamaño de las páginas que ya se conocen.
     hojas: HashMap<usize, (f32, f32)>,
@@ -102,6 +118,9 @@ pub struct App {
     /// Lo que dice la franja, si el documento trae una firma.
     firma: Option<barra::Firma>,
     doc: Option<Abierto>,
+    /// El que espera su contraseña.
+    cerrado: Option<PathBuf>,
+    letras: texto::Letras,
     laminas: Vec<Lamina>,
     mostrado: Option<Mostrado>,
     /// Lo pedido todavía no está: mientras tanto se sigue viendo lo de antes.
@@ -160,6 +179,8 @@ impl App {
             area,
             firma: None,
             doc: None,
+            cerrado: None,
+            letras: Default::default(),
             laminas: vec![],
             mostrado: None,
             esperando: false,
@@ -174,23 +195,26 @@ impl App {
             reloj: Instant::now(),
         };
         if let Some((ruta, turno)) = abierto {
-            app.empezar(ruta, turno);
+            app.empezar(ruta.into(), turno);
         }
         app
     }
 
-    fn empezar(&mut self, ruta: PathBuf, turno: u64) {
+    fn empezar(&mut self, apertura: Apertura, turno: u64) {
         (self.turno, self.apertura) = (turno, turno);
         self.frenar();
         self.decir_firma(None);
-        let nombre = nombre_de(&ruta);
+        self.olvidar_texto();
+        self.cerrado = None;
+        let nombre = nombre_de(&apertura.ruta);
         self.titular(&nombre);
         self.doc = Some(Abierto {
-            ruta,
+            apertura,
             nombre,
             paginas: 0,
             pagina: 0,
             imprimible: false,
+            copiable: false,
             ajuste: Ajuste::Legible,
             hojas: HashMap::new(),
             malas: HashSet::new(),
@@ -202,12 +226,21 @@ impl App {
 
     pub fn abrir(&mut self, ruta: PathBuf) {
         // Absoluta: la carpeta de trabajo puede cambiar.
-        let ruta = std::path::absolute(&ruta).unwrap_or(ruta);
-        let turno = self
-            .trabajador
-            .abrir(ruta.clone(), primer_pedido(self.libre, self.gustos.presentacion));
-        self.empezar(ruta, turno);
+        self.abrir_con(std::path::absolute(&ruta).unwrap_or(ruta).into());
+    }
+
+    fn abrir_con(&mut self, a: Apertura) {
+        let pedido = primer_pedido(self.libre, self.gustos.presentacion);
+        let turno = self.trabajador.abrir(a.clone(), pedido);
+        self.empezar(a, turno);
         self.actualizar();
+    }
+
+    /// Prueba otra vez con el que pidió contraseña.
+    pub fn entrar(&mut self, clave: String) {
+        if let Some(ruta) = self.cerrado.take() {
+            self.abrir_con(Apertura { ruta, clave: Some(clave) });
+        }
     }
 
     /// Cambia la franja de la firma y le hace lugar.
@@ -218,10 +251,15 @@ impl App {
         barra::decir_firma(self.firma.clone());
         if self.barra.is_some() {
             barra::poner_franja(self.hwnd, self.area.ancho as i32, self.area.ppp);
+            self.colocar_buscador();
         }
         if cambia || self.firma.is_some() {
             self.repintar();
         }
+    }
+
+    pub fn colocar_buscador(&self) {
+        buscador::colocar(self.hwnd, self.area.ancho as i32, self.arriba(), self.area.ppp);
     }
 
     fn area_libre(&self) -> Area {
@@ -262,7 +300,7 @@ impl App {
     }
 
     pub fn dar_bienvenida(&mut self) {
-        self.avisar(Some(textos::BIENVENIDA));
+        self.avisar(Some(textos::bienvenida()));
     }
 
     fn titular(&self, nombre: &str) {
@@ -297,6 +335,8 @@ impl App {
             }),
             None => self.laminas.clear(),
         }
+        self.soltar_textos();
+        self.pedir_textos();
         self.repintar_hojas();
     }
 
@@ -328,6 +368,7 @@ impl App {
             let (ancho, ppp) = (self.libre.ancho as i32, self.libre.ppp);
             self.barra = Some(Barra::nueva(self.hwnd, ancho, ppp, self.estado()));
             barra::poner_franja(self.hwnd, ancho, ppp);
+            self.pedir_textos();
         }
     }
 
@@ -336,6 +377,7 @@ impl App {
         if let Some(b) = &self.barra {
             b.colocar(ancho, ppp);
             barra::colocar_franja(self.hwnd, ancho, ppp);
+            self.colocar_buscador();
         }
         barra::colocar_aviso(self.hwnd, ancho, self.libre.alto as i32 + barra::alto(ppp), ppp);
     }
@@ -457,19 +499,21 @@ impl App {
         // Lo que se pidió antes de lo último ya no interesa, salvo saber que el documento abrió y lo
         // que alcanzó a dibujarse.
         match r {
-            Respuesta::Abierto { turno, paginas, firmado, imprimible }
+            Respuesta::Abierto { turno, paginas, firmado, imprimible, copiable }
                 if turno >= self.apertura =>
             {
                 self.decir_firma(firmado.then(|| barra::Firma {
                     tono: Tono::Neutro,
-                    texto: textos::COMPROBANDO.into(),
+                    texto: textos::comprobando().into(),
                     detalle: String::new(),
                     firmantes: Rc::default(),
                 }));
                 if let Some(d) = &mut self.doc {
-                    (d.paginas, d.imprimible) = (paginas, imprimible);
+                    (d.paginas, d.imprimible, d.copiable) = (paginas, imprimible, copiable);
                 }
                 self.avisar(None);
+                // Con el panel abierto, lo buscado se busca también acá.
+                self.mandar_a_buscar();
                 self.actualizar();
             }
             Respuesta::Lugar { turno, encuadre, hojas, .. } if turno >= self.apertura => {
@@ -505,6 +549,18 @@ impl App {
                     self.repintar_hojas();
                 }
                 return !self.esperando;
+            }
+            Respuesta::Texto { turno, pagina, texto } if turno >= self.apertura => {
+                self.llego_texto(pagina, texto)
+            }
+            Respuesta::Hallado { turno, busqueda, pagina, letras, fin }
+                if turno >= self.apertura =>
+            {
+                self.hallar(busqueda, pagina, letras, fin)
+            }
+            Respuesta::Fallo { turno, fallo: Fallo::Protegido } if turno >= self.apertura => {
+                self.pedir_clave();
+                return true;
             }
             Respuesta::Fallo { turno, fallo: fallo @ Fallo::Pagina(_) } if turno == self.turno => {
                 self.fallar(&fallo);
@@ -554,8 +610,19 @@ impl App {
         }
     }
 
+    fn pedir_clave(&mut self) {
+        let Some(Abierto { apertura, .. }) = self.doc.take() else { return };
+        self.cerrado = Some(apertura.ruta);
+        self.decir_firma(None);
+        self.mostrar();
+        barra::pedir_clave(self.hwnd, true);
+        self.avisar(Some(textos::pedir_clave(apertura.clave.is_some())));
+        self.actualizar();
+    }
+
     fn fallar(&mut self, f: &Fallo) {
-        let nombre = self.doc.as_ref().map_or("el archivo", |d| &d.nombre);
+        barra::pedir_clave(self.hwnd, false);
+        let nombre = self.doc.as_ref().map_or(textos::el_archivo(), |d| &d.nombre);
         let (titulo, detalle) = textos::fallo(f, nombre);
         if let Some(d) = &mut self.doc {
             d.lugar = None;
@@ -569,6 +636,8 @@ impl App {
         if aviso.is_some() {
             self.acomodar();
             self.repintar();
+        } else {
+            barra::pedir_clave(self.hwnd, false);
         }
     }
 
@@ -621,6 +690,9 @@ impl App {
                 self.gustos.efecto ^= true;
                 return preferencias::guardar(&self.gustos);
             }
+            Accion::SeleccionarTodo => return self.seleccionar_todo(),
+            Accion::HallazgoSiguiente => return self.otro_hallazgo(true),
+            Accion::HallazgoAnterior => return self.otro_hallazgo(false),
             _ => {}
         }
         let Some(d) = &self.doc else { return };
@@ -652,14 +724,8 @@ impl App {
             Accion::TamanoReal => self.ampliar(1.0, None),
             Accion::Ancho => self.ajustar(Ajuste::Ancho),
             Accion::Pagina => self.ajustar(Ajuste::Pagina),
-            Accion::Abrir
-            | Accion::Cerrar
-            | Accion::IrAPagina
-            | Accion::Certificado
-            | Accion::Imprimir
-            | Accion::Presentar(_)
-            | Accion::AlternarSuave
-            | Accion::AlternarEfecto => {}
+            // Lo demás ya se atendió antes, o lo hace la ventana.
+            _ => {}
         }
     }
 
@@ -913,7 +979,8 @@ impl App {
     pub fn imprimir(&self, paginas: Vec<usize>, impresora: Box<dyn Impresora>) {
         match &self.doc {
             Some(d) => {
-                self.trabajador.imprimir(Impresion { ruta: d.ruta.clone(), paginas, impresora })
+                let documento = d.apertura.clone();
+                self.trabajador.imprimir(Impresion { documento, paginas, impresora })
             }
             None => impresora.cerrar(false),
         }
@@ -944,6 +1011,14 @@ impl App {
                 for p in &m.lugar.puestos {
                     let suya = |l: &&Lamina| l.apertura == m.apertura && l.pieza.pagina == p.pagina;
                     if let Some(l) = self.laminas.iter().find(suya) {
+                        let marcas = self.marcas(p.pagina).into_iter().filter(|_| {
+                            // El documento anterior se sigue viendo hasta que llega el nuevo.
+                            m.apertura == self.apertura
+                        });
+                        for l in marcas.filter_map(|(c, color)| texto::resaltar(l, &c, color)) {
+                            let (x, y, w, h) = pintar_mapa(dc, &l, &p.lugar, arriba);
+                            ExcludeClipRect(dc, x, y, x + w, y + h);
+                        }
                         let (x, y, w, h) = pintar_mapa(dc, l, &p.lugar, arriba);
                         ExcludeClipRect(dc, x, y, x + w, y + h);
                     }
@@ -962,6 +1037,9 @@ impl App {
                     ExcludeClipRect(dc, hoja.left, hoja.top, hoja.right, hoja.bottom);
                 }
                 _ = DeleteObject(papel.into());
+            }
+            if let Some(r) = barra::pintar_marco_clave(dc, self.hwnd, self.area.ppp) {
+                ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
             }
             let todo =
                 RECT { left: 0, top: arriba, right: ancho, bottom: arriba + self.area.alto as i32 };

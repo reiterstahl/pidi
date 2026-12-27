@@ -3,7 +3,7 @@
 //! Son enlaces propios y no los de `pdfium-render` por lo que se explica en docs/decisiones.md.
 #![allow(non_snake_case)]
 
-use std::ffi::{c_char, c_float, c_int, c_uint, c_ulong, c_void};
+use std::ffi::{c_char, c_double, c_float, c_int, c_uint, c_ulong, c_void};
 use std::path::Path;
 
 pub type Puntero = *mut c_void;
@@ -37,6 +37,15 @@ pub struct Tamano {
     pub alto: c_float,
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct Rectangulo {
+    pub izquierda: c_float,
+    pub arriba: c_float,
+    pub derecha: c_float,
+    pub abajo: c_float,
+}
+
 /// `FPDF_FORMFILLINFO` con todas las funciones en nulo: Pidi muestra los formularios, pero no
 /// ofrece a un documento forma alguna de abrir enlaces, enviar datos o ejecutar acciones.
 #[repr(C)]
@@ -67,8 +76,9 @@ pub type ElegirFuente = unsafe extern "C" fn(
 pub const DIBUJAR_ANOTACIONES: c_int = 0x01;
 #[cfg(windows)]
 pub const DIBUJAR_PARA_IMPRIMIR: c_int = 0x800;
-/// El permiso de imprimir, entre los que puso el autor.
+/// Los permisos que puso el autor.
 pub const PERMISO_IMPRIMIR: c_ulong = 1 << 2;
+pub const PERMISO_COPIAR: c_ulong = 1 << 4;
 pub const MAPA_BGRX: c_int = 3;
 pub const ERROR_CLAVE: c_ulong = 4;
 pub const ERROR_SEGURIDAD: c_ulong = 5;
@@ -112,6 +122,15 @@ funciones! {
         fn(Puntero, Puntero, c_int, c_int, c_int, c_int, c_int, c_int, *mut Pausa) -> c_int;
     FPDF_RenderPage_Continue: fn(Puntero, *mut Pausa) -> c_int;
     FPDF_RenderPage_Close: fn(Puntero);
+    FPDF_PageToDevice: fn(
+        Puntero, c_int, c_int, c_int, c_int, c_int, c_double, c_double, *mut c_int, *mut c_int
+    ) -> c_int;
+    FPDFText_LoadPage: fn(Puntero) -> Puntero;
+    FPDFText_ClosePage: fn(Puntero);
+    FPDFText_CountChars: fn(Puntero) -> c_int;
+    FPDFText_GetUnicode: fn(Puntero, c_int) -> c_uint;
+    FPDFText_IsHyphen: fn(Puntero, c_int) -> c_int;
+    FPDFText_GetLooseCharBox: fn(Puntero, c_int, *mut Rectangulo) -> c_int;
     #[cfg(windows)]
     FPDFPage_Flatten: fn(Puntero, c_int) -> c_int;
     #[cfg(windows)]

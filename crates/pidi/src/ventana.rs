@@ -1,12 +1,13 @@
 //! La ventana de Windows: la crea, traduce mensajes en acciones y decide cuándo aparece.
 
-use crate::app::{Accion, App, area_de, primer_pedido};
+use crate::app::{Accion, App, Copia, Unidad, area_de, primer_pedido};
 use crate::firmas::Firmante;
 use crate::imprimir::EnWindows;
 use crate::lienzo::Lienzo;
 use crate::preferencias::Preferencias;
 use crate::{
-    apertura, barra, dinamico, firmas, imprimir, informe, menu, preferencias, tema, textos,
+    apertura, barra, buscador, dinamico, firmas, imprimir, informe, menu, portapapeles,
+    predeterminado, preferencias, tema, textos,
 };
 use pidi_nucleo::firmas::Dictamen;
 use pidi_nucleo::tiempos::{self, marcar};
@@ -27,6 +28,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
 pub const T_ESPERA: usize = 1;
+/// Mientras se elige texto con el ratón fuera de la página.
+const T_PERSEGUIR: usize = 2;
 const WM_RESPUESTA: u32 = WM_APP;
 const WM_BARRA: u32 = WM_APP + 1;
 /// `WS_CLIPCHILDREN`: lo que pinte la ventana no pisa los controles.
@@ -49,6 +52,7 @@ struct Opciones {
     salir: bool,
     de_fabrica: bool,
     efecto: bool,
+    idioma: Option<String>,
 }
 
 thread_local! {
@@ -57,6 +61,8 @@ thread_local! {
     static OPCIONES: RefCell<Opciones> = RefCell::default();
     /// De qué punto de la pantalla sale la página, si se quiere el efecto.
     static EFECTO: Cell<Option<POINT>> = const { Cell::new(None) };
+    /// Lo que llegó para copiar.
+    static COPIADO: RefCell<Option<String>> = const { RefCell::new(None) };
     static FALLO_IMPRESION: Cell<bool> = const { Cell::new(false) };
     static VISIBLE: Cell<bool> = const { Cell::new(false) };
     /// Ya está en la pantalla, pero el compositor la tiene tapada.
@@ -67,6 +73,14 @@ thread_local! {
     static ESTIRANDO: Cell<bool> = const { Cell::new(false) };
     /// Última posición del ratón mientras arrastra la página.
     static ARRASTRE: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
+    /// Si la movió, o fue solo un clic.
+    static ARRASTRO: Cell<bool> = const { Cell::new(false) };
+    /// Se está eligiendo texto.
+    static ELIGIENDO: Cell<bool> = const { Cell::new(false) };
+    /// El último clic y cuántos van seguidos en el mismo lugar.
+    static CLICS: Cell<(u32, i32, i32, u32)> = const { Cell::new((0, 0, 0, 0)) };
+    /// Se pidió cerrar, pero falta que llegue lo que se mandó a copiar.
+    static CERRAR_AL_COPIAR: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Windows llama a `procedimiento` dentro de algunas funciones que `App` usa. En ese caso `App`
@@ -97,6 +111,7 @@ fn leer_opciones() -> Opciones {
             Some("--salir") => o.salir = true,
             Some("--de-fabrica") => o.de_fabrica = true,
             Some("--efecto") => o.efecto = true,
+            Some("--idioma") => o.idioma = args.next().and_then(|i| i.into_string().ok()),
             _ => o.documento = std::path::absolute(&a).ok().or(Some(a.into())),
         }
     }
@@ -109,6 +124,7 @@ pub fn ejecutar() {
         tiempos::encender();
     }
     marcar("inicio");
+    textos::elegir_idioma(opciones.idioma.as_deref());
     rechazar_intrusos();
     a_toda_velocidad(true);
     // Windows carga las letras de la barra mientras se hace todo lo demás.
@@ -159,7 +175,7 @@ pub fn ejecutar() {
     let hwnd = match crear(&marco) {
         Ok(h) => h,
         Err(e) => {
-            let texto = HSTRING::from(format!("{}\n\n{e}", textos::SIN_VENTANA));
+            let texto = HSTRING::from(format!("{}\n\n{e}", textos::sin_ventana()));
             unsafe { MessageBoxW(None, &texto, w!("Pidi"), MB_OK | MB_ICONERROR) };
             return;
         }
@@ -481,8 +497,14 @@ fn recibir(hwnd: HWND) {
             anotar(hwnd);
         }
     }
+    if let Some(texto) = COPIADO.take() {
+        dejar_copiado(hwnd, &texto);
+        if CERRAR_AL_COPIAR.get() {
+            unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        }
+    }
     if FALLO_IMPRESION.replace(false) {
-        decir(hwnd, textos::NO_SE_IMPRIMIO);
+        decir(hwnd, textos::no_se_imprimio());
     }
 }
 
@@ -499,6 +521,12 @@ fn atender(a: Aviso) -> bool {
             }
             false
         }
+        Aviso::Motor(Respuesta::Copia { turno, texto }) => {
+            if con_app(|a| a.llego_copia(turno)) == Some(true) {
+                COPIADO.set(Some(texto));
+            }
+            false
+        }
         Aviso::Motor(r) => {
             if matches!(r, Respuesta::Pagina { .. }) {
                 marcar("respuesta_recibida");
@@ -510,6 +538,12 @@ fn atender(a: Aviso) -> bool {
             }
             listo
         }
+    }
+}
+
+fn dejar_copiado(hwnd: HWND, texto: &str) {
+    if portapapeles::poner(hwnd, texto).is_err() {
+        decir(hwnd, textos::no_se_copio());
     }
 }
 
@@ -609,25 +643,46 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
     }
     let tecla = VIRTUAL_KEY(m.wParam.0 as u16);
     let (ctrl, mayus) = (apretada(VK_CONTROL), apretada(VK_SHIFT));
-    let en_campo = m.hwnd == barra::campo(hwnd);
+    let en = |id| m.hwnd == barra::control(hwnd, id);
     if tecla == VK_TAB && !ctrl {
         barra::tabular(hwnd, mayus);
         return true;
     }
-    if en_campo && !ctrl {
+    let en_campo = en(barra::CAMPO) || en(barra::CLAVE) || en(barra::BUSCADO);
+    if en_campo && ctrl {
         match tecla {
-            VK_RETURN => {
-                let n = barra::numero(hwnd);
-                con_app(|a| a.saltar(n));
+            // Son del campo, y Windows los atiende.
+            VK_C | VK_V | VK_X | VK_Z => return false,
+            VK_A => {
+                barra::escribir_en(m.hwnd);
+                return true;
             }
-            VK_ESCAPE => {
-                con_app(|a| a.saltar(None));
-            }
-            VK_PRIOR | VK_NEXT => {}
-            _ => return false,
+            _ => {}
         }
-        unsafe { _ = SetFocus(Some(hwnd)) };
-        if matches!(tecla, VK_RETURN | VK_ESCAPE) {
+    }
+    if en_campo && !ctrl {
+        let accion = match tecla {
+            VK_F3 => None,
+            VK_PRIOR | VK_NEXT => {
+                if !en(barra::BUSCADO) {
+                    unsafe { _ = SetFocus(Some(hwnd)) };
+                }
+                None
+            }
+            VK_RETURN if en(barra::CLAVE) => Some(Accion::Entrar),
+            VK_RETURN if en(barra::BUSCADO) && mayus => Some(Accion::HallazgoAnterior),
+            VK_RETURN if en(barra::BUSCADO) => Some(Accion::HallazgoSiguiente),
+            VK_ESCAPE if en(barra::BUSCADO) => Some(Accion::DejarDeBuscar),
+            VK_RETURN | VK_ESCAPE if en(barra::CAMPO) => {
+                let n = barra::numero(hwnd).filter(|_| tecla == VK_RETURN);
+                con_app(|a| a.saltar(n));
+                unsafe { _ = SetFocus(Some(hwnd)) };
+                return true;
+            }
+            _ => return false,
+        };
+        if let Some(a) = accion {
+            hacer(hwnd, a);
             return true;
         }
     }
@@ -642,6 +697,12 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
         (true, VK_O) => Accion::Abrir,
         (true, VK_W | VK_Q) => Accion::Cerrar,
         (true, VK_G) => Accion::IrAPagina,
+        (true, VK_F) => Accion::Buscar,
+        (_, VK_F3) if mayus => Accion::HallazgoAnterior,
+        (_, VK_F3) => Accion::HallazgoSiguiente,
+        (true, VK_C | VK_INSERT) => Accion::Copiar,
+        (true, VK_A) => Accion::SeleccionarTodo,
+        (false, VK_ESCAPE) => Accion::Soltar,
         (_, VK_P) => Accion::Imprimir,
         (_, VK_OEM_PLUS | VK_ADD) => Accion::Acercar,
         (_, VK_OEM_MINUS | VK_SUBTRACT) => Accion::Alejar,
@@ -680,24 +741,60 @@ fn hacer(hwnd: HWND, a: Accion) {
             unsafe { _ = SetFocus(Some(hwnd)) };
         }
         Accion::Imprimir => mandar_a_imprimir(hwnd),
-        Accion::Cerrar => unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
-        Accion::IrAPagina => unsafe {
-            let campo = barra::campo(hwnd);
-            if IsWindowEnabled(campo).as_bool() {
-                _ = SetFocus(Some(campo));
-                SendMessageW(campo, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
-            }
+        Accion::Copiar => match con_app(App::copiar) {
+            Some(Copia::Lista(texto)) => dejar_copiado(hwnd, &texto),
+            Some(Copia::NoSePuede) => decir(hwnd, textos::no_copiable()),
+            _ => {}
         },
+        Accion::Buscar => abrir_buscador(hwnd),
+        // F3 sin haber buscado nada empieza a buscar.
+        Accion::HallazgoSiguiente | Accion::HallazgoAnterior if !buscador::abierto(hwnd) => {
+            abrir_buscador(hwnd)
+        }
+        Accion::DejarDeBuscar => {
+            buscador::cerrar(hwnd);
+            con_app(App::dejar_de_buscar);
+        }
+        Accion::Soltar => {
+            if con_app(App::soltar_seleccion) == Some(false) && buscador::abierto(hwnd) {
+                hacer(hwnd, Accion::DejarDeBuscar);
+            }
+        }
+        Accion::Entrar => {
+            let clave = barra::escrito(barra::control(hwnd, barra::CLAVE));
+            con_app(|a| a.entrar(clave));
+        }
+        Accion::Predeterminado => predeterminado::elegir(hwnd),
+        Accion::Cerrar => unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
+        Accion::IrAPagina => {
+            let campo = barra::campo(hwnd);
+            if unsafe { IsWindowEnabled(campo).as_bool() } {
+                barra::escribir_en(campo);
+            }
+        }
         _ => {
             con_app(|app| app.hacer(a));
         }
     }
 }
 
+fn abrir_buscador(hwnd: HWND) {
+    let Some(Some(frase)) = con_app(|a| a.para_imprimir().is_some().then(|| a.para_buscar()))
+    else {
+        return; // sin documento no hay dónde
+    };
+    buscador::abrir(hwnd, &frase);
+    con_app(|a| {
+        a.colocar_buscador();
+        a.soltar_seleccion(); // taparía al resultado
+        a.buscar(buscador::escrito(hwnd));
+    });
+}
+
 fn mandar_a_imprimir(hwnd: HWND) {
     let (nombre, paginas, actual) = match con_app(|a| a.para_imprimir()).flatten() {
         Some(Ok(que)) => que,
-        Some(Err(())) => return decir(hwnd, textos::NO_IMPRIMIBLE),
+        Some(Err(())) => return decir(hwnd, textos::no_imprimible()),
         None => return,
     };
     let Some((cuales, dc)) = imprimir::elegir(hwnd, paginas, actual) else { return };
@@ -705,22 +802,78 @@ fn mandar_a_imprimir(hwnd: HWND) {
         Ok(impresora) => _ = con_app(|a| a.imprimir(cuales, Box::new(impresora))),
         // Quien cancela al elegir dónde guardar ya sabe que no se imprimió.
         Err(ERROR_CANCELLED | ERROR_PRINT_CANCELLED) => {}
-        Err(_) => decir(hwnd, textos::NO_SE_IMPRIMIO),
+        Err(_) => decir(hwnd, textos::no_se_imprimio()),
     }
 }
 
-/// Qué mano corresponde en ese punto de la ventana, si hay algo para mover.
-fn mano(hwnd: HWND, y: i32) -> Option<HCURSOR> {
-    let sirve = con_app(|a| a.en_la_pagina(y) && a.se_mueve()) == Some(true);
-    let cual = if ARRASTRE.get().is_some() { 3 } else { 2 };
-    sirve.then(|| unsafe {
+/// Qué cursor corresponde en ese punto de la ventana. `None` si es la flecha.
+fn cursor(hwnd: HWND, (x, y): (i32, i32)) -> Option<HCURSOR> {
+    let agarrada = ARRASTRE.get().is_some();
+    let (en_texto, se_mueve) =
+        con_app(|a| (a.sobre_texto(x, y), a.en_la_pagina(y) && a.se_mueve()))?;
+    unsafe {
+        if !agarrada && (en_texto || ELIGIENDO.get()) {
+            return LoadCursorW(None, IDC_IBEAM).ok();
+        }
+        if !agarrada && !se_mueve {
+            return None;
+        }
         let lado = GetSystemMetricsForDpi(SM_CXCURSOR, GetDpiForWindow(hwnd));
         let modulo = GetModuleHandleW(None).ok()?;
-        let nombre = PCWSTR(cual as _);
+        let nombre = PCWSTR(if agarrada { 3 } else { 2 } as _);
         LoadImageW(Some(modulo.into()), nombre, IMAGE_CURSOR, lado, lado, LR_SHARED)
             .ok()
             .map(|h| HCURSOR(h.0))
-    })?
+    }
+}
+
+/// Un clic en la página: sobre el texto lo elige, y en lo demás agarra la hoja si hay algo para mover.
+fn apretar(h: HWND, x: i32, y: i32, mover: bool) {
+    let Some((en_texto, se_mueve)) = con_app(|a| {
+        a.frenar();
+        (a.sobre_texto(x, y), a.en_la_pagina(y) && a.se_mueve())
+    }) else {
+        return;
+    };
+    if mover || (se_mueve && !en_texto) {
+        if se_mueve {
+            ARRASTRE.set(Some((x, y)));
+            ARRASTRO.set(mover);
+        }
+    } else if con_app(|a| a.en_la_pagina(y)) == Some(true) {
+        let unidad = match clics_seguidos(x, y) {
+            1 => Unidad::Letra,
+            2 => Unidad::Palabra,
+            _ => Unidad::Renglon,
+        };
+        let extender = apretada(VK_SHIFT);
+        ELIGIENDO.set(
+            con_app(|a| {
+                // Doble clic en un margen vacío no elige nada.
+                let unidad = if en_texto { unidad } else { Unidad::Letra };
+                a.empezar_seleccion(x, y, unidad, extender)
+            }) == Some(true),
+        );
+    }
+    if ARRASTRE.get().is_some() || ELIGIENDO.get() {
+        unsafe {
+            SetCapture(h);
+            SetCursor(cursor(h, (x, y)));
+        }
+    }
+}
+
+/// Con el tiempo y la distancia que se hayan elegido en Windows para el doble clic.
+fn clics_seguidos(x: i32, y: i32) -> u32 {
+    let (cuando, x0, y0, n) = CLICS.get();
+    let ahora = unsafe { GetMessageTime() } as u32;
+    let cerca = |a: i32, b: i32, eje| (a - b).abs() <= unsafe { GetSystemMetrics(eje) };
+    let sigue = ahora.wrapping_sub(cuando) <= unsafe { GetDoubleClickTime() }
+        && cerca(x, x0, SM_CXDOUBLECLK)
+        && cerca(y, y0, SM_CYDOUBLECLK);
+    let n = if sigue { n % 3 + 1 } else { 1 };
+    CLICS.set((ahora, x, y, n));
+    n
 }
 
 fn raton(hwnd: HWND) -> POINT {
@@ -736,7 +889,6 @@ fn punto(lp: LPARAM) -> (i32, i32) {
     (lp.0 as i16 as i32, (lp.0 >> 16) as i16 as i32)
 }
 
-const EM_SETSEL: u32 = 0x00B1;
 const MK_CONTROL: usize = 0x8;
 
 extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -803,6 +955,10 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             aparecer(h);
         }
         WM_COMMAND => {
+            if wp.0 == (EN_CHANGE as usize) << 16 | barra::BUSCADO as usize {
+                con_app(|a| a.buscar(buscador::escrito(h)));
+                return LRESULT(0);
+            }
             let accion = match wp.0 as u16 {
                 _ if (wp.0 >> 16) as u32 != BN_CLICKED || lp.0 == 0 => return LRESULT(0),
                 barra::ABRIR => Accion::Abrir,
@@ -813,6 +969,11 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 barra::ANCHO => Accion::Ancho,
                 barra::PAGINA => Accion::Pagina,
                 barra::FRANJA => Accion::Certificado,
+                barra::BUSCAR => Accion::Buscar,
+                barra::PREVIO => Accion::HallazgoAnterior,
+                barra::PROXIMO => Accion::HallazgoSiguiente,
+                barra::DEJAR => Accion::DejarDeBuscar,
+                barra::ENTRAR => Accion::Entrar,
                 _ => return LRESULT(0),
             };
             hacer(h, accion);
@@ -836,18 +997,21 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             let delta = (wp.0 >> 16) as i16 as i32;
             con_app(|a| a.rueda(delta, wp.0 & MK_CONTROL != 0, p.x, p.y));
         }
-        WM_LBUTTONDOWN => unsafe {
-            _ = SetFocus(Some(h));
+        WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
+            unsafe { _ = SetFocus(Some(h)) };
             let (x, y) = punto(lp);
-            con_app(App::frenar);
-            if mano(h, y).is_some() {
-                SetCapture(h);
-                ARRASTRE.set(Some((x, y)));
-                SetCursor(mano(h, y));
+            apretar(h, x, y, msg == WM_MBUTTONDOWN);
+        }
+        // Quien espera una contraseña es el campo, y no la página vacía.
+        WM_SETFOCUS => {
+            let clave = barra::control(h, barra::CLAVE);
+            if !clave.is_invalid() {
+                unsafe { _ = SetFocus(Some(clave)) };
             }
-        },
+        }
         WM_SETCURSOR if wp.0 == h.0 as usize && lp.0 as u16 as u32 == HTCLIENT => {
-            match mano(h, raton(h).y) {
+            let p = raton(h);
+            match cursor(h, (p.x, p.y)) {
                 Some(c) => unsafe { _ = SetCursor(Some(c)) },
                 None => return unsafe { DefWindowProcW(h, msg, wp, lp) },
             }
@@ -861,23 +1025,47 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 unsafe { _ = ClientToScreen(h, &mut p) };
                 (x, y) = (p.x, p.y);
             }
-            let hay = con_app(|a| (a.para_imprimir().is_some(), a.gustos()));
-            let Some((hay, gustos)) = hay else { return LRESULT(0) };
-            if let Some(a) = menu::elegir(h, POINT { x, y }, hay, &gustos) {
+            let situacion = con_app(|a| menu::Situacion {
+                hay_documento: a.para_imprimir().is_some(),
+                hay_seleccion: a.hay_seleccion(),
+                gustos: a.gustos(),
+            });
+            let Some(situacion) = situacion else { return LRESULT(0) };
+            if let Some(a) = menu::elegir(h, POINT { x, y }, &situacion) {
                 hacer(h, a);
             }
         }
         WM_MOUSEMOVE => {
+            let (x, y) = punto(lp);
             if let Some((x0, y0)) = ARRASTRE.get() {
-                let (x, y) = punto(lp);
                 ARRASTRE.set(Some((x, y)));
-                con_app(|a| a.mover(x - x0, y - y0));
+                if (x, y) != (x0, y0) {
+                    ARRASTRO.set(true);
+                    con_app(|a| a.mover(x - x0, y - y0));
+                }
+            } else if ELIGIENDO.get() && con_app(|a| a.perseguir(x, y)) == Some(true) {
+                unsafe { SetTimer(Some(h), T_PERSEGUIR, 15, None) };
             }
         }
-        WM_LBUTTONUP => unsafe { _ = ReleaseCapture() },
+        WM_TIMER if wp.0 == T_PERSEGUIR => {
+            let p = raton(h);
+            if !ELIGIENDO.get() || con_app(|a| a.perseguir(p.x, p.y)) != Some(true) {
+                unsafe { _ = KillTimer(Some(h), T_PERSEGUIR) };
+            }
+        }
+        WM_LBUTTONUP | WM_MBUTTONUP => {
+            // Un clic donde no hay texto suelta lo elegido.
+            if ARRASTRE.get().is_some() && !ARRASTRO.get() {
+                con_app(App::soltar_seleccion);
+            }
+            unsafe { _ = ReleaseCapture() };
+        }
         WM_CAPTURECHANGED => {
-            if ARRASTRE.take().is_some() {
-                unsafe { SetCursor(mano(h, raton(h).y).or(LoadCursorW(None, IDC_ARROW).ok())) };
+            if ARRASTRE.take().is_some() | ELIGIENDO.replace(false) {
+                let p = raton(h);
+                unsafe {
+                    SetCursor(cursor(h, (p.x, p.y)).or(LoadCursorW(None, IDC_ARROW).ok()));
+                }
             }
         }
         WM_DROPFILES => {
@@ -887,6 +1075,9 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             }
         }
         WM_CLOSE => {
+            if con_app(|a| a.copiando()) == Some(true) && !CERRAR_AL_COPIAR.replace(true) {
+                return LRESULT(0);
+            }
             // Cerrar es instantáneo.
             atributo(h, DWMWA_TRANSITIONS_FORCEDISABLED, true);
             return unsafe { DefWindowProcW(h, msg, wp, lp) };

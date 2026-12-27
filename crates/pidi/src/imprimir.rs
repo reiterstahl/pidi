@@ -145,7 +145,7 @@ mod pruebas {
 
     fn dibujar(m: &Motor, ruta: &Path, pagina: usize) -> Mapa {
         let area = Area { ancho: 1000, alto: 1000, ppp: 96 };
-        let mut d = m.abrir(ruta).unwrap();
+        let mut d = m.abrir(ruta, None).unwrap();
         let hoja = d.hoja(pagina).unwrap();
         let lugar = encuadrar(hoja, Ajuste::Pagina, Posicion::Inicio, area);
         let puesto = Puesto { pagina, lugar };
@@ -203,7 +203,7 @@ mod pruebas {
             };
             let impresora = EnWindows::empezar(dc, nombre, salida.to_str()).unwrap();
             t.imprimir(Impresion {
-                ruta: raiz().join(format!("muestras/{nombre}.pdf")),
+                documento: raiz().join(format!("muestras/{nombre}.pdf")).into(),
                 paginas: paginas.clone(),
                 impresora: Box::new(impresora),
             });
@@ -217,7 +217,7 @@ mod pruebas {
             let salida = carpeta.join(format!("{nombre}.pdf"));
             // Windows termina de escribirlo un poco después.
             let plazo = Instant::now() + Duration::from_secs(30);
-            while m.abrir(&salida).map_or(0, |d| d.paginas()) != paginas.len() {
+            while m.abrir(&salida, None).map_or(0, |d| d.paginas()) != paginas.len() {
                 assert!(Instant::now() < plazo, "{nombre}: no se terminó de imprimir");
                 std::thread::sleep(Duration::from_millis(100));
             }

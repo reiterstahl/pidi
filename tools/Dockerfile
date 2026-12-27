@@ -12,7 +12,7 @@ WORKDIR /src
 
 FROM debian:trixie-slim AS probar
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      wine wine64 xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl1 imagemagick xdotool fonts-dejavu-core libxcomposite1 \
+      wine wine64 xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl1 imagemagick xdotool xclip fonts-dejavu-core libxcomposite1 \
     && rm -rf /var/lib/apt/lists/*
 # Wine no trae Segoe UI y DirectWrite no la reemplaza: DejaVu ocupa su nombre en las pruebas.
 RUN apt-get update && apt-get install -y --no-install-recommends python3-fonttools \

@@ -12,7 +12,7 @@ fn raiz() -> PathBuf {
 fn dibujar(nombre: &str, zoom: f32) -> Mapa {
     let area = Area { ancho: 1900, alto: 1200, ppp: 96 };
     let m = Motor::cargar(&raiz().join("terceros/pdfium/linux-x64/lib/libpdfium.so")).unwrap();
-    let mut d = m.abrir(&raiz().join("muestras").join(nombre)).unwrap();
+    let mut d = m.abrir(&raiz().join("muestras").join(nombre), None).unwrap();
     let lugar = encuadrar(d.hoja(0).unwrap(), Ajuste::Zoom(zoom), Posicion::Inicio, area);
     let puesto = Puesto { pagina: 0, lugar };
     let pieza = puesto.pieza(area, (0, 0)).unwrap();

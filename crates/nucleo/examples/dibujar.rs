@@ -18,7 +18,7 @@ fn main() {
     let cargar = ms(t);
     for vuelta in 1..=5 {
         let t = Instant::now();
-        let mut d = motor.abrir(a[1].as_ref()).unwrap();
+        let mut d = motor.abrir(a[1].as_ref(), None).unwrap();
         let abrir = ms(t);
         let t = Instant::now();
         let hoja = d.hoja(pagina).unwrap();

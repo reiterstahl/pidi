@@ -3,7 +3,7 @@
 use pidi_nucleo::vista::{
     Ajuste, Area, Encuadre, Posicion, Presentacion, Puesto, disponer, encuadrar, faltantes,
 };
-use pidi_nucleo::{Documento, Fallo, Mapa, Motor, Pedido, Respuesta, Trabajador};
+use pidi_nucleo::{Apertura, Documento, Fallo, Mapa, Motor, Pedido, Respuesta, Trabajador};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -67,7 +67,7 @@ fn muestra_el_contenido_de_todos_los_documentos() {
         ("informe.pdf", 16),
         ("largo.pdf", 800),
     ] {
-        let mut d = m.abrir(&muestra(nombre)).unwrap();
+        let mut d = m.abrir(&muestra(nombre), None).unwrap();
         assert_eq!(d.paginas(), paginas, "{nombre}");
         let mapa = dibujar(&mut d, 0, Ajuste::Pagina);
         // El centro del bloque magenta del patrón, y texto alrededor.
@@ -80,7 +80,7 @@ fn muestra_el_contenido_de_todos_los_documentos() {
 
 #[test]
 fn respeta_tamano_y_rotacion() {
-    let mut d = motor().abrir(&muestra("tamanos.pdf")).unwrap();
+    let mut d = motor().abrir(&muestra("tamanos.pdf"), None).unwrap();
     let hojas: Vec<(i32, i32)> = (0..d.paginas())
         .map(|i| d.hoja(i).map(|(w, h)| (w.round() as i32, h.round() as i32)).unwrap())
         .collect();
@@ -102,7 +102,7 @@ fn respeta_tamano_y_rotacion() {
 
 #[test]
 fn ampliar_solo_dibuja_lo_visible() {
-    let mut d = motor().abrir(&muestra("factura.pdf")).unwrap();
+    let mut d = motor().abrir(&muestra("factura.pdf"), None).unwrap();
     let m = dibujar(&mut d, 0, Ajuste::Zoom(32.0));
     assert!(m.ancho <= 1000 && m.alto <= 1000);
     // La parte ampliada coincide con la misma zona de la página entera: el bloque magenta.
@@ -115,7 +115,7 @@ fn ampliar_solo_dibuja_lo_visible() {
 
 #[test]
 fn los_campos_de_un_formulario_se_ven() {
-    let mut d = motor().abrir(&muestra("formulario.pdf")).unwrap();
+    let mut d = motor().abrir(&muestra("formulario.pdf"), None).unwrap();
     let m = dibujar(&mut d, 0, Ajuste::Pagina);
     // Dentro del campo: x de 155 a 300 y y de 125 a 148 puntos desde arriba.
     let mut tinta = 0;
@@ -131,13 +131,13 @@ fn los_campos_de_un_formulario_se_ven() {
 #[test]
 fn cada_problema_tiene_su_nombre() {
     let m = motor();
-    let falla = |n: &str| m.abrir(&muestra(n)).err();
+    let falla = |n: &str| m.abrir(&muestra(n), None).err();
     assert_eq!(falla("no-existe.pdf"), Some(Fallo::NoExiste));
     assert_eq!(falla("vacio.pdf"), Some(Fallo::Vacio));
     assert_eq!(falla("danado.pdf"), Some(Fallo::Danado));
     assert_eq!(falla("protegido.pdf"), Some(Fallo::Protegido));
     assert!(falla("").is_some(), "una carpeta no es un PDF");
-    let mut d = m.abrir(&muestra("factura.pdf")).unwrap();
+    let mut d = m.abrir(&muestra("factura.pdf"), None).unwrap();
     assert_eq!(d.hoja(7).err(), Some(Fallo::Pagina(7)));
     assert!(d.hoja(0).is_ok(), "una página que falla no arruina el documento");
     drop((d, m));
@@ -152,18 +152,74 @@ fn abre_rutas_con_espacios_y_unicode() {
     std::fs::create_dir_all(&carpeta).unwrap();
     let ruta = carpeta.join("Factura № 1 – año 2026 😀.pdf");
     std::fs::copy(muestra("factura.pdf"), &ruta).unwrap();
-    assert_eq!(motor().abrir(&ruta).unwrap().paginas(), 1);
+    assert_eq!(motor().abrir(&ruta, None).unwrap().paginas(), 1);
     std::fs::remove_dir_all(carpeta).unwrap();
 }
 
 #[test]
 fn abandona_un_dibujo_que_ya_no_interesa() {
-    let mut d = motor().abrir(&muestra("informe.pdf")).unwrap();
+    let mut d = motor().abrir(&muestra("informe.pdf"), None).unwrap();
     let e = encuadrar(d.hoja(0).unwrap(), Ajuste::Pagina, Posicion::Inicio, AREA);
     assert!(lo_visible(&mut d, 0, e, &|| true).is_none());
     // Y el siguiente sale completo.
     let m = lo_visible(&mut d, 0, e, &|| false).unwrap();
     assert!(oscuros(&m) > 3000);
+}
+
+#[test]
+fn una_contrasena_abre_y_otra_no() {
+    let m = motor();
+    let ruta = muestra("protegido.pdf");
+    for mala in ["", "Pidi", "otra", "pi\0di"] {
+        assert_eq!(m.abrir(&ruta, Some(mala)).err(), Some(Fallo::Protegido), "{mala}");
+    }
+    for buena in ["pidi", "dueno"] {
+        let mut d = m.abrir(&ruta, Some(buena)).unwrap();
+        assert!(oscuros(&dibujar(&mut d, 0, Ajuste::Pagina)) > 1000);
+        assert!(d.texto(0).unwrap().copiar(0..99).starts_with("Contraseña: pidi"));
+    }
+    // A un documento sin contraseña no le molesta que se dé una.
+    assert!(m.abrir(&muestra("factura.pdf"), Some("pidi")).is_ok());
+    let d = m.abrir(&muestra("sin-permisos.pdf"), None).unwrap();
+    assert!(!d.copiable() && !d.imprimible());
+    let d = m.abrir(&muestra("factura.pdf"), None).unwrap();
+    assert!(d.copiable() && d.imprimible());
+}
+
+/// Cada página de tamanos.pdf dice cómo es, en el centro.
+#[test]
+fn el_texto_esta_donde_se_ve() {
+    let mut d = motor().abrir(&muestra("tamanos.pdf"), None).unwrap();
+    let nombres = ["A4", "A4 girada 90", "Carta girada 180", "A5 apaisada girada 270"];
+    for (i, nombre) in nombres.into_iter().enumerate() {
+        let m = dibujar(&mut d, i, Ajuste::Pagina);
+        for abierta in [true, false] {
+            if !abierta {
+                (0..7).filter(|n| *n != i).for_each(|n| _ = d.hoja(n));
+            }
+            let t = d.texto(i).unwrap();
+            assert_eq!(t.copiar(0..99).trim(), nombre);
+            let c = t.cajas(0..t.largo());
+            assert_eq!(c.len(), 1, "{nombre}: {c:?}");
+            let (c, (w, h)) = (c[0], t.hoja);
+            assert!((c.x0 + c.x1 - w).abs() < 6.0 && c.x1 - c.x0 > c.y1 - c.y0, "{nombre}: {c:?}");
+            assert!((h / 2.0 - c.y0) > 0.0 && c.y1 > h / 2.0 - 2.0, "{nombre}: {c:?}");
+            // Toda la tinta del centro queda adentro.
+            let (mut adentro, mut afuera) = (0, 0);
+            for y in 0..m.alto {
+                for x in m.ancho / 10..m.ancho * 9 / 10 {
+                    let (px, py) = (x as f32 / m.ancho as f32 * w, y as f32 / m.alto as f32 * h);
+                    let i = (y * m.ancho + x) * 4;
+                    if m.pixeles[i..i + 3].iter().all(|v| *v < 90) {
+                        let hay = (c.x0 - 1.0..c.x1 + 1.0).contains(&px)
+                            && (c.y0 - 1.0..c.y1 + 1.0).contains(&py);
+                        *if hay { &mut adentro } else { &mut afuera } += 1;
+                    }
+                }
+            }
+            assert!(adentro > 200 && afuera == 0, "{nombre}: {adentro} y {afuera}");
+        }
+    }
 }
 
 fn pedido(pagina: usize) -> Pedido {
@@ -234,6 +290,81 @@ fn de_una_rafaga_queda_lo_ultimo() {
 }
 
 /// Al bajar por un documento continuo no se repite lo dibujado, y todo coincide con la hoja sola.
+/// Lo que llega de una búsqueda: las páginas con resultados, en orden, y si había texto.
+fn hallado(rx: &mpsc::Receiver<Respuesta>, numero: u64) -> (Vec<(usize, usize)>, bool) {
+    let mut v = vec![];
+    loop {
+        if let Respuesta::Hallado { busqueda, pagina, letras, fin, .. } =
+            rx.recv_timeout(ESPERA).expect("la búsqueda no termina")
+            && busqueda == numero
+        {
+            if !letras.is_empty() {
+                v.push((pagina, letras.len()));
+            }
+            if let Some(f) = fin {
+                return (v, f.hay_texto);
+            }
+        }
+    }
+}
+
+#[test]
+fn busca_en_todo_el_documento_sin_frenar_la_lectura() {
+    let (tx, rx) = mpsc::channel();
+    let t = Trabajador::nuevo(pdfium(), move |r| _ = tx.send(r));
+    t.abrir(muestra("largo.pdf"), pedido(0));
+    // Desde la página que se está leyendo, y dando la vuelta.
+    t.buscar(1, "PAGINA 7", 100);
+    let turno = t.pedir(pedido(300));
+    let (mut dibujada, mut antes) = (false, 0);
+    while !dibujada {
+        match rx.recv_timeout(ESPERA).unwrap() {
+            Respuesta::Pagina { turno: n, .. } => dibujada = n == turno,
+            Respuesta::Hallado { .. } => antes += 1,
+            _ => {}
+        }
+    }
+    assert!(antes < 5, "la página esperó a la búsqueda: {antes}");
+    t.buscar(2, "página 7", 100);
+    let (v, hay) = hallado(&rx, 2);
+    let paginas: Vec<usize> = v.iter().map(|v| v.0).collect();
+    let esperadas = (699..799).chain([6]).chain(69..79);
+    assert_eq!(paginas, esperadas.collect::<Vec<_>>());
+    assert!(hay);
+    // Una nueva reemplaza a la anterior, y con el texto recordado es inmediata.
+    t.buscar(3, "de 800", 0);
+    let inicio = std::time::Instant::now();
+    t.buscar(4, "no está en ninguna", 0);
+    assert_eq!(hallado(&rx, 4), (vec![], true));
+    assert!(inicio.elapsed() < Duration::from_secs(5));
+    t.abrir(muestra("escaneo.pdf"), pedido(0));
+    t.buscar(5, "recibo", 0);
+    assert_eq!(hallado(&rx, 5), (vec![], false), "un escaneo no tiene texto");
+    // Buscar nada, o dejar de buscar, no rompe nada.
+    t.buscar(6, "  ", 9);
+    assert_eq!(hallado(&rx, 6).0, []);
+    t.dejar_de_buscar();
+}
+
+#[test]
+fn copia_de_varias_paginas() {
+    let (tx, rx) = mpsc::channel();
+    let t = Trabajador::nuevo(pdfium(), move |r| _ = tx.send(r));
+    let copia = || loop {
+        if let Respuesta::Copia { texto, .. } = rx.recv_timeout(ESPERA).unwrap() {
+            return texto;
+        }
+    };
+    t.abrir(Apertura::from(muestra("largo.pdf")), pedido(0));
+    t.copiar((9, 0)..(11, 13));
+    let s = copia();
+    assert!(s.starts_with("Página 10 de 800\r\n") && s.ends_with("Página 12 de "), "{s}");
+    assert!(s.contains("\r\nPágina 11 de 800\r\n") && !s.contains('\u{2}'));
+    t.copiar((0, 0)..(usize::MAX, usize::MAX));
+    let todo = copia();
+    assert!(todo.contains("Página 1 de 800") && todo.contains("Página 800 de 800"));
+}
+
 #[test]
 fn continuas_se_dibujan_por_piezas() {
     let (tx, rx) = mpsc::channel();
@@ -289,7 +420,7 @@ fn continuas_se_dibujan_por_piezas() {
     drop(t);
     assert!((2..12).contains(&pedidos), "{pedidos} pedidos para 40 pasos");
     // Cada pieza es igual a esa parte de la página dibujada entera.
-    let mut d = motor().abrir(&muestra("informe.pdf")).unwrap();
+    let mut d = motor().abrir(&muestra("informe.pdf"), None).unwrap();
     for (z, m) in tengo.iter().zip(&mapas) {
         let lugar = encuadrar(hoja, Ajuste::Ancho, Posicion::Inicio, AREA);
         let puesto = Puesto { pagina: z.pagina, lugar };
@@ -382,7 +513,7 @@ fn sin_la_lista_de_fuentes_se_ve_igual() {
         if con_lista {
             m.listar_fuentes();
         }
-        let mut d = m.abrir(ruta).unwrap();
+        let mut d = m.abrir(ruta, None).unwrap();
         let n = d.paginas().min(3);
         (0..n).map(|i| dibujar(&mut d, i, Ajuste::Ancho).pixeles).collect::<Vec<_>>()
     };

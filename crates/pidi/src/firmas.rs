@@ -705,7 +705,7 @@ mod pruebas {
         let motor = Motor::cargar(&raiz().join("terceros/pdfium/win-x64/bin/pdfium.dll")).unwrap();
         let autoridades = autoridades();
         let revisar = |n: &str, a| {
-            let d = motor.abrir(&raiz().join(format!("muestras/firmas/{n}.pdf"))).unwrap();
+            let d = motor.abrir(&raiz().join(format!("muestras/firmas/{n}.pdf")), None).unwrap();
             assert!(d.firmado(), "{n}");
             let (firmas, archivo) = d.firmas();
             let (mut avisos, mut firmantes) = (vec![], vec![]);
@@ -781,7 +781,7 @@ mod pruebas {
             println!("pedidos: {pedidos:?}");
             assert!(pedidos.iter().all(|p| !p.starts_with("otra")), "la ventana visitó a otro");
         }
-        let d = motor.abrir(&raiz().join("muestras/factura.pdf")).unwrap();
+        let d = motor.abrir(&raiz().join("muestras/factura.pdf"), None).unwrap();
         assert!(!d.firmado());
     }
 
@@ -792,7 +792,7 @@ mod pruebas {
     fn mirar() {
         let ver = |v| PathBuf::from(std::env::var_os(v).unwrap());
         let motor = Motor::cargar(&ver("PIDI_DLL")).unwrap();
-        let (firmas, archivo) = motor.abrir(&ver("PIDI_PDF")).unwrap().firmas();
+        let (firmas, archivo) = motor.abrir(&ver("PIDI_PDF"), None).unwrap().firmas();
         println!("firmas: {}", firmas.len());
         super::revisar(&firmas, archivo, |d, falta, f| {
             println!("{:?} {:?} consultando={falta} firmantes={}", d.estado, d.vigencia, f.len());

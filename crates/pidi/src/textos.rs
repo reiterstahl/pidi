@@ -1,104 +1,286 @@
-//! Todo lo que Pidi dice.
+//! Todo lo que Pidi dice, en español y en inglés. Usa el idioma de Windows.
 
 use pidi_nucleo::Fallo;
 use pidi_nucleo::firmas::{Dictamen, Estado, Vigencia};
+use std::sync::atomic::{AtomicBool, Ordering};
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
 
-pub const BIENVENIDA: (&str, &str) = ("Pidi", "Abre un PDF con Ctrl+O o arrástralo hasta aquí.");
-pub const FILTRO: &str = "Documentos PDF\0*.pdf\0Todos los archivos\0*.*\0\0";
-pub const SIN_VENTANA: &str = "Windows no pudo crear la ventana de Pidi.";
+static EN_INGLES: AtomicBool = AtomicBool::new(false);
 
-pub const MENU_ABRIR: &str = "Abrir…\tCtrl+O";
-pub const MENU_IMPRIMIR: &str = "Imprimir…\tP";
-pub const MENU_CERRAR: &str = "Cerrar\tCtrl+W";
-pub const PRESENTACIONES: [&str; 4] =
-    ["Hoja a hoja", "Hojas continuas", "Dos hojas", "Dos hojas continuas"];
+/// `pedido` es `es` o `en`; sin eso, español si Windows está en español y si no, inglés.
+pub fn elegir_idioma(pedido: Option<&str>) {
+    const LANG_SPANISH: u16 = 0x0A;
+    // Los 10 bits de abajo son el idioma; los demás, el país.
+    let ingles = match pedido {
+        Some(i) => i != "es",
+        None => (unsafe { GetUserDefaultUILanguage() }) & 0x3FF != LANG_SPANISH,
+    };
+    EN_INGLES.store(ingles, Ordering::Relaxed);
+}
 
-pub const MENU_SUAVE: &str = "Desplazamiento suave";
-pub const MENU_EFECTO: &str = "Efecto de apertura";
+fn segun<T>(es: T, en: T) -> T {
+    if EN_INGLES.load(Ordering::Relaxed) { en } else { es }
+}
 
-pub const NO_IMPRIMIBLE: &str = "Quien hizo este documento no permite imprimirlo.";
-pub const NO_SE_IMPRIMIO: &str =
-    "No se pudo imprimir. Revisa que la impresora esté encendida y vuelve a intentarlo.";
+macro_rules! frases {
+    ($($nombre:ident: $es:literal, $en:literal;)*) => {
+        $(pub fn $nombre() -> &'static str { segun($es, $en) })*
+    };
+}
 
-pub const COMPROBANDO: &str = "Comprobando la firma…";
+frases! {
+    filtro: "Documentos PDF\0*.pdf\0Todos los archivos\0*.*\0\0",
+        "PDF documents\0*.pdf\0All files\0*.*\0\0";
+    sin_ventana: "Windows no pudo crear la ventana de Pidi.",
+        "Windows could not create the Pidi window.";
+
+    menu_abrir: "Abrir…\tCtrl+O", "Open…\tCtrl+O";
+    menu_imprimir: "Imprimir…\tP", "Print…\tP";
+    menu_buscar: "Buscar…\tCtrl+F", "Find…\tCtrl+F";
+    menu_copiar: "Copiar\tCtrl+C", "Copy\tCtrl+C";
+    menu_todo: "Seleccionar todo\tCtrl+A", "Select all\tCtrl+A";
+    menu_suave: "Desplazamiento suave", "Smooth scrolling";
+    menu_efecto: "Efecto de apertura", "Opening effect";
+    menu_predeterminado: "Abrir siempre los PDF con Pidi…", "Always open PDFs with Pidi…";
+    menu_cerrar: "Cerrar\tCtrl+W", "Close\tCtrl+W";
+
+    no_imprimible: "Quien hizo este documento no permite imprimirlo.",
+        "The author of this document does not allow printing.";
+    no_se_imprimio: "No se pudo imprimir. Revisa que la impresora esté encendida y vuelve a intentarlo.",
+        "Printing failed. Check that the printer is on and try again.";
+    no_copiable: "Quien hizo este documento no permite copiar su texto.",
+        "The author of this document does not allow copying its text.";
+    no_se_copio: "No se pudo copiar: otro programa está usando el portapapeles.",
+        "Copying failed: another program is using the clipboard.";
+
+    comprobando: "Comprobando la firma…", "Checking the signature…";
+    entrar: "Abrir", "Open";
+    buscando: "Buscando…", "Searching…";
+    sin_resultados: "Sin resultados", "No results";
+    sin_texto: "Sin texto", "No text";
+    el_archivo: "el archivo", "the file";
+}
+
+pub fn bienvenida() -> (&'static str, &'static str) {
+    let que = segun(
+        "Abre un PDF con Ctrl+O o arrástralo hasta aquí.",
+        "Open a PDF with Ctrl+O, or drag it here.",
+    );
+    ("Pidi", que)
+}
+
+/// En el orden del menú.
+pub fn presentaciones() -> [&'static str; 4] {
+    segun(
+        ["Hoja a hoja", "Hojas continuas", "Dos hojas", "Dos hojas continuas"],
+        ["Page by page", "Continuous pages", "Two pages", "Two continuous pages"],
+    )
+}
+
+pub fn de_cuantas(paginas: usize) -> String {
+    format!("{} {paginas}", segun("de", "of"))
+}
+
+/// Por cuál va una búsqueda, contando desde uno.
+pub fn hallazgo(cual: usize, total: usize) -> String {
+    format!("{cual} {} {total}", segun("de", "of"))
+}
+
+/// Lo que pide la contraseña. `mala` si la que se dio no abrió el documento.
+pub fn pedir_clave(mala: bool) -> (&'static str, &'static str) {
+    let titulo = segun("Este documento tiene contraseña", "This document has a password");
+    let detalle = if mala {
+        segun("Esa no es. Prueba de nuevo.", "That is not the right one. Try again.")
+    } else {
+        segun("Escríbela para abrirlo.", "Type it to open the document.")
+    };
+    (titulo, detalle)
+}
 
 /// En el menú, cuando firmaron varios.
 pub fn certificado_de(quien: &str) -> String {
-    format!("Certificado de {}", if quien.is_empty() { "alguien sin nombre" } else { quien })
+    let quien =
+        if quien.is_empty() { segun("alguien sin nombre", "someone unnamed") } else { quien };
+    segun(format!("Certificado de {quien}"), format!("Certificate of {quien}"))
 }
 
 /// Lo que dice la franja: lo principal y un detalle. Solo afirma lo que Pidi comprobó.
 pub fn firma(d: &Dictamen, consultando: bool) -> (String, String) {
+    let y = segun("y", "and");
     let quienes = match d.quienes.as_slice() {
-        [] => "alguien".into(),
+        [] => segun("alguien", "someone").into(),
         [uno] => uno.clone(),
-        [antes @ .., otro] if antes.len() < 3 => format!("{} y {otro}", antes.join(", ")),
-        todos => format!("{} personas", todos.len()),
+        [antes @ .., otro] if antes.len() < 3 => format!("{} {y} {otro}", antes.join(", ")),
+        todos => format!("{} {}", todos.len(), segun("personas", "people")),
     };
-    let por = format!("Firmado por {quienes}");
+    let por = format!("{} {quienes}", segun("Firmado por", "Signed by"));
+    let suelto = |es: &str, en: &str| segun(es, en).to_string();
     match d.estado {
-        Estado::Valida if consultando => {
-            (por, "Confirmando que el certificado siga vigente…".into())
-        }
+        Estado::Valida if consultando => (
+            por,
+            suelto(
+                "Confirmando que el certificado siga vigente…",
+                "Confirming that the certificate is still valid…",
+            ),
+        ),
         Estado::Valida => {
             let (sin_cambios, varios) = match d.quienes.as_slice() {
-                [_, .., ultimo] => (format!("Sin cambios desde la firma de {ultimo}"), true),
-                _ => ("Sin cambios".into(), false),
+                [_, .., ultimo] => {
+                    let desde = segun("Sin cambios desde la firma de", "Unchanged since signed by");
+                    (format!("{desde} {ultimo}"), true)
+                }
+                _ => (suelto("Sin cambios", "Unchanged"), false),
             };
             let certificado = match (d.vigencia, varios) {
-                (Vigencia::Confirmada, false) => "Certificado vigente",
-                (Vigencia::Confirmada, true) => "Certificados vigentes",
-                (Vigencia::AlFirmar, false) => "Certificado vigente al firmar",
-                (Vigencia::AlFirmar, true) => "Certificados vigentes al firmar",
-                (Vigencia::SinConfirmar, _) => "No se pudo confirmar en línea",
+                (Vigencia::Confirmada, false) => segun("Certificado vigente", "Valid certificate"),
+                (Vigencia::Confirmada, true) => {
+                    segun("Certificados vigentes", "Valid certificates")
+                }
+                (Vigencia::AlFirmar, false) => {
+                    segun("Certificado vigente al firmar", "Certificate valid when signed")
+                }
+                (Vigencia::AlFirmar, true) => {
+                    segun("Certificados vigentes al firmar", "Certificates valid when signed")
+                }
+                (Vigencia::SinConfirmar, _) => {
+                    segun("No se pudo confirmar en línea", "Could not be confirmed online")
+                }
             };
             (por, format!("{sin_cambios} · {certificado}"))
         }
-        Estado::Agregados => (por, "Después se le agregó algo al archivo".into()),
-        Estado::Vencida => (por, "El certificado ya venció".into()),
-        Estado::SinConfianza => {
-            (format!("Dice estar firmado por {quienes}"), "Windows no puede confirmarlo".into())
-        }
-        Estado::NoComprobable => {
-            ("Tiene una firma que Pidi no puede comprobar".into(), String::new())
-        }
-        Estado::Revocada => {
-            (format!("El certificado de {quienes} fue anulado"), "No confíes en esta firma".into())
-        }
+        Estado::Agregados => (
+            por,
+            suelto(
+                "Después se le agregó algo al archivo",
+                "Something was added to the file afterwards",
+            ),
+        ),
+        Estado::Vencida => (por, suelto("El certificado ya venció", "The certificate has expired")),
+        Estado::SinConfianza => (
+            format!("{} {quienes}", segun("Dice estar firmado por", "Claims to be signed by")),
+            suelto("Windows no puede confirmarlo", "Windows cannot confirm it"),
+        ),
+        Estado::NoComprobable => (
+            suelto(
+                "Tiene una firma que Pidi no puede comprobar",
+                "It has a signature that Pidi cannot check",
+            ),
+            String::new(),
+        ),
+        Estado::Revocada => (
+            segun(
+                format!("El certificado de {quienes} fue anulado"),
+                format!("The certificate of {quienes} was revoked"),
+            ),
+            suelto("No confíes en esta firma", "Do not trust this signature"),
+        ),
         Estado::Alterada => (
-            "El documento cambió después de firmarse".into(),
-            format!("La firma de {quienes} ya no es válida"),
+            suelto(
+                "El documento cambió después de firmarse",
+                "The document was changed after signing",
+            ),
+            segun(
+                format!("La firma de {quienes} ya no es válida"),
+                format!("The signature of {quienes} is no longer valid"),
+            ),
         ),
     }
 }
 
 /// `n` se cuenta desde cero.
 pub fn pagina_mala(n: usize) -> String {
-    format!("No se pudo mostrar la página {}", n + 1)
+    let n = n + 1;
+    segun(format!("No se pudo mostrar la página {n}"), format!("Page {n} could not be shown"))
 }
 
 /// Título y explicación de un problema.
 pub fn fallo(f: &Fallo, nombre: &str) -> (String, String) {
     let titulo = match f {
         Fallo::Pagina(n) => pagina_mala(*n),
-        Fallo::Motor(_) => "Pidi no está completo".into(),
-        _ => format!("No se pudo abrir {nombre}"),
+        Fallo::Motor(_) => segun("Pidi no está completo", "Pidi is incomplete").into(),
+        _ => segun(format!("No se pudo abrir {nombre}"), format!("Could not open {nombre}")),
     };
     let detalle = match f {
-        Fallo::NoExiste => "El archivo no existe o cambió de lugar.".into(),
-        Fallo::SinPermiso => "Windows no dio permiso para leerlo.".into(),
-        Fallo::Lectura(e) => format!("Windows no pudo leerlo: {e}"),
-        Fallo::Vacio => "El archivo está vacío.".into(),
-        Fallo::Protegido => {
-            "Está protegido con contraseña. Esta versión de Pidi todavía no puede pedirla.".into()
+        Fallo::NoExiste => segun(
+            "El archivo no existe o cambió de lugar.",
+            "The file does not exist or was moved.",
+        ),
+        Fallo::SinPermiso => {
+            segun("Windows no dio permiso para leerlo.", "Windows did not allow reading it.")
         }
-        Fallo::CifradoDesconocido => "Usa un tipo de protección que Pidi no conoce.".into(),
-        Fallo::Danado => "El archivo está dañado o no es un PDF.".into(),
-        Fallo::DemasiadoGrande => "Pesa más de 4 GB, y Pidi no puede leerlo.".into(),
-        Fallo::Pagina(_) => "Está dañada. Puedes seguir con las demás.".into(),
+        Fallo::Lectura(e) => {
+            return (titulo, format!("{}: {e}", segun("Windows no pudo leerlo", "Read error")));
+        }
+        Fallo::Vacio => segun("El archivo está vacío.", "The file is empty."),
+        Fallo::Protegido => pedir_clave(false).0,
+        Fallo::CifradoDesconocido => segun(
+            "Usa un tipo de protección que Pidi no conoce.",
+            "It uses a kind of protection that Pidi does not know.",
+        ),
+        Fallo::Danado => {
+            segun("El archivo está dañado o no es un PDF.", "The file is damaged or is not a PDF.")
+        }
+        Fallo::DemasiadoGrande => segun(
+            "Pesa más de 4 GB, y Pidi no puede leerlo.",
+            "It is larger than 4 GB, and Pidi cannot read it.",
+        ),
+        Fallo::Pagina(_) => segun(
+            "Está dañada. Puedes seguir con las demás.",
+            "It is damaged. You can continue with the others.",
+        ),
         Fallo::Motor(e) => {
-            format!("No se pudo cargar pdfium.dll, que va en la misma carpeta que pidi.exe.\n\n{e}")
+            let que = segun(
+                "No se pudo cargar pdfium.dll, que va en la misma carpeta que pidi.exe.",
+                "Could not load pdfium.dll, which belongs in the same folder as pidi.exe.",
+            );
+            return (titulo, format!("{que}\n\n{e}"));
         }
     };
-    (titulo, detalle)
+    (titulo, detalle.into())
+}
+
+/// Lo que leen los lectores de pantalla y lo que se ve en cada botón.
+pub fn botones() -> Botones {
+    segun(
+        Botones {
+            abrir: ("Abrir PDF", "Abrir"),
+            buscar: ("Buscar en el documento", "Buscar"),
+            anterior: "Página anterior",
+            siguiente: "Página siguiente",
+            alejar: "Alejar",
+            acercar: "Acercar",
+            ancho: ("Ajustar al ancho", "Ancho"),
+            pagina: ("Ver la página entera", "Página"),
+            resultado_anterior: "Resultado anterior",
+            resultado_siguiente: "Resultado siguiente",
+            cerrar_busqueda: "Cerrar la búsqueda",
+        },
+        Botones {
+            abrir: ("Open PDF", "Open"),
+            buscar: ("Find in document", "Find"),
+            anterior: "Previous page",
+            siguiente: "Next page",
+            alejar: "Zoom out",
+            acercar: "Zoom in",
+            ancho: ("Fit to width", "Width"),
+            pagina: ("Show the whole page", "Page"),
+            resultado_anterior: "Previous result",
+            resultado_siguiente: "Next result",
+            cerrar_busqueda: "Close find",
+        },
+    )
+}
+
+pub struct Botones {
+    pub abrir: (&'static str, &'static str),
+    pub buscar: (&'static str, &'static str),
+    pub anterior: &'static str,
+    pub siguiente: &'static str,
+    pub alejar: &'static str,
+    pub acercar: &'static str,
+    pub ancho: (&'static str, &'static str),
+    pub pagina: (&'static str, &'static str),
+    pub resultado_anterior: &'static str,
+    pub resultado_siguiente: &'static str,
+    pub cerrar_busqueda: &'static str,
 }

@@ -46,7 +46,7 @@ pub fn archivo_soltado(hdrop: *mut c_void) -> Option<PathBuf> {
 /// Diálogo de Windows para elegir un documento. `None` si se cancela.
 pub fn elegir_archivo(hwnd: HWND) -> Option<PathBuf> {
     type F = unsafe extern "system" fn(*mut OPENFILENAMEW) -> BOOL;
-    let filtro: Vec<u16> = textos::FILTRO.encode_utf16().collect();
+    let filtro: Vec<u16> = textos::filtro().encode_utf16().collect();
     let mut ruta = vec![0u16; 32 * 1024];
     let mut o = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,

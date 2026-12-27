@@ -4,10 +4,11 @@ use crate::archivo::{Lector, pedir};
 use crate::firmas::Firma;
 use crate::fuentes;
 use crate::pdfium::*;
+use crate::texto::{Caja, Letra, Texto, signo};
 use crate::tiempos::{marcar, marcar_en};
 use crate::vista::{Pieza, Puesto};
 use std::collections::HashMap;
-use std::ffi::{c_int, c_ulong, c_void};
+use std::ffi::{CString, c_double, c_int, c_ulong, c_void};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -23,6 +24,7 @@ pub enum Fallo {
     /// No se pudo leer, con lo que dijo el sistema.
     Lectura(String),
     Vacio,
+    /// Pide una contraseña, o la que se dio no es.
     Protegido,
     /// Usa un cifrado que PDFium no conoce.
     CifradoDesconocido,
@@ -74,7 +76,7 @@ impl Motor {
         Ok(Self(Rc::new(Biblioteca { api, _unico: unico })))
     }
 
-    pub fn abrir(&self, ruta: &Path) -> Result<Documento, Fallo> {
+    pub fn abrir(&self, ruta: &Path, clave: Option<&str>) -> Result<Documento, Fallo> {
         let archivo = std::fs::File::open(ruta).map_err(de_lectura)?;
         // En Unix una carpeta se abre como si fuera un archivo.
         if archivo.metadata().is_ok_and(|m| m.is_dir()) {
@@ -93,6 +95,8 @@ impl Motor {
             tamanos: HashMap::new(),
             paginas: 0,
             firmado: false,
+            // Con un cero en el medio no puede ser la correcta.
+            clave: clave.map(CString::new).transpose().map_err(|_| Fallo::Protegido)?,
             lector,
         };
         d.conectar()?;
@@ -134,6 +138,8 @@ pub struct Documento {
     tamanos: HashMap<usize, (f32, f32)>,
     paginas: usize,
     firmado: bool,
+    /// Solo en memoria: hace falta si hay que volver a entregarle el archivo a PDFium.
+    clave: Option<CString>,
     lector: Box<Lector>,
 }
 
@@ -145,9 +151,10 @@ impl Documento {
         let largo = c_ulong::try_from(self.lector.largo).map_err(|_| Fallo::DemasiadoGrande)?;
         let quien = (&raw mut *self.lector).cast::<c_void>();
         let mut acceso = AccesoArchivo { largo, pedir, quien };
+        let clave = self.clave.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
         // SAFETY: `lector` vive en el documento y se suelta después de cerrarlo.
         let error = unsafe {
-            self.doc = (api.FPDF_LoadCustomDocument)(&mut acceso, std::ptr::null());
+            self.doc = (api.FPDF_LoadCustomDocument)(&mut acceso, clave);
             if self.doc.is_null() { (api.FPDF_GetLastError)() } else { 0 }
         };
         if self.doc.is_null() {
@@ -246,9 +253,18 @@ impl Documento {
         self.paginas
     }
 
+    fn permite(&self, que: c_ulong) -> bool {
+        unsafe { (self.biblioteca.api.FPDF_GetDocPermissions)(self.doc) & que != 0 }
+    }
+
     /// Si el autor permite imprimirlo.
     pub fn imprimible(&self) -> bool {
-        unsafe { (self.biblioteca.api.FPDF_GetDocPermissions)(self.doc) & PERMISO_IMPRIMIR != 0 }
+        self.permite(PERMISO_IMPRIMIR)
+    }
+
+    /// Si el autor permite copiar su texto.
+    pub fn copiable(&self) -> bool {
+        self.permite(PERMISO_COPIAR)
     }
 
     /// Lo mismo que `hoja`, pero sin interpretar la página.
@@ -297,6 +313,27 @@ impl Documento {
             let hoja = ((api.FPDF_GetPageWidthF)(puntero), (api.FPDF_GetPageHeightF)(puntero));
             self.abiertas.push(Pagina { numero, puntero, hoja });
             Ok(hoja)
+        }
+    }
+
+    /// El texto de una página. Si no es una de las que se ven, la abre y la cierra: buscar no debe
+    /// sacar de la memoria a las que se están leyendo.
+    pub fn texto(&mut self, numero: usize) -> Result<Texto, Fallo> {
+        let api = &self.biblioteca.api;
+        if let Some(p) = self.abiertas.iter().find(|p| p.numero == numero) {
+            // SAFETY: la página está abierta.
+            return Ok(unsafe { leer_texto(api, p.puntero) });
+        }
+        let indice = c_int::try_from(numero).map_err(|_| Fallo::Pagina(numero))?;
+        // SAFETY: el documento está abierto, y PDFium revisa que el índice exista.
+        unsafe {
+            let puntero = (api.FPDF_LoadPage)(self.doc, indice);
+            if puntero.is_null() {
+                return Err(Fallo::Pagina(numero));
+            }
+            let texto = leer_texto(api, puntero);
+            (api.FPDF_ClosePage)(puntero);
+            Ok(texto)
         }
     }
 
@@ -448,6 +485,60 @@ impl Documento {
 impl Drop for Documento {
     fn drop(&mut self) {
         self.desconectar();
+    }
+}
+
+/// # Safety
+/// `pagina` tiene que estar abierta.
+unsafe fn leer_texto(api: &Api, pagina: Puntero) -> Texto {
+    // PDFium ubica las letras según el papel sin girar. Tres puntos alcanzan para pasar de ahí a la
+    // página como se ve, y agrandada no se pierde precisión con sus números enteros.
+    const K: c_double = 64.0;
+    unsafe {
+        let hoja = ((api.FPDF_GetPageWidthF)(pagina), (api.FPDF_GetPageHeightF)(pagina));
+        let medida = |v: f32| (v as c_double * K).round() as c_int;
+        let en_la_hoja = |x: c_double, y: c_double| {
+            let (mut a, mut b) = (0, 0);
+            let (w, h) = (medida(hoja.0), medida(hoja.1));
+            (api.FPDF_PageToDevice)(pagina, 0, 0, w, h, 0, x, y, &mut a, &mut b);
+            (a as c_double / K, b as c_double / K)
+        };
+        let (o, u, v) = (en_la_hoja(0.0, 0.0), en_la_hoja(1000.0, 0.0), en_la_hoja(0.0, 1000.0));
+        let punto = |x: f32, y: f32| {
+            let (x, y) = (x as c_double / 1000.0, y as c_double / 1000.0);
+            let a = o.0 + x * (u.0 - o.0) + y * (v.0 - o.0);
+            let b = o.1 + x * (u.1 - o.1) + y * (v.1 - o.1);
+            (a as f32, b as f32)
+        };
+        let texto = (api.FPDFText_LoadPage)(pagina);
+        if texto.is_null() {
+            return Texto::nuevo(hoja, vec![]);
+        }
+        let letra = |i: c_int| {
+            let mut r = Rectangulo::default();
+            let hay = (api.FPDFText_GetLooseCharBox)(texto, i, &mut r) != 0;
+            let (a, b) = (punto(r.izquierda, r.arriba), punto(r.derecha, r.abajo));
+            let caja =
+                Caja { x0: a.0.min(b.0), y0: a.1.min(b.1), x1: a.0.max(b.0), y1: a.1.max(b.1) };
+            let codigo = |i| (api.FPDFText_GetUnicode)(texto, i);
+            // En Windows, un emoji viene en dos mitades: queda entero en la primera.
+            let codigo = match codigo(i) {
+                a @ 0xD800..0xDC00 => match codigo(i + 1) {
+                    b @ 0xDC00..0xE000 => 0x10000 + ((a - 0xD800) << 10) + (b - 0xDC00),
+                    _ => a,
+                },
+                0xDC00..0xE000 => 0,
+                c => c,
+            };
+            let corte = (api.FPDFText_IsHyphen)(texto, i) == 1;
+            Letra {
+                signo: signo(if corte { 0x2 } else { codigo }),
+                caja: if hay { caja } else { Caja::default() },
+            }
+        };
+        let letras = (0..(api.FPDFText_CountChars)(texto)).map(letra).collect();
+        (api.FPDFText_ClosePage)(texto);
+        Texto::nuevo(hoja, letras)
     }
 }
 
