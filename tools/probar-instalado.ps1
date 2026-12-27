@@ -10,6 +10,11 @@ public interface IEnumAssocHandlers { [PreserveSig] int Next(uint c, out IAssocH
 public static class Asociados {
   [DllImport("shell32.dll", CharSet=CharSet.Unicode)] static extern int SHAssocEnumHandlers(string e, int f, out IEnumAssocHandlers l);
   [DllImport("shlwapi.dll", CharSet=CharSet.Unicode)] static extern int AssocQueryString(int f, int q, string a, string x, StringBuilder s, ref uint n);
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct Pedido { public int cb; public uint f; public IntPtr h; public string v, a, p, d; public int n;
+    public IntPtr i, l; public string c; public IntPtr k; public uint t; public IntPtr m, o; }
+  [DllImport("shell32.dll", CharSet=CharSet.Unicode)] static extern bool ShellExecuteEx(ref Pedido p);
+  // Abre con la clase «c» (SEE_MASK_CLASSNAME), sea o no la elegida.
+  public static bool Con(string c, string a) { var p = new Pedido { f = 1, a = a, c = c, n = 1 }; p.cb = Marshal.SizeOf(p); return ShellExecuteEx(ref p); }
   [DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, int f, IntPtr a, IntPtr b);
   public static string[] De(string e) { var v = new List<string>(); IEnumAssocHandlers l; Marshal.ThrowExceptionForHR(SHAssocEnumHandlers(e, 0, out l));
     IAssocHandler h; uint n; while (l.Next(1, out h, out n) == 0 && n == 1) { string s; h.GetUIName(out s); v.Add(s); } return v.ToArray(); }
@@ -24,21 +29,22 @@ Exige ((Get-ItemProperty 'HKCU:\Software\RegisteredApplications').Pidi -eq 'Soft
 $pidi = "$env:LOCALAPPDATA\Programs\Pidi\pidi.exe"
 Abre "$muestras\factura.pdf"; Tecla 0x5D; Start-Sleep -Milliseconds 300; Foto 18-menu-instalado; Tecla 0x1B; Cierra
 # Quien ya tiene un lector lo cambia en la Configuración: Windows no le deja hacerlo a un programa. En
-# este equipo descartable se borra la elección, y queda como uno donde nadie eligió.
-$eleccion = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf\UserChoice'
-Anota "elección previa: $((Get-ItemProperty $eleccion -ErrorAction SilentlyContinue).ProgId)"
-[Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf', $false)
+# este equipo descartable se intenta borrar la elección, para que quede como uno donde nadie eligió.
+$extension = 'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf'
+foreach ($n in 'UserChoiceLatest', 'UserChoice') {
+  try { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey("$extension\$n", $false) } catch { Anota "$n no se deja borrar: $($_.Exception.InnerException.Message)" } }
 if (-not (Test-Path 'HKCU:\Software\Classes\.pdf')) { New-Item 'HKCU:\Software\Classes\.pdf' | Out-Null }; Set-Item 'HKCU:\Software\Classes\.pdf' 'Pidi.PDF'
 [Asociados]::SHChangeNotify(0x08000000, 0, 0, 0); Start-Sleep 1
-Exige ([Asociados]::Lector('.pdf') -eq 'Pidi.PDF') "ahora se abren con $([Asociados]::Lector('.pdf'))"
-Copy-Item "$muestras\factura.pdf" "$salida\Con doble clic, ñandú 東京.pdf"
-# Lo mismo que el doble clic del Explorador.
-Invoke-Item "$salida\Con doble clic, ñandú 東京.pdf"
+$elegido = [Asociados]::Lector('.pdf') -eq 'Pidi.PDF'
+$prueba = "$salida\Con doble clic, ñandú 東京.pdf"; Copy-Item "$muestras\factura.pdf" $prueba
+if ($elegido) { Anota 'ok: Pidi quedó como lector predeterminado'; Invoke-Item $prueba } # lo mismo que el doble clic
+else { Anota "sin probar: Pidi como predeterminado, porque Windows protege la elección de $([Asociados]::Lector('.pdf')). Se abre por su asociación."
+  Exige ([Asociados]::Con('Pidi.PDF', $prueba)) 'la asociación de Pidi responde' }
 foreach ($i in 1..100) { $h = Ventana; if ($h -ne 0 -and [W]::IsWindowVisible($h)) { break }; Start-Sleep -Milliseconds 50 }
 $script:h = $h; Start-Sleep -Milliseconds 700
-Exige ([W]::Titulo($h) -eq 'Con doble clic, ñandú 東京.pdf - Pidi') 'el doble clic abre Pidi'
+Exige ([W]::Titulo($h) -eq 'Con doble clic, ñandú 東京.pdf - Pidi') 'la asociación abre Pidi con ese documento'
 Exige ((Magenta) -gt 50) 'y se ve la página'; Foto 19-doble-clic
-Tecla 0x5D; Start-Sleep -Milliseconds 300; Foto 20-menu-predeterminado; Tecla 0x1B
+if ($elegido) { Tecla 0x5D; Start-Sleep -Milliseconds 300; Foto 20-menu-predeterminado; Tecla 0x1B }
 # Actualizar con Pidi abierto, y desinstalar.
 $otra = Start-Process "$Carpeta\Instalar-Pidi-$Version.exe" -ArgumentList '/S' -PassThru -Wait
 Exige ($otra.ExitCode -eq 0 -and (Ventana) -eq 0) 'actualizar cierra Pidi y termina bien'
