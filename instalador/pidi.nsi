@@ -1,7 +1,8 @@
 ; Instalador de Pidi, hermano del de Zas. Se instala por usuario, sin permisos de administrador.
 ; Lo compila tools/compilar.sh: makensis -DVERSION=x.y.z instalador/pidi.nsi
 ;
-; Silencioso: Instalar-Pidi.exe /S
+; Silencioso: Instalar-Pidi.exe /S. Con /FIRMA suma el complemento que firma y con /SINFIRMA lo quita; sin ninguna de
+; las dos, queda como estaba.
 
 Unicode true
 !include "MUI2.nsh"
@@ -50,6 +51,11 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_FINISHPAGE_RUN_FUNCTION ElegirPredeterminado
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
 
+; Firmar es optativo: una casilla en la primera página, sin marcar, salvo que ya esté instalado.
+Var ConFirma
+Var Casilla
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW OfrecerFirma
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE AnotarFirma
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -71,6 +77,9 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ${FRASE} TITULO "Install Pidi" "Instalar Pidi"
 ${FRASE} BIENVENIDA "A simple and very fast PDF reader.$\r$\n$\r$\nIt installs for your user only, without administrator permissions. Your usual reader remains the default until you change it." \
   "Un lector de PDF simple y muy rápido.$\r$\n$\r$\nSe instala solo para tu usuario, sin permisos de administrador. Tu lector de siempre sigue siendo el predeterminado hasta que tú lo cambies."
+${FRASE} FIRMAR "Also install document signing" "Instalar también la firma de documentos"
+${FRASE} FIRMAR_QUE "Optional. For Costa Rica's digital signature, with your card or your phone (GAUDI)." \
+  "Opcional. Para la firma digital de Costa Rica, con tarjeta o con el teléfono (GAUDI)."
 ${FRASE} LISTO "Pidi is ready" "Pidi está listo"
 ${FRASE} FINAL "To try it: right-click a PDF, Open with, Pidi.$\r$\n$\r$\nIf you want all your PDFs to open with Pidi, check the box. Windows Settings will open so you can confirm it." \
   "Para probarlo: clic derecho en un PDF, Abrir con, Pidi.$\r$\n$\r$\nSi quieres que todos tus PDF se abran con Pidi, marca la casilla. Se abre la Configuración de Windows para que lo confirmes."
@@ -115,10 +124,49 @@ ${FRASE} DESCRIPCION "A simple and very fast PDF reader." "Lector de PDF simple 
   ${EndIf}
 !macroend
 
+; El complemento termina solo al cerrarse Pidi, pero si justo está firmando, primero acaba.
+!macro ESPERAR_AL_QUE_FIRMA
+  ${If} ${FileExists} "$INSTDIR\firma\pidi-firma.exe"
+    ${For} $1 1 150
+      ClearErrors
+      FileOpen $0 "$INSTDIR\firma\pidi-firma.exe" a
+      ${IfNot} ${Errors}
+        FileClose $0
+        ${Break}
+      ${EndIf}
+      Sleep 100
+    ${Next}
+    ${If} $1 > 150
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(SIGUE_ABIERTO)" /SD IDOK
+      Abort
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; Con lo que recuerda: la identificación de quien firma y las copias que esperaban al teléfono. Esa carpeta es solo de Pidi.
+!macro QUITAR_FIRMA
+  ${If} ${FileExists} "$INSTDIR\firma\pidi-firma.exe"
+    Delete "$INSTDIR\firma\pidi-firma.exe"
+    Delete "$INSTDIR\firma\LICENCIAS.txt"
+    RMDir "$INSTDIR\firma"
+    DeleteRegKey HKCU "Software\Pidi\Firma"
+    RMDir /r "$LOCALAPPDATA\Pidi\GAUDI"
+    RMDir "$LOCALAPPDATA\Pidi"
+  ${EndIf}
+!macroend
+
 ; --- Instalar ------------------------------------------------------------------------------------
 
 Section "Pidi"
   !insertmacro CERRAR_PIDI
+  !insertmacro ESPERAR_AL_QUE_FIRMA
+  ${If} $ConFirma = 1
+    SetOutPath "$INSTDIR\firma"
+    File "..\dist\firma\pidi-firma.exe"
+    File "..\dist\firma\LICENCIAS.txt"
+  ${Else}
+    !insertmacro QUITAR_FIRMA
+  ${EndIf}
   SetOutPath "$INSTDIR"
   File "${ORIGEN}\pidi.exe"
   File "${ORIGEN}\pdfium.dll"
@@ -160,6 +208,42 @@ Function .onInit
     MessageBox MB_OK|MB_ICONSTOP "$(NECESITA)" /SD IDOK
     Abort
   ${EndIf}
+  StrCpy $ConFirma 0
+  ${If} ${FileExists} "$INSTDIR\firma\pidi-firma.exe"
+    StrCpy $ConFirma 1
+  ${EndIf}
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/FIRMA" $1
+  ${IfNot} ${Errors}
+    StrCpy $ConFirma 1
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $0 "/SINFIRMA" $1
+  ${IfNot} ${Errors}
+    StrCpy $ConFirma 0
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+Function OfrecerFirma
+  ; El texto de bienvenida ocupa casi toda la página: se lo acorta para que la casilla no quede debajo.
+  System::Call '*(i 0, i 0, i 195, i 80) p .r0'
+  System::Call 'user32::MapDialogRect(p $mui.WelcomePage, p r0)'
+  System::Call '*$0(i, i, i .r1, i .r2)'
+  System::Free $0
+  System::Call 'user32::SetWindowPos(p $mui.WelcomePage.Text, p 0, i 0, i 0, i r1, i r2, i 0x16)'
+  ${NSD_CreateCheckbox} 120u 130u 195u 12u "$(FIRMAR)"
+  Pop $Casilla
+  SetCtlColors $Casilla "" "${MUI_BGCOLOR}"
+  ${NSD_SetState} $Casilla $ConFirma
+  ${NSD_CreateLabel} 132u 143u 183u 24u "$(FIRMAR_QUE)"
+  Pop $0
+  SetCtlColors $0 "606060" "${MUI_BGCOLOR}"
+FunctionEnd
+
+Function AnotarFirma
+  ${NSD_GetState} $Casilla $ConFirma
 FunctionEnd
 
 ; Windows 11 puede abrir la página de Pidi; Windows 10, la general de aplicaciones predeterminadas.
@@ -176,6 +260,8 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro CERRAR_PIDI
+  !insertmacro ESPERAR_AL_QUE_FIRMA
+  !insertmacro QUITAR_FIRMA
   ; La clave de .pdf es de Windows y la comparten otros programas: solo se quita lo de Pidi.
   DeleteRegValue HKCU "${CLASES}\.pdf\OpenWithProgids" "Pidi.PDF"
   DeleteRegKey HKCU "${CLASES}\Pidi.PDF"

@@ -365,17 +365,24 @@ orden() {
 }
 no_existe() { ! wine reg query "$@" >/dev/null 2>&1 || falla "quedó en el registro: $*"; }
 
+con_firma() {
+  cmp -s "$dir/firma/pidi-firma.exe" /firma/pidi-firma.exe && [ -f "$dir/firma/LICENCIAS.txt" ] || falla "$1: falta la firma"
+}
+
 instalador() {
   local c='HKCU\Software\Classes' dir="$HOME/.wine/drive_c/users/$(whoami 2>/dev/null || echo "$USER")/AppData/Local/Programs/Pidi"
   wine reg add "$c\\.pdf\\OpenWithProgids" /v Otro.Lector /f >/dev/null 2>&1
-  # Con ventanas: bienvenida, avance y final, sin abrir la Configuración.
+  # Con ventanas: bienvenida, con la casilla de la firma; avance y final, sin abrir la Configuración.
   (wine /tmp/instalar.exe >/dev/null 2>&1 &)
   for _ in $(seq 100); do xdotool search --name '^(Instalación de Pidi|Pidi Setup)' >/dev/null 2>&1 && break; sleep 0.1; done
-  foto instalador-1 1; tecla Return
+  foto instalador-1 1
+  # La casilla viene sin marcar. El foco está en «Instalar»: Tab pasa a «Cancelar» y después a ella.
+  tecla Tab; tecla Tab; tecla space; foto instalador-1-firma 0.5; tecla Return
   for _ in $(seq 100); do [ -e "$dir/Desinstalar.exe" ] && break; sleep 0.1; done
   foto instalador-2 3; tecla Return; sleep 1
   [ -f "$dir/pidi.exe" ] || dir=$(dirname "$(find "$HOME/.wine/drive_c/users" -name pidi.exe | head -1)")
   for f in pidi.exe pdfium.dll LICENCIAS.txt Desinstalar.exe; do [ -f "$dir/$f" ] || falla "falta $f"; done
+  con_firma 'marcar la casilla'
   valor "$c\\.pdf\\OpenWithProgids" Pidi.PDF ''
   wine reg query "$c\\.pdf\\OpenWithProgids" /v Pidi.PDF >/dev/null 2>&1 || falla 'no sale en «Abrir con»'
   orden "$c\\Pidi.PDF\\shell\\open\\command"; orden "$c\\Applications\\pidi.exe\\shell\\open\\command"
@@ -394,8 +401,18 @@ instalador() {
   echo viejo >"$dir/LICENCIAS.txt"
   timeout 30 wine /tmp/instalar.exe /S || falla 'no se pudo actualizar'
   [ -z "$(titulo)" ] || falla 'no cerró Pidi'
+  con_firma 'actualizar'
   [ "$(stat -c %s "$dir/LICENCIAS.txt")" -gt 1000 ] || falla 'no reemplazó los archivos'
   cmp -s "$dir/pidi.exe" /dist/pidi.exe || falla 'pidi.exe no es el nuevo'
+
+  # La firma se quita y se vuelve a poner sola, con lo que recuerda.
+  local copias; copias="$(dirname "$(dirname "$dir")")/Pidi/GAUDI"; mkdir -p "$copias"; touch "$copias/copia.pdf"
+  wine reg add 'HKCU\Software\Pidi\Firma' /v Prueba /d 1 /f >/dev/null 2>&1
+  timeout 30 wine /tmp/instalar.exe /S /SINFIRMA || falla 'no se pudo quitar la firma'
+  [ ! -e "$dir/firma" ] && [ ! -e "$(dirname "$copias")" ] || falla 'quedó algo de la firma'
+  no_existe 'HKCU\Software\Pidi\Firma'; [ -f "$dir/pidi.exe" ] || falla 'se fue también Pidi'
+  timeout 30 wine /tmp/instalar.exe /S; [ ! -e "$dir/firma" ] || falla 'la firma se instaló sin pedirla'
+  timeout 30 wine /tmp/instalar.exe /S /FIRMA; con_firma '/FIRMA'
 
   # Al desinstalar no queda nada de Pidi, y sigue lo ajeno.
   touch "$dir/ajeno.txt"; timeout 30 wine "$dir/Desinstalar.exe" /S

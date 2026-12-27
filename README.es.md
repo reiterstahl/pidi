@@ -11,9 +11,9 @@ Un lector de PDF sencillo para Windows, con una sola obsesión: que la página a
 
 Hermano de **[Zas](https://github.com/reiterstahl/zas)**, el visor de imágenes.
 
-**[⬇ Descargar Pidi 1.0.1 para Windows (.exe, 3,5 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Instalar-Pidi-1.0.1.exe)**
+**[⬇ Descargar Pidi 1.1.0 para Windows (.exe, 5,8 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.1.0/Instalar-Pidi-1.1.0.exe)**
 
-**[pidi.centeran.com](https://pidi.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Pidi-portable-1.0.1.zip)
+**[pidi.centeran.com](https://pidi.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.1.0/Pidi-portable-1.1.0.zip)
 
 [English](README.md) · **Español**
 
@@ -52,8 +52,8 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 **Si no ayuda a leer la página, queda afuera.**
 
 - Abrir, leer, buscar, copiar, ampliar, imprimir, cerrar. Nada más.
-- Sin edición, sin cuentas, sin nube.
-- Tus documentos no salen de tu computadora. Pidi solo se conecta para [confirmar una firma digital](#firmas-digitales). Tampoco busca versiones nuevas por su cuenta: el último renglón del menú abre una página que te lo dice, y tu versión no sale del navegador.
+- Sin edición, sin cuentas, sin nube. [Firmar](#firmar-documentos) es un complemento aparte: si no lo instalas, Pidi ni lo menciona.
+- Tus documentos no salen de tu computadora. Pidi solo se conecta para [confirmar una firma digital](#firmas-digitales) o, si instalas el complemento, para [firmar](#firmar-documentos). Tampoco busca versiones nuevas por su cuenta: el último renglón del menú abre una página que te lo dice, y tu versión no sale del navegador.
 - Nada puede demorar la primera página. Ni siquiera nuestro propio logo.
 
 ## Qué hace
@@ -65,11 +65,13 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 - **Movimiento suave:** la rueda y las flechas deslizan las hojas en lugar de saltar. Se apaga con clic derecho.
 - **Efecto de apertura, si lo quieres:** la hoja crece desde donde hiciste doble clic. Viene apagado, porque lo primero es leer.
 - **Buscar** con <kbd>Ctrl</kbd>+<kbd>F</kbd>, en todo el documento y mientras escribes. No importan las tildes ni las mayúsculas, y encuentra también lo que quedó cortado entre dos renglones.
+- **Seguir enlaces** con un clic, también las direcciones web que solo están escritas en el texto. La esquina de la ventana dice a dónde lleva cada uno.
 - **Seleccionar y copiar** con el ratón, incluso de una página a otra. Un doble clic elige la palabra; tres, el renglón.
 - **Imprimir** con <kbd>P</kbd>, con el diálogo de Windows. Mientras sale, puedes seguir leyendo.
 - **Documentos largos:** salta a cualquier página. El archivo se lee por partes, sin cargarlo entero.
 - **Cualquier página:** tamaños distintos en un mismo documento, páginas giradas y formularios llenos.
 - **Firmas digitales:** si el documento está firmado, una franja dice quién firmó y si cambió algo desde entonces, y un clic abre el certificado. [Qué significa cada color](#firmas-digitales).
+- **Firmar, si quieres:** con la firma digital de Costa Rica, en tarjeta o en el teléfono. [Es opcional](#firmar-documentos).
 - **Contraseñas:** si el documento tiene una, Pidi la pide en la misma ventana. No la guarda.
 - **Errores claros:** si un archivo no existe o está dañado, lo explica y permite abrir otro enseguida.
 - **Claro u oscuro, en español o en inglés**, según Windows.
@@ -79,12 +81,12 @@ Los documentos escaneados son imágenes: ahí no hay texto para buscar ni copiar
 
 ## Estado
 
-**Versión 1.0.1**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
+**Versión 1.1.0**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
 
 En [Releases](https://github.com/reiterstahl/pidi/releases) hay dos descargas:
 
-- **[Instalador](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Instalar-Pidi-1.0.1.exe)**: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas: al terminar de instalar, o después con clic derecho.
-- **[Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.0.1/Pidi-portable-1.0.1.zip)**: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
+- **[Instalador](https://github.com/reiterstahl/pidi/releases/download/v1.1.0/Instalar-Pidi-1.1.0.exe)**: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas: al terminar de instalar, o después con clic derecho. Una casilla, sin marcar, agrega la [firma de documentos](#firmar-documentos).
+- **[Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.1.0/Pidi-portable-1.1.0.zip)**: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor. No incluye la firma.
 
 El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia: «Más información» y luego «Ejecutar de todas formas».
 
@@ -127,6 +129,21 @@ Un documento sin firma no muestra nada. Si trae una, Pidi la comprueba después 
 - **Las firmas de largo plazo** llevan detrás certificados, listas de anulados y un sello de tiempo. Pidi los reconoce y la franja sigue en verde. Si se agregó cualquier otra cosa, sale en ámbar.
 - Solo cuentan las firmas digitales. La imagen de una firma no prueba nada, y Pidi no la señala.
 
+## Firmar documentos
+
+Es un complemento optativo, para quien tiene la firma digital de Costa Rica. Se elige al instalar; para agregarlo o quitarlo después, abre el instalador otra vez. No hace falta instalar nada más de Pidi ni de [eSign](https://github.com/reiterstahl/esign): el motor de eSign ya viene adentro.
+
+1. Aprieta **Firmar** en la barra.
+2. Elige **tarjeta** o **teléfono**, el diseño del aviso (hay doce), y arrástralo a su lugar.
+3. Aprieta **Firmar aquí**. Con la tarjeta, escribe tu PIN; con el teléfono, aprueba la firma en GAUDI.
+
+- **Se guarda una copia firmada.** El original no se toca.
+- **Qué necesitas:** con tarjeta, el lector y los programas de Firma Digital que ya usas; con el teléfono, el Agente GAUDI del Banco Central.
+- **El PIN** va directo a la tarjeta. No se guarda, y Pidi no lo repite por su cuenta.
+- **Qué se comparte:** con la tarjeta, se piden por Internet el sello de tiempo y el estado del certificado, pero el documento no sale de tu computadora. Con el teléfono, la copia se le entrega al Agente GAUDI, que es quien hace la firma.
+- **Qué recuerda:** tu identificación, tu nombre y el último diseño, solo en tu usuario de Windows. Se borra al quitar el complemento.
+- **Lo que todavía no puede:** firmar documentos con contraseña, ni agregar con el teléfono una firma a un documento que ya tiene otra.
+
 ## Cómo está hecho para ser rápido
 
 Son decisiones de diseño. Falta medir cuánto aporta cada una.
@@ -144,8 +161,8 @@ Son decisiones de diseño. Falta medir cuánto aporta cada una.
 
 - Usa un PDFium compilado sin V8 ni XFA: el JavaScript de un PDF no tiene con qué ejecutarse.
 - Un documento sin firma no provoca ninguna conexión. Con firma, se consulta [solo lo necesario](#firmas-digitales).
-- Los documentos no pueden abrir enlaces, enviar formularios ni lanzar nada.
-- Pidi nunca escribe en tus documentos.
+- Un documento no puede abrir nada por su cuenta. Un enlace se abre solo si le haces clic, solo si es una página web, un correo u otra página del mismo documento, y Pidi muestra antes a dónde lleva.
+- Pidi nunca escribe en tus documentos. Al firmar se guarda una copia.
 - Una contraseña queda solo en memoria, y solo mientras el documento está abierto.
 - Si el autor no permite copiar o imprimir, Pidi lo respeta.
 - El registro de tiempos es opcional y nunca incluye la ruta ni el contenido de un documento.
@@ -167,7 +184,8 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Impresión | Imprime de verdad a un PDF y lo compara con el original: factura, formulario lleno, documento con contraseña, y hojas de distinto tamaño y giradas | Pasa en Windows Server. También probada en papel |
 | Parpadeos | Graba cada cuadro de la pantalla al abrir: ninguno a medio dibujar | Pasa en 54 aperturas en Windows 11. En Windows Server sin tarjeta gráfica, unas 6 de cada 100 muestran uno, igual que la 0.3.1 |
 | Movimiento suave | Mide cada cuánto sale un cuadro al girar la rueda, a 4K y 240 Hz | Mediana de 4,2 ms, uno por cada cuadro de la pantalla |
-| Instalador | Instala, abre un PDF por su tipo, actualiza con Pidi abierto y desinstala sin dejar rastro ni tocar a otros lectores | Pasa en Wine y en Windows Server |
+| Firmar | Con una tarjeta y un GAUDI de mentira: los doce diseños, PIN equivocado, cancelar y firmar dos veces. Otro programa, pyHanko, valida lo firmado | Pasa en Linux, en Wine y en Windows Server. También probado con una tarjeta y un teléfono de verdad |
+| Instalador | Instala, abre un PDF por su tipo, agrega y quita la firma, actualiza con Pidi abierto y desinstala sin dejar rastro ni tocar a otros lectores | Pasa en Wine y en Windows Server |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
 | Windows real | Abre, navega, amplía, maximiza y cierra en Windows 11, a 4K y con escala de 150 % | Pasa |
 
@@ -192,6 +210,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | `crates/nucleo` | Núcleo: PDFium, su hilo de trabajo y el encuadre de la página. No depende del sistema operativo |
 | `crates/pidi` | El lector para Windows |
 | `crates/medidor` | La herramienta de medición |
+| `complementos` | Lo optativo, que se compila aparte: la firma digital de Costa Rica, con el motor de [eSign](https://github.com/reiterstahl/esign) |
 | `muestras` | PDF de prueba, inventados y redistribuibles |
 | `instalador` | Guion del instalador |
 | `arte` | Logo, icono y animación |
@@ -224,6 +243,8 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 - [x] Buscar y seleccionar texto
 - [x] Interfaz en inglés
 - [x] Lector predeterminado
+- [x] Seguir enlaces
+- [x] Firmar con la firma digital de Costa Rica, como complemento
 - [ ] Copiar el texto con su formato
 - [ ] Versión para macOS
 
