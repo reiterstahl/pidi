@@ -930,14 +930,20 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             _ = EndPaint(h, &p);
         },
         WM_NCCALCSIZE if wp.0 != 0 && VISIBLE.get() => unsafe {
+            // SAFETY: con este mensaje, `lp` es un NCCALCSIZE_PARAMS.
+            let r = &mut (*(lp.0 as *mut NCCALCSIZE_PARAMS)).rgrc;
+            let antes = r[2]; // dónde estaba el contenido
             DefWindowProcW(h, msg, wp, lp);
             if !IsIconic(h).as_bool() {
-                // SAFETY: con este mensaje, `lp` es un NCCALCSIZE_PARAMS, y Windows ya dejó en el
-                // primer rectángulo el lugar para el contenido.
-                anticipar(h, &(*(lp.0 as *const NCCALCSIZE_PARAMS)).rgrc[0]);
+                // Windows ya dejó en el primer rectángulo el lugar para el contenido.
+                anticipar(h, &r[0]);
             }
-            // Lo que había no se copia: iría a parar a otro lado.
-            return LRESULT(WVR_REDRAW as isize);
+            // Lo que había no se copia: iría a parar a otro lado. Pero Windows igual resta las esquinas
+            // de estos dos para mover los controles, y si no se completan los deja corridos: hasta que
+            // llega WM_SIZE, alguno alcanza a pintarse ahí.
+            let vacio = |r: RECT| RECT { right: r.left, bottom: r.top, ..r };
+            (r[1], r[2]) = (vacio(r[0]), vacio(antes));
+            return LRESULT((WVR_REDRAW | WVR_VALIDRECTS) as isize);
         },
         WM_SIZE => cambiar_tamano(h),
         WM_ENTERSIZEMOVE => ESTIRANDO.set(true),
