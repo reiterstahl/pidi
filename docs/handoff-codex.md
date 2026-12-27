@@ -6,13 +6,14 @@
 |---|---|---|
 | Compila | Sí, cruzado desde Linux | El núcleo pasa `cargo check`; no hay ventana |
 | Pruebas del núcleo | En Linux x64, con PDFium 8230 | Pendiente |
-| Uso con ventana | En Wine: 14 escenas | Pendiente |
+| Uso con ventana | En Wine: 19 escenas | Pendiente |
 | Windows real | Windows 11, 4K a 150 %: pasa `tools/probar-windows.ps1` | — |
 
 Pendientes y cómo comprobarlos:
 
-- **Windows real:** faltan arrastrar y soltar, «Abrir con» desde Explorer y pasar la ventana a una pantalla con otra escala.
+- **Windows real:** faltan arrastrar y soltar y pasar la ventana a una pantalla con otra escala.
 - **Firmas en Windows real:** lo que toque `firmas.rs` se prueba con el flujo «Windows» de Actions, a mano o subiendo una rama `prueba-windows/…`. Wine se comporta distinto y no alcanza. La prueba usa el puerto 47611 de la propia computadora.
+- **Uso completo en Windows real:** el flujo «Windows» corre `tools/probar-windows.ps1 -Entero`, que además copia al portapapeles, instala, elige a Pidi como lector, abre con doble clic y desinstala. En una PC prestada va sin `-Entero`.
 - **Impresión en papel:** probada solo con «Microsoft Print to PDF», en Actions. Falta una impresora de verdad y su diálogo.
 - **Parpadeos y tiempos:** el flujo «Windows» compara con `main` y deja los cuadros grabados en `cuadros`. En una PC: `medidor.exe --parpadeo --documento muestras\factura.pdf`.
 - **Memoria al compilar:** los guiones usan `tools/turnos.sh` para no lanzar demasiado a la vez.
@@ -25,7 +26,7 @@ Pendientes y cómo comprobarlos:
 ## Lanzar
 
 ```
-pidi.exe [documento.pdf] [--tiempos archivo.jsonl] [--salir]
+pidi.exe [documento.pdf] [--tiempos archivo.jsonl] [--salir] [--idioma es|en]
 ```
 
 `--tiempos` agrega una línea JSON al mostrar la primera página. `--salir` cierra apenas se escribe. Sin `--tiempos` no se guarda ninguna marca. Nunca se escribe la ruta ni el contenido del documento.
@@ -73,6 +74,7 @@ Salida real, **en Wine**. Sirve como ejemplo del formato, no como tiempo:
 | `informe.pdf` | 16 páginas con curvas y transparencias |
 | `largo.pdf` | 800 páginas |
 | `tamanos.pdf` | Siete tamaños, con rotaciones de 90, 180 y 270 |
+| `sin-permisos.pdf` | Se abre sin contraseña, pero el autor no deja copiar ni imprimir |
 | `formulario.pdf`, `protegido.pdf` (contraseña `pidi`), `danado.pdf`, `cortado.pdf`, `vacio.pdf` | Compatibilidad y errores |
 
 `muestras/firmas/` tiene los firmados, con certificados inventados cuyas claves no se guardaron. Las listas `.crl` son las que entrega el emisor de prueba. `raiz.cer` es la autoridad que solo aceptan las pruebas: nunca hay que instalarla en una computadora.

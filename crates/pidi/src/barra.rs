@@ -812,7 +812,7 @@ pub fn pedir_clave(padre: HWND, si: bool) {
             let controles = [CLAVE, ENTRAR].map(|id| control(padre, id));
             unsafe {
                 let foco = controles.contains(&GetFocus());
-                controles.map(|c| _ = DestroyWindow(c));
+                controles.into_iter().for_each(|c| _ = DestroyWindow(c));
                 // Después de quitarlos: mientras el campo exista, el teclado es suyo.
                 if foco {
                     _ = SetFocus(Some(padre));

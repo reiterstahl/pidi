@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/nucleo", "crates/pidi", "crates/medidor"]
 
 [workspace.package]
-version = "0.3.1"
+version = "1.0.0"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false

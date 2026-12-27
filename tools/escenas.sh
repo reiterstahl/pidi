@@ -82,6 +82,7 @@ teclado() {
   tecla Return; tecla Tab Tab Tab Tab Tab; tecla Home; espera_magenta 'inicio' 8000 14000
   tecla ctrl+g; xdotool type 99; tecla Return; foto teclado-ultima; tecla Escape
   tecla Home; tecla 2; tecla Page_Down; foto teclado-ancho-abajo
+  tecla ctrl+f; xdotool type capitulo; foto teclado-buscar-oscuro 0.8; tecla Escape
   cierra
 }
 
@@ -228,15 +229,17 @@ seleccionar() {
   cmp -s /salida/seleccionar-antes.png /salida/seleccionar-siguiendo.png && falla 'no baja al salir de la ventana'
   raton 800 600 # sin administrador de ventanas, el teclado sigue al ratón
   cierra
-  abre 'muestras\sin-permisos.pdf'; espera_titulo 'sin-permisos.pdf - Pidi'; sleep 0.8; tecla ctrl+a; tecla ctrl+c; foto seleccionar-no-permite 0.8; tecla Return
+  abre 'muestras\sin-permisos.pdf'; espera_titulo 'sin-permisos.pdf - Pidi'; sleep 0.8; hay_color 'se abre' '255 255 255' 300000
+  tecla ctrl+a; hay_color 'se puede elegir' "$ELEGIDO" 1000; tecla ctrl+c; foto seleccionar-no-permite 0.8; [ -n "$(xdotool search --name '^Pidi$')" ] || falla 'no avisa que no se puede copiar'; tecla Return
   cierra
 }
 
 contrasena() {
   abre 'muestras\protegido.pdf'; espera_titulo 'protegido.pdf - Pidi'; foto contrasena-pide 1
   xdotool type mala; tecla Return; foto contrasena-mala 0.8; [ "$(color 255 255 255)" -lt 100000 ] || falla 'abrió con otra contraseña'
-  xdotool type pidi; tecla Return; sleep 0.6; [ "$(color 255 255 255)" -gt 300000 ] || falla 'no abrió con la contraseña'
+  xdotool type pidi; tecla Return; hay_color 'abre con la contraseña' '255 255 255' 300000
   foto contrasena-abierto; tecla 2; foto contrasena-ancho; cierra
+  wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
   # Con el ratón, y pasando a otro documento sin escribirla.
   abre --idioma en 'muestras\protegido.pdf'; espera_titulo 'protegido.pdf - Pidi'; foto contrasena-ingles 1
   tecla ctrl+o; sleep 1.5; xdotool type 'Z:\tmp\pidi\muestras\factura.pdf'; tecla Return

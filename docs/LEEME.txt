@@ -1,4 +1,4 @@
-﻿PIDI 0.3.1 - prototipo portable para Windows 10 y 11 (x64)
+﻿PIDI 1.0.0 - versión portable para Windows 10 y 11 (x64)
 
 Descomprime la carpeta completa antes de usarla: pidi.exe necesita pdfium.dll al lado.
 No instala nada y nunca modifica tus documentos. Solo usa Internet para confirmar firmas
@@ -16,9 +16,12 @@ TECLAS
   Izquierda / Derecha    página anterior / siguiente
   Inicio / Fin           primera / última página
   Ctrl+G                 ir a una página
+  Ctrl+F                 buscar             F3 y Mayús+F3     resultado siguiente y anterior
+  Ctrl+C                 copiar el texto elegido con el ratón      Ctrl+A   elegir todo
   Rueda                  bajar y subir      Ctrl+rueda, + y -   zoom
   0   página entera      1   tamaño real    2   todo el ancho
-  Arrastrar              mover la página, si es más grande que la ventana
+  Arrastrar              sobre el texto lo elige; en lo demás mueve la página, si es más
+                         grande que la ventana. Con el botón del medio, siempre la mueve
   Clic derecho           elegir hoja a hoja, continuas o de a dos; Pidi lo recuerda
                          También activa o apaga el desplazamiento suave y el efecto de apertura
   P                      imprimir
@@ -31,8 +34,8 @@ QUÉ PROBAR (unos 5 minutos)
   3. Zoom con Ctrl+rueda sobre un número: ¿se queda debajo del cursor?
   4. Cambia el tamaño de la ventana, maximízala y pásala a otra pantalla: ¿algo parpadea?
   5. Compara un documento con tu lector de siempre: ¿falta texto o algo se ve distinto?
-  6. muestras\danado.pdf y muestras\protegido.pdf: el mensaje debe entenderse, y Ctrl+O
-     debe abrir otro enseguida.
+  6. muestras\danado.pdf: el mensaje debe entenderse, y Ctrl+O debe abrir otro enseguida.
+     muestras\protegido.pdf pide una contraseña: es "pidi".
   7. Un PDF con firma digital: arriba debe salir una franja con quién lo firmó. Verde es válida,
      ámbar es que algo no se pudo confirmar y rojo es que el documento cambió o que
      anularon el certificado. Un clic en la franja muestra el certificado.
@@ -40,7 +43,8 @@ QUÉ PROBAR (unos 5 minutos)
   9. Imprime una hoja con P: ¿sale igual que en la pantalla?
   10. Clic derecho, Efecto de apertura, y abre un PDF con doble clic: la hoja debe crecer desde
      ahí. Viene apagado.
-  Todavía no hay: pedir contraseñas, buscar ni seleccionar texto.
+  11. Ctrl+F en un documento largo: escribe una palabra sin tildes. ¿La encuentra enseguida?
+  12. Arrastra sobre un párrafo, Ctrl+C, y pégalo en otro programa: ¿llega bien?
 
 MEDIR
   1. Cierra los lectores de PDF que tengas abiertos.

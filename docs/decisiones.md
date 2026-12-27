@@ -4,7 +4,7 @@ Todas se pueden revertir. Las que dependen del rendimiento esperan mediciones en
 
 ## Enlaces propios con PDFium, no `pdfium-render`
 
-Se evaluó `pdfium-render` 0.9.8. Pidi usa 29 funciones de PDFium y las declara en `crates/nucleo/src/pdfium.rs`.
+Se evaluó `pdfium-render` 0.9.8. Pidi usa 40 funciones de PDFium y las declara en `crates/nucleo/src/pdfium.rs`.
 
 - `pdfium-render` resuelve la API entera al cargar la biblioteca; Pidi, solo lo que usa.
 - Su versión más nueva de la API es la 8179 y el binario es el 8230. Con enlaces propios, la versión se cambia en un solo lugar.
@@ -115,6 +115,30 @@ Pendiente: las firmas en campos anidados, que PDFium no informa.
 La mesa guarda una apertura y una página; lo nuevo reemplaza a lo que no empezó. Cada pedido tiene un número, y un dibujo que ya empezó se abandona cuando PDFium pregunta si debe seguir. Interpretar una página no se puede interrumpir: ese resultado se descarta.
 
 En memoria hay un documento, hasta seis páginas interpretadas y los pedazos dibujados: lo que se ve y un margen alrededor, con cualquier zoom. Lo de alrededor se dibuja después de lo visible. La lectura del archivo guarda hasta 4 MB.
+
+## Texto: buscar, seleccionar y copiar
+
+- **La ventana tiene el texto de las hojas que se ven,** con el lugar de cada letra. El hilo de PDFium lo manda después de dibujar, y elegir con el ratón no espera a nadie. Nada de esto pasa antes de la primera página.
+- **La búsqueda es propia, no la de PDFium** (`FPDFText_Find…`), que distingue las tildes. Compara textos sin mayúsculas, tildes, ligaduras ni saltos de línea. La ñ sí se distingue: es otra letra.
+- **Va página por página en el mismo hilo,** con la prioridad más baja que hay para leer: dibujar siempre pasa antes. Interpretar una página no se puede interrumpir, así que una muy pesada puede demorar la siguiente que se pida.
+- **Recuerda hasta 8 millones de letras,** unos 64 MB, para que la búsqueda siguiente no vuelva a leer el documento. Se sueltan al cerrarlo.
+- **Lo resaltado se tiñe en una copia del pedazo de página,** antes de pintar el resto: nada se pinta dos veces y nada parpadea.
+- **Sobre el texto se elige; en lo demás sigue la manita.** Con el botón del medio, la manita vale en cualquier lado.
+- **Lo que abarca varias páginas lo copia el hilo de PDFium.** Si se cierra la ventana mientras tanto, espera a que llegue.
+
+## Contraseñas
+
+- Se piden en la misma ventana, en el lugar de la página.
+- Quedan solo en memoria mientras el documento está abierto: PDFium las necesita otra vez si aparece una fuente poco común, y al imprimir, que abre el archivo aparte.
+- Copiar e imprimir respetan los permisos del autor. Quien entra con la contraseña del autor los tiene todos.
+
+## Idioma
+
+El de Windows: español si está en español, y si no, inglés. Sin opción en el menú. `--idioma es|en` existe para las pruebas.
+
+## Lector predeterminado
+
+Windows no deja que un programa se elija a sí mismo. El instalador registra a Pidi y ofrece abrir la Configuración; el menú del clic derecho también, mientras los PDF se abran con otro. La versión portable no está registrada y no lo ofrece.
 
 ## Zoom inicial
 

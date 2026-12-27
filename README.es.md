@@ -47,7 +47,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 
 **Si no ayuda a leer la página, queda afuera.**
 
-- Abrir, leer, saltar, ampliar, imprimir, cerrar. Nada más.
+- Abrir, leer, buscar, copiar, ampliar, imprimir, cerrar. Nada más.
 - Sin edición, sin cuentas, sin nube.
 - Tus documentos no salen de tu computadora. Pidi solo se conecta para [confirmar una firma digital](#firmas-digitales).
 - Nada puede demorar la primera página. Ni siquiera nuestro propio logo.
@@ -60,24 +60,27 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 - **A tu manera:** clic derecho para ver una hoja o dos, sueltas o continuas. Pidi lo recuerda.
 - **Movimiento suave:** la rueda y las flechas deslizan las hojas en lugar de saltar. Se apaga con clic derecho.
 - **Efecto de apertura, si lo quieres:** la hoja crece desde donde hiciste doble clic. Viene apagado, porque lo primero es leer.
+- **Buscar** con <kbd>Ctrl</kbd>+<kbd>F</kbd>, en todo el documento y mientras escribes. No importan las tildes ni las mayúsculas, y encuentra también lo que quedó cortado entre dos renglones.
+- **Seleccionar y copiar** con el ratón, incluso de una página a otra. Un doble clic elige la palabra; tres, el renglón.
 - **Imprimir** con <kbd>P</kbd>, con el diálogo de Windows. Mientras sale, puedes seguir leyendo.
 - **Documentos largos:** salta a cualquier página. El archivo se lee por partes, sin cargarlo entero.
 - **Cualquier página:** tamaños distintos en un mismo documento, páginas giradas y formularios llenos.
 - **Firmas digitales:** si el documento está firmado, una franja dice quién firmó y si cambió algo desde entonces, y un clic abre el certificado. [Qué significa cada color](#firmas-digitales).
-- **Errores claros:** si un archivo no existe, está dañado o tiene contraseña, lo explica y permite abrir otro enseguida.
-- **Claro u oscuro**, según Windows.
+- **Contraseñas:** si el documento tiene una, Pidi la pide en la misma ventana. No la guarda.
+- **Errores claros:** si un archivo no existe o está dañado, lo explica y permite abrir otro enseguida.
+- **Claro u oscuro, en español o en inglés**, según Windows.
 - **Teclado y lectores de pantalla:** la barra usa controles nativos de Windows.
 
-Todavía no hay: contraseñas, ni buscar o seleccionar texto.
+Los documentos escaneados son imágenes: ahí no hay texto para buscar ni copiar, y Pidi lo avisa.
 
 ## Estado
 
-**Prototipo:** versión 0.3.1, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11 y en Wine. La interfaz está en español.
+**Versión 1.0.0**, para Windows 10 o posterior de 64 bits. Se ha probado en Windows Server y en Wine; las versiones anteriores, también en una PC con Windows 11.
 
 Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 
-- **Instalador**, `Instalar-Pidi-0.3.1.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas.
-- **Versión portable**, `Pidi-portable-0.3.1.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
+- **Instalador**, `Instalar-Pidi-1.0.0.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas: al terminar de instalar, o después con clic derecho.
+- **Versión portable**, `Pidi-portable-1.0.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
 
 ## Controles
 
@@ -87,9 +90,12 @@ Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 | Página siguiente / anterior | <kbd>→</kbd> / <kbd>←</kbd> | Botones <kbd>›</kbd> <kbd>‹</kbd> |
 | Primera / última página | <kbd>Inicio</kbd> / <kbd>Fin</kbd> | |
 | Ir a una página | <kbd>Ctrl</kbd>+<kbd>G</kbd>, número, <kbd>Enter</kbd> | Clic en el número de página |
+| Buscar / resultado siguiente / anterior | <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> / <kbd>Mayús</kbd>+<kbd>F3</kbd> | Botón Buscar |
+| Copiar | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Arrastrar sobre el texto y clic derecho |
+| Seleccionar todo | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Clic derecho |
 | Zoom | <kbd>+</kbd> <kbd>-</kbd> | <kbd>Ctrl</kbd>+rueda |
 | Página entera / tamaño real / todo el ancho | <kbd>0</kbd> / <kbd>1</kbd> / <kbd>2</kbd> | Botones Página y Ancho |
-| Moverse por una página más grande que la ventana | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Arrastrar con la mano |
+| Moverse por una página más grande que la ventana | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Arrastrar con la mano donde no hay texto, o con el botón del medio en cualquier lado |
 | Elegir cómo se ven las hojas, el movimiento suave y el efecto de apertura | <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
 | Imprimir | <kbd>P</kbd> | Clic derecho |
 | Abrir otro documento | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarlo sobre la ventana |
@@ -134,6 +140,8 @@ Son decisiones de diseño. Falta medir cuánto aporta cada una.
 - Un documento sin firma no provoca ninguna conexión. Con firma, se consulta [solo lo necesario](#firmas-digitales).
 - Los documentos no pueden abrir enlaces, enviar formularios ni lanzar nada.
 - Pidi nunca escribe en tus documentos.
+- Una contraseña queda solo en memoria, y solo mientras el documento está abierto.
+- Si el autor no permite copiar o imprimir, Pidi lo respeta.
 - El registro de tiempos es opcional y nunca incluye la ruta ni el contenido de un documento.
 
 PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [una decisión abierta](docs/decisiones.md).
@@ -148,11 +156,12 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Firmas | Dieciséis documentos: válidos, de largo plazo, alterados, falsificados, con agregados, vencidos, anulados y de una autoridad desconocida | Pasa en Windows Server |
 | Cambios disfrazados | Más de veinte maneras de cambiar un documento firmado y hacerlo pasar por un sello: ninguna sale en verde | Pasa |
 | Consulta en línea | Con un emisor de prueba en la misma computadora: vigente, anulado, lento y sin respuesta. A una autoridad desconocida no se le pide nada | Pasa en Windows Server. Falta comprobar que se actualice la lista de autoridades |
-| Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, se recupera de errores, cambia la presentación, arrastra y se usa solo con el teclado | Pasa |
-| Impresión | Imprime de verdad a un PDF y lo compara con el original: factura, formulario lleno, y hojas de distinto tamaño y giradas | Pasa en Windows Server. Falta en papel |
+| Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, busca, selecciona y copia, escribe contraseñas, se recupera de errores, cambia la presentación, arrastra y se usa solo con el teclado | Pasa |
+| Texto | Las letras están donde se ven, también en páginas giradas. Busca en 800 páginas sin demorar la lectura, y copia el documento entero | Pasa |
+| Impresión | Imprime de verdad a un PDF y lo compara con el original: factura, formulario lleno, documento con contraseña, y hojas de distinto tamaño y giradas | Pasa en Windows Server. Falta en papel |
 | Parpadeos | Graba cada cuadro de la pantalla al abrir: ninguno a medio dibujar | Pasa en 54 aperturas en Windows 11. En Windows Server sin tarjeta gráfica, 2 de 150 muestran uno |
 | Movimiento suave | Mide cada cuánto sale un cuadro al girar la rueda, a 4K y 240 Hz | Mediana de 4,2 ms, uno por cada cuadro de la pantalla |
-| Instalador | Instala, abre un PDF por su tipo, actualiza con Pidi abierto y desinstala sin dejar rastro ni tocar a otros lectores | Pasa en Wine. Falta en Windows |
+| Instalador | Instala, abre un PDF por su tipo, actualiza con Pidi abierto y desinstala sin dejar rastro ni tocar a otros lectores | Pasa en Wine y en Windows Server |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
 | Windows real | Abre, navega, amplía, maximiza y cierra en Windows 11, a 4K y con escala de 150 % | Pasa |
 
@@ -205,10 +214,10 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 - [x] Reconocer documentos firmados
 - [x] Hojas continuas, de a dos, e imprimir
 - [ ] Primera comparación completa, con ventanas alineadas
-- [ ] Contraseñas
-- [ ] Buscar y seleccionar texto
-- [ ] Interfaz en inglés
-- [ ] Lector predeterminado, probado en Windows
+- [x] Contraseñas
+- [x] Buscar y seleccionar texto
+- [x] Interfaz en inglés
+- [x] Lector predeterminado, probado en Windows
 - [ ] Versión para macOS
 
 ## Licencia

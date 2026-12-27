@@ -60,24 +60,27 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 - **Your way:** right-click to see one page or two, one screen at a time or continuously. Pidi remembers it.
 - **Smooth movement:** the wheel and the arrow keys glide through pages instead of jumping. Right-click to turn it off.
 - **Opening effect, if you want it:** the page grows from where you double-clicked. It's off by default, because reading comes first.
+- **Find** with <kbd>Ctrl</kbd>+<kbd>F</kbd>, across the whole document and as you type. Accents and capitals don't matter, and it also finds words split between two lines.
+- **Select and copy** with the mouse, even from one page to the next. Double-click picks a word; triple-click, a line.
 - **Print** with <kbd>P</kbd>, using the Windows dialog. You can keep reading while it prints.
 - **Long documents:** jump to any page. The file is read in parts instead of being loaded whole.
 - **Any page:** different sizes in the same document, rotated pages and filled-in forms.
 - **Digital signatures:** if the document is signed, a strip tells you who signed it and whether anything changed since, and a click opens the certificate. [What each color means](#digital-signatures).
-- **Clear errors:** a missing, damaged or password-protected file gets an explanation, and you can open another one right away.
-- **Light or dark**, following Windows.
+- **Passwords:** if a document has one, Pidi asks for it in the same window. It is never saved.
+- **Clear errors:** a missing or damaged file gets an explanation, and you can open another one right away.
+- **Light or dark, in English or Spanish**, following Windows.
 - **Keyboard and screen readers:** the toolbar uses native Windows controls.
 
-Not there yet: passwords, and searching or selecting text.
+Scanned documents are images: there is no text to find or copy in them, and Pidi says so.
 
 ## Status
 
-**Prototype:** version 0.3.1, for 64-bit Windows 10 or later. It has been tried on one real Windows 11 PC and under Wine. The interface is in Spanish.
+**Version 1.0.0**, for 64-bit Windows 10 or later. It has been tried on Windows Server and under Wine; earlier versions, also on a real Windows 11 PC.
 
 There is no published download yet. [Build it](#build) and you get two:
 
-- **Installer**, `Instalar-Pidi-0.3.1.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it.
-- **Portable version**, `Pidi-portable-0.3.1.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
+- **Installer**, `Instalar-Pidi-1.0.0.exe`: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it: when the installer finishes, or later with a right-click.
+- **Portable version**, `Pidi-portable-1.0.0.zip`: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark.
 
 ## Controls
 
@@ -87,9 +90,12 @@ There is no published download yet. [Build it](#build) and you get two:
 | Next / previous page | <kbd>→</kbd> / <kbd>←</kbd> | <kbd>›</kbd> <kbd>‹</kbd> buttons |
 | First / last page | <kbd>Home</kbd> / <kbd>End</kbd> | |
 | Go to a page | <kbd>Ctrl</kbd>+<kbd>G</kbd>, number, <kbd>Enter</kbd> | Click the page number |
+| Find / next result / previous | <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> / <kbd>Shift</kbd>+<kbd>F3</kbd> | Find button |
+| Copy | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Drag over the text and right-click |
+| Select all | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Right-click |
 | Zoom | <kbd>+</kbd> <kbd>-</kbd> | <kbd>Ctrl</kbd>+wheel |
-| Whole page / actual size / full width | <kbd>0</kbd> / <kbd>1</kbd> / <kbd>2</kbd> | Página and Ancho buttons |
-| Move around a page larger than the window | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Drag with the hand |
+| Whole page / actual size / full width | <kbd>0</kbd> / <kbd>1</kbd> / <kbd>2</kbd> | Page and Width buttons |
+| Move around a page larger than the window | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Drag with the hand where there is no text, or with the middle button anywhere |
 | Choose how pages are shown, smooth movement and the opening effect | <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
 | Print | <kbd>P</kbd> | Right-click |
 | Open another document | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
@@ -134,6 +140,8 @@ These are design choices. How much each one helps still has to be measured.
 - An unsigned document never causes a connection. A signed one causes [only what is needed](#digital-signatures).
 - Documents cannot open links, send forms or launch anything.
 - Pidi never writes to your documents.
+- A password stays in memory only, and only while the document is open.
+- If the author doesn't allow copying or printing, Pidi respects it.
 - Its optional timing log never includes the path or the contents of a document.
 
 PDFium still reads untrusted files inside Pidi's own process. Isolating it is [an open decision](docs/decisiones.md).
@@ -148,11 +156,12 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Signatures | Sixteen documents: valid, long-term, altered, forged, with additions, expired, revoked, and from an unknown authority | Pass on Windows Server |
 | Disguised changes | More than twenty ways to change a signed document and pass it off as a timestamp: none turns green | Pass |
 | Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass on Windows Server. Updating the list of authorities still has to be tested |
-| Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, recovers from errors, changes the page layout, drags, uses only the keyboard | Pass |
-| Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, and pages of different sizes and rotations | Pass on Windows Server. Still to be tested on paper |
+| Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, searches, selects and copies, types passwords, recovers from errors, changes the page layout, drags, uses only the keyboard | Pass |
+| Text | Letters are where you see them, on rotated pages too. Searches 800 pages without delaying reading, and copies the whole document | Pass |
+| Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, a document with a password, and pages of different sizes and rotations | Pass on Windows Server. Still to be tested on paper |
 | Flicker | Records every frame on screen while opening: none half drawn | Pass over 54 openings on Windows 11. On Windows Server with no graphics card, 2 of 150 show one |
 | Smooth movement | Measures how often a frame comes out while the wheel turns, at 4K and 240 Hz | Median of 4.2 ms, one for every screen frame |
-| Installer | Installs, opens a PDF by file type, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine. Still to be tested on Windows |
+| Installer | Installs, opens a PDF by file type, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine and on Windows Server |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |
 | Real Windows | Opens, navigates, zooms, maximizes and closes on Windows 11, at 4K and 150% scaling | Passes |
 
@@ -207,10 +216,10 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Recognize signed documents
 - [x] Continuous and two-page views, and printing
 - [ ] First full comparison, with aligned windows
-- [ ] Passwords
-- [ ] Searching and selecting text
-- [ ] Interface in English
-- [ ] Default reader, tested on Windows
+- [x] Passwords
+- [x] Searching and selecting text
+- [x] Interface in English
+- [x] Default reader, tested on Windows
 - [ ] macOS version
 
 ## License

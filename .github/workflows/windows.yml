@@ -47,6 +47,7 @@ jobs:
           git checkout -qf "$GITHUB_SHA"
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); echo "VERSION=$version" >>"$GITHUB_ENV"
           python -X utf8 tools/empaquetar.py "$version" p/nueva
+          choco install nsis -y --no-progress >/dev/null
           "/c/Program Files (x86)/NSIS/makensis.exe" -INPUTCHARSET UTF8 -V2 -WX -DVERSION="$version" instalador/pidi.nsi
           mkdir -p u; cp -r "dist/Pidi-$version" "dist/Instalar-Pidi-$version.exe" muestras/firmas tools/probar-*.ps1 u/
       - name: Usarlo como una persona
