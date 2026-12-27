@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::Dialogs::*;
-use windows::core::{BOOL, Error, PCSTR, PCWSTR, PWSTR, Result, s, w};
+use windows::core::{BOOL, Error, HSTRING, PCSTR, PCWSTR, PWSTR, Result, s, w};
 
 pub type Funcion = unsafe extern "system" fn() -> isize;
 
@@ -17,6 +17,20 @@ pub fn funcion(dll: PCWSTR, nombre: PCSTR) -> Result<Funcion> {
         let dll = LoadLibraryExW(dll, None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
         GetProcAddress(dll, nombre).ok_or_else(Error::from_thread)
     }
+}
+
+/// Se la pasa a Windows, que la abre con el programa que corresponda.
+pub fn abrir_direccion(hwnd: HWND, direccion: &str) -> Result<()> {
+    type F = unsafe extern "system" fn(HWND, PCWSTR, PCWSTR, PCWSTR, PCWSTR, i32) -> isize;
+    const MOSTRAR: i32 = 1; // SW_SHOWNORMAL
+    let (nada, direccion) = (PCWSTR::null(), HSTRING::from(direccion));
+    let resultado = unsafe {
+        let f = funcion(w!("shell32.dll"), s!("ShellExecuteW"))?;
+        let f = std::mem::transmute::<Funcion, F>(f);
+        f(hwnd, w!("open"), PCWSTR(direccion.as_ptr()), nada, nada, MOSTRAR)
+    };
+    // Hasta 32 es un error; desde ahí, solo significa que salió bien.
+    if resultado > 32 { Ok(()) } else { Err(Error::from_thread()) }
 }
 
 pub fn aceptar_arrastre(hwnd: HWND) {

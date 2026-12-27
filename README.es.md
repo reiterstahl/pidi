@@ -49,7 +49,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 
 - Abrir, leer, buscar, copiar, ampliar, imprimir, cerrar. Nada más.
 - Sin edición, sin cuentas, sin nube.
-- Tus documentos no salen de tu computadora. Pidi solo se conecta para [confirmar una firma digital](#firmas-digitales).
+- Tus documentos no salen de tu computadora. Pidi solo se conecta para [confirmar una firma digital](#firmas-digitales). Tampoco busca versiones nuevas por su cuenta: el último renglón del menú abre una página que te lo dice, y tu versión no sale del navegador.
 - Nada puede demorar la primera página. Ni siquiera nuestro propio logo.
 
 ## Qué hace
@@ -75,12 +75,12 @@ Los documentos escaneados son imágenes: ahí no hay texto para buscar ni copiar
 
 ## Estado
 
-**Versión 1.0.0**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
+**Versión 1.0.1**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
 
 Aún no hay una descarga publicada. Al [compilarlo](#compilar) quedan dos:
 
-- **Instalador**, `Instalar-Pidi-1.0.0.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas: al terminar de instalar, o después con clic derecho.
-- **Versión portable**, `Pidi-portable-1.0.0.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
+- **Instalador**, `Instalar-Pidi-1.0.1.exe`: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que tú lo elijas: al terminar de instalar, o después con clic derecho.
+- **Versión portable**, `Pidi-portable-1.0.1.zip`: descomprime la carpeta completa y suelta un PDF sobre `pidi.exe`. Trae también el medidor.
 
 ## Controles
 

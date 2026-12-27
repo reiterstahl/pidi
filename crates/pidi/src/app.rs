@@ -49,6 +49,7 @@ pub enum Accion {
     AlternarSuave,
     AlternarEfecto,
     Predeterminado,
+    VerSiHayNueva,
     Copiar,
     SeleccionarTodo,
     Buscar,

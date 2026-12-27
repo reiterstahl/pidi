@@ -94,7 +94,7 @@ Antes de buscar la primera fuente que un PDF no trae, PDFium enumera todas las i
 
 - **Quién decide.** PDFium solo entrega los datos. La criptografía y la confianza las pone Windows (`crypt32`, que se carga recién cuando hay una firma).
 - **El resumen lo compara Windows, y en Wine, Pidi.** En Wine, `CryptMsgControl` da por buena una firma aunque el documento haya cambiado, y `CMSG_COMPUTED_HASH_PARAM` da el resumen del documento. En Windows es al revés: ya lo comparó, y ese dato es el resumen de los atributos firmados. La 0.1.0 los comparaba siempre, y todas las firmas buenas salían en rojo. Por eso las firmas se prueban en un Windows real, con el flujo «Windows» de Actions.
-- **Qué se puede agregar después de firmar** (`anexos.rs`): datos de comprobación en `/DSS`, los datos del documento y campos sin tamaño con un sello de tiempo. Todo lo demás tiene que seguir igual, objeto por objeto, y ningún objeto nuevo puede ocupar un número que lo firmado ya nombraba. Lo que no se entiende cuenta como cambio.
+- **Qué se puede agregar después de firmar** (`anexos.rs`): datos de comprobación en `/DSS`, los datos del documento y campos sin tamaño con un sello de tiempo. Todo lo demás tiene que seguir igual, objeto por objeto, y ningún objeto nuevo puede ocupar un número que lo firmado ya nombraba. Lo que no se entiende cuenta como cambio. Los números se comparan por su valor: hay programas que, al poner el sello, vuelven a escribir la página con `612` donde decía `612.0`. Con la 1.0.0 eso contaba como un cambio y una firma buena quedaba en ámbar.
 - **También puede crecer el árbol de accesibilidad**, porque Word e iText anotan ahí cada campo. Solo puede sumar ramas que apunten a un sello, sin ningún texto, y su tabla tiene que conservar cada entrada anterior. Los metadatos (`/Metadata`) pueden cambiar si nada más los usa.
 - **Las referencias comprimidas** (`XRef` y `ObjStm`) y los archivos con las dos tablas se revisan con las mismas reglas, y se miran todos los objetos agregados aunque ninguna tabla los nombre. `miniz_oxide` los descomprime, con un máximo de 64 MB por flujo.
 - **Los certificados de `/DSS`** ayudan a llegar hasta la autoridad, pero no hacen confiable a nadie.
@@ -138,6 +138,10 @@ Pendiente: copiar con formato. Hoy va solo el texto. Rolando lo notó al probar 
 ## Idioma
 
 El de Windows: español si está en español, y si no, inglés. Sin opción en el menú. `--idioma es|en` existe para las pruebas.
+
+## Versiones nuevas
+
+Igual que en Zas: el último renglón del menú dice qué versión es y abre `pidi.centeran.com/version/#1.0.1` en el navegador. La página compara y avisa. Pidi no se conecta ni busca solo, y lo que va después del `#` el navegador no lo manda. La última versión se anota a mano en `pidi-web` (`src/textos.js`) al publicar cada una.
 
 ## Lector predeterminado
 

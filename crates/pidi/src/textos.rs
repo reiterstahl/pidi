@@ -43,6 +43,8 @@ frases! {
     menu_efecto: "Efecto de apertura", "Opening effect";
     menu_predeterminado: "Abrir siempre los PDF con Pidi…", "Always open PDFs with Pidi…";
     menu_cerrar: "Cerrar\tCtrl+W", "Close\tCtrl+W";
+    ver_si_hay_nueva: "Ver si hay una nueva", "Check for a newer one";
+    sin_navegador: "No se pudo abrir el navegador.", "Could not open the browser.";
 
     no_imprimible: "Quien hizo este documento no permite imprimirlo.",
         "The author of this document does not allow printing.";
@@ -59,6 +61,15 @@ frases! {
     sin_resultados: "Sin resultados", "No results";
     sin_texto: "Sin texto", "No text";
     el_archivo: "el archivo", "the file";
+}
+
+/// La página que dice si hay una versión nueva. La de Pidi va después del «#»: el navegador no se la
+/// manda a nadie.
+pub fn pagina_version() -> &'static str {
+    segun(
+        concat!("https://pidi.centeran.com/es/version/#", env!("CARGO_PKG_VERSION")),
+        concat!("https://pidi.centeran.com/version/#", env!("CARGO_PKG_VERSION")),
+    )
 }
 
 pub fn bienvenida() -> (&'static str, &'static str) {

@@ -1,4 +1,4 @@
-﻿PIDI 1.0.0 - versión portable para Windows 10 y 11 (x64)
+﻿PIDI 1.0.1 - versión portable para Windows 10 y 11 (x64)
 
 Descomprime la carpeta completa antes de usarla: pidi.exe necesita pdfium.dll al lado.
 No instala nada y nunca modifica tus documentos. Solo usa Internet para confirmar firmas
@@ -24,6 +24,8 @@ TECLAS
                          grande que la ventana. Con el botón del medio, siempre la mueve
   Clic derecho           elegir hoja a hoja, continuas o de a dos; Pidi lo recuerda
                          También activa o apaga el desplazamiento suave y el efecto de apertura
+                         El último renglón dice qué versión tienes y abre la página que avisa
+                         si hay una nueva
   P                      imprimir
   Tab                    recorrer los botones
   Ctrl+O   abrir otro    Ctrl+W   cerrar

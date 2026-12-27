@@ -256,6 +256,23 @@ idiomas() {
   done
 }
 
+# El último renglón del menú abre la página de la versión, en el idioma que corresponde, y Pidi sigue abierto.
+version() {
+  local i ruta esperada
+  printf '#!/bin/sh\necho "$1" >>/tmp/navegador.txt\n' >/tmp/navegador; chmod +x /tmp/navegador
+  wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d /tmp/navegador /f >/dev/null 2>&1
+  for i in es en; do
+    ruta=version; [ $i = es ] && ruta=es/version
+    esperada="https://pidi.centeran.com/$ruta/#$VERSION"; rm -f /tmp/navegador.txt
+    abre --idioma $i 'muestras\factura.pdf'
+    espera_titulo 'factura.pdf - Pidi'; espera_magenta 'factura' 8000 14000; sleep 0.5
+    raton 900 300; xdotool click 3; foto version-$i 0.5; tecla Up Return
+    for _ in $(seq 60); do [ -s /tmp/navegador.txt ] && break; sleep 0.1; done
+    [ "$(cat /tmp/navegador.txt 2>/dev/null)" = "$esperada" ] || falla "se esperaba $esperada y se abrió «$(cat /tmp/navegador.txt 2>/dev/null)»"
+    cierra
+  done
+}
+
 # La huella de la forma que tiene el cursor.
 cursor() {
   python3 - <<'P'
