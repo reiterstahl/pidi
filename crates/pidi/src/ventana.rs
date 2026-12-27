@@ -643,6 +643,10 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
     }
     let tecla = VIRTUAL_KEY(m.wParam.0 as u16);
     let (ctrl, mayus) = (apretada(VK_CONTROL), apretada(VK_SHIFT));
+    // AltGr llega como Ctrl+Alt: con eso se escriben la @ y otros signos.
+    if apretada(VK_MENU) {
+        return false;
+    }
     let en = |id| m.hwnd == barra::control(hwnd, id);
     if tecla == VK_TAB && !ctrl {
         barra::tabular(hwnd, mayus);
@@ -657,12 +661,14 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
                 barra::escribir_en(m.hwnd);
                 return true;
             }
+            VK_BACK => return true, // escribiría un cuadradito
             _ => {}
         }
     }
     if en_campo && !ctrl {
         let accion = match tecla {
             VK_F3 => None,
+            VK_ESCAPE if en(barra::CLAVE) => None,
             VK_PRIOR | VK_NEXT => {
                 if !en(barra::BUSCADO) {
                     unsafe { _ = SetFocus(Some(hwnd)) };

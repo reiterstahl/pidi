@@ -289,7 +289,13 @@ impl App {
         self.repintar_hojas();
     }
 
-    pub(super) fn mandar_a_buscar(&mut self) {
+    pub(super) fn repetir_busqueda(&mut self) {
+        if self.letras.busqueda.is_some() {
+            self.mandar_a_buscar();
+        }
+    }
+
+    fn mandar_a_buscar(&mut self) {
         let l = &mut self.letras;
         l.numero += 1;
         l.por_revelar = None;

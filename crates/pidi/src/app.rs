@@ -513,7 +513,7 @@ impl App {
                 }
                 self.avisar(None);
                 // Con el panel abierto, lo buscado se busca también acá.
-                self.mandar_a_buscar();
+                self.repetir_busqueda();
                 self.actualizar();
             }
             Respuesta::Lugar { turno, encuadre, hojas, .. } if turno >= self.apertura => {

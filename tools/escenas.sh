@@ -236,6 +236,7 @@ seleccionar() {
 
 contrasena() {
   abre 'muestras\protegido.pdf'; espera_titulo 'protegido.pdf - Pidi'; foto contrasena-pide 1
+  tecla ctrl+alt+q; sleep 0.3; [ -n "$(titulo)" ] || falla 'AltGr+Q es la arroba y cerró Pidi'
   xdotool type mala; tecla Return; foto contrasena-mala 0.8; [ "$(color 255 255 255)" -lt 100000 ] || falla 'abrió con otra contraseña'
   xdotool type pidi; tecla Return; hay_color 'abre con la contraseña' '255 255 255' 300000
   foto contrasena-abierto; tecla 2; foto contrasena-ancho; cierra

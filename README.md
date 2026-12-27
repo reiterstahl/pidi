@@ -47,7 +47,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 
 **If it doesn't help you read the page, it stays out.**
 
-- Open, read, jump, zoom, print, close. That's all.
+- Open, read, find, copy, zoom, print, close. That's all.
 - No editing, no accounts, no cloud.
 - Your documents never leave your computer. Pidi only goes online to [confirm a digital signature](#digital-signatures).
 - Nothing may delay the first page. Not even our own logo.
