@@ -159,7 +159,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, searches, selects and copies, types passwords, recovers from errors, changes the page layout, drags, uses only the keyboard | Pass |
 | Text | Letters are where you see them, on rotated pages too. Searches 800 pages without delaying reading, and copies the whole document | Pass |
 | Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, a document with a password, and pages of different sizes and rotations | Pass on Windows Server. Still to be tested on paper |
-| Flicker | Records every frame on screen while opening: none half drawn | Pass over 54 openings on Windows 11. On Windows Server with no graphics card, 2 of 150 show one |
+| Flicker | Records every frame on screen while opening: none half drawn | Pass over 54 openings on Windows 11. On Windows Server with no graphics card, about 6 in 100 show one, the same as 0.3.1 |
 | Smooth movement | Measures how often a frame comes out while the wheel turns, at 4K and 240 Hz | Median of 4.2 ms, one for every screen frame |
 | Installer | Installs, opens a PDF by file type, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine and on Windows Server |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |

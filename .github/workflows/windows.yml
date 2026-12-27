@@ -90,8 +90,9 @@ jobs:
           mv p/nueva/resultados/parpadeo p/nueva/resultados/sin-efecto
           echo "== con efecto"; (cd p/nueva; ./medidor.exe --parpadeo --efecto --corridas 2 --documento muestras/factura.pdf)
           # En estos equipos sin tarjeta gráfica, cada tanto el compositor destapa la ventana un cuadro antes
-          # de tener su contenido. Más de una vez en 30 sí es un problema de Pidi.
-          grep -qE 'intermedios al abrir: [01]\s*$' p/nueva/parpadeo.txt
+          # de tener su contenido: unas 6 de cada 100 veces, también con la 0.3.1. Más de cinco en 30 ya no
+          # es casualidad.
+          grep -qE 'intermedios al abrir: [0-5]\s*$' p/nueva/parpadeo.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

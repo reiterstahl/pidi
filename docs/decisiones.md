@@ -49,7 +49,7 @@ En Windows Server, de 94 a 74 ms hasta el cuadro definitivo en pantalla (mediana
 - **Antes de cambiar de tamaño** (`WM_NCCALCSIZE`) se espera la página nítida, hasta 250 ms, y se deja dibujada la ventana entera. Al arrastrar un borde no se espera.
 - **En ese mismo mensaje** hay que completar los tres rectángulos, aunque se pida no copiar nada (`WVR_REDRAW`). Windows resta los dos últimos para mover los controles. Hasta la 0.3.1 Pidi no los completaba: los botones quedaban corridos 8 y 31 píxeles hasta `WM_SIZE`, y a veces «Abrir» se veía dos veces.
 
-- **Al abrir con otra cosa detrás,** el compositor tarda hasta un cuadro en recibir por primera vez lo que pinta una ventana. A 60 Hz, a veces se veía el marco con lo de atrás adentro. Ahora se pinta el fondo apenas existe la ventana, antes de ensayar la barra. No lo elimina del todo: en el Windows de Actions, que no tiene tarjeta gráfica, quedó en 2 de 150 aperturas (8 de 168 en la 0.2.0). En la PC con Windows 11 y 240 Hz no apareció en 54.
+- **Al abrir con otra cosa detrás,** el compositor tarda hasta un cuadro en recibir por primera vez lo que pinta una ventana. A 60 Hz, a veces se veía el marco con lo de atrás adentro. Ahora se pinta el fondo apenas existe la ventana, antes de ensayar la barra. No lo elimina del todo: en el Windows de Actions, que no tiene tarjeta gráfica, quedó en 2 de 150 aperturas (8 de 168 en la 0.2.0). Con más muestras, el 27/12/2026: 21 de 360 en la 1.0.0 y 19 de 360 en la 0.3.1, en los mismos equipos. En la PC con Windows 11 y 240 Hz no apareció en 54.
 - **El medidor pone una lámina lisa detrás de Pidi:** un fondo de escritorio animado no se confunde con un parpadeo, y las imágenes no guardan nada del escritorio.
 
 ## Título al ras
