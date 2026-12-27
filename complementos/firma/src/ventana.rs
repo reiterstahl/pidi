@@ -407,6 +407,7 @@ impl Estado {
         }
         self.decir(textos::solo_aqui(), false);
         self.mostrar(Modo::Datos, Some(NOMBRE));
+        elegir_todo(self.control(NOMBRE));
     }
 
     fn aceptar_datos(&mut self) {
@@ -429,8 +430,7 @@ impl Estado {
         if self.solicitud.is_none() {
             self.presentar(&persona);
         }
-        escribir(self.control(PASO), textos::preparando());
-        self.decir("", false);
+        self.contar_paso(textos::preparando(), "", false);
         if MODO.get() != Modo::Telefono || self.solicitud.is_none() {
             self.mostrar(Modo::Telefono, None);
         }
@@ -474,19 +474,16 @@ impl Estado {
         self.revisando = false;
         match r {
             Ok((s, entregada)) => {
-                escribir(self.control(PASO), textos::aprueba());
-                let copia = s.archivo().file_name().unwrap_or_default().to_string_lossy();
-                match entregada {
-                    true => self.decir(textos::esperando(), false),
-                    false => self.decir(&textos::sin_agente(&copia), true),
+                if entregada {
+                    self.contar_paso(textos::aprueba(), textos::esperando(), false);
+                } else {
+                    let copia = s.archivo().file_name().unwrap_or_default().to_string_lossy();
+                    self.contar_paso(textos::abre_gaudi(), &textos::sin_agente(&copia), true);
                 }
                 self.solicitud = Some(s);
                 unsafe { SetTimer(Some(self.hwnd), RELOJ, CADA, None) };
             }
-            Err(f) => {
-                escribir(self.control(PASO), textos::no_enviado());
-                self.decir(&textos::fallo(&f), true);
-            }
+            Err(f) => self.contar_paso(textos::no_enviado(), &textos::fallo(&f), true),
         }
     }
 
@@ -517,10 +514,15 @@ impl Estado {
                 let texto = textos::fallo(&f);
                 // Se vuelve a mirar cada tanto: que no parpadee si sigue igual.
                 if leer_campo(self.control(DICHO)) != texto {
-                    self.decir(&texto, true);
+                    self.contar_paso(textos::no_guardada(), &texto, true);
                 }
             }
         }
+    }
+
+    fn contar_paso(&self, paso: &str, texto: &str, mal: bool) {
+        escribir(self.control(PASO), paso);
+        self.decir(texto, mal);
     }
 
     /// Deja de esperar. La copia queda un día en su carpeta, porque GAUDI podría tenerla abierta.
@@ -672,6 +674,11 @@ fn tomar_pin(campo: HWND) -> String {
     pin
 }
 
+/// Así lo que se escriba reemplaza lo que ya había.
+fn elegir_todo(campo: HWND) {
+    unsafe { SendMessageW(campo, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1))) };
+}
+
 fn escribir(c: HWND, texto: &str) {
     unsafe { _ = SetWindowTextW(c, &HSTRING::from(texto)) };
 }
@@ -808,7 +815,7 @@ fn lugares(ppp: u32) -> Vec<(u16, RECT)> {
         (DICHO, 20, 113, 380, 82),
         (DESTINO, 20, 211, 290, 20),
         (CAMBIAR, 318, 206, 82, 29),
-        (ELEGIR, 20, 254, 104, 34),
+        (ELEGIR, 20, 254, 128, 34),
         (CANCELAR, 176, 254, 104, 34),
         (FIRMAR, 288, 254, 112, 34),
     ];
@@ -976,6 +983,7 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
     let campo = [PIN, NOMBRE, NUMERO].iter().any(|&id| m.hwnd == control(hwnd, id));
     match VIRTUAL_KEY(m.wParam.0 as u16) {
         VK_ESCAPE => _ = con(Estado::desistir),
+        VK_A if campo && unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0 => elegir_todo(m.hwnd),
         VK_RETURN if campo => _ = con(Estado::aceptar),
         VK_RETURN if m.hwnd != hwnd => unsafe {
             SendMessageW(m.hwnd, BM_CLICK, None, None);
@@ -994,7 +1002,12 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
                 // Sin nada elegido todavía, empieza por el primero o por el último.
                 let i = paradas.iter().position(|c| *c == m.hwnd);
                 let i = i.unwrap_or(if atras { 0 } else { n - 1 });
-                _ = SetFocus(Some(paradas[(i + if atras { n - 1 } else { 1 }) % n]));
+                let va = paradas[(i + if atras { n - 1 } else { 1 }) % n];
+                _ = SetFocus(Some(va));
+                // Lo que ya estaba escrito se puede reemplazar sin borrarlo.
+                if [NOMBRE, NUMERO].iter().any(|&id| va == control(hwnd, id)) {
+                    elegir_todo(va);
+                }
             }
         },
         _ => return false,

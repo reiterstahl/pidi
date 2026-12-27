@@ -37,6 +37,8 @@ frases! {
     preparando: "Preparando la copia…", "Preparing the copy…";
     esperando: "Pidi sigue solo cuando GAUDI termine. Si la tarjeta está conectada, sácala: GAUDI la usaría en vez del teléfono.",
         "Pidi continues on its own when GAUDI finishes. If your card is connected, remove it: GAUDI would use it instead of the phone.";
+    abre_gaudi: "Abre el Agente GAUDI", "Open the GAUDI Agent";
+    no_guardada: "La copia no se guardó", "The copy was not saved";
     no_enviado: "No se pudo preparar la copia", "The copy could not be prepared";
     enviar_otra_vez: "Enviar otra vez", "Send again";
     elegir_copia: "Ya la firmé…", "Already signed…";
@@ -54,8 +56,8 @@ pub fn se_guarda(nombre: &str) -> String {
 /// Cuando no se pudo entregar la copia: hay que elegirla a mano.
 pub fn sin_agente(copia: &str) -> String {
     let que = segun(
-        "No se pudo abrir el Agente GAUDI. Revisa que esté instalado, y elige en él la copia que se muestra en la carpeta:",
-        "The GAUDI Agent could not be opened. Check that it is installed, and choose in it the copy shown in the folder:",
+        "No se pudo abrir solo. Revisa que esté instalado, y elige en él la copia que se muestra en la carpeta:",
+        "It could not be opened. Check that it is installed, and choose in it the copy shown in the folder:",
     );
     format!("{que} {copia}")
 }
@@ -169,8 +171,8 @@ pub fn fallo(f: &Fallo) -> String {
         Fallo::CopiaCambiada(d) => {
             return con(
                 segun(
-                    "Lo que devolvió GAUDI no es igual a lo que se le envió. No se guardó.",
-                    "What GAUDI returned does not match what was sent. It was not saved.",
+                    "Lo que devolvió GAUDI no es igual a lo que se le envió.",
+                    "What GAUDI returned does not match what was sent.",
                 ),
                 d,
             );
@@ -178,8 +180,8 @@ pub fn fallo(f: &Fallo) -> String {
         Fallo::NoVale(d) => {
             return con(
                 segun(
-                    "No se pudo comprobar la firma que hizo GAUDI. No se guardó.",
-                    "The signature made by GAUDI could not be checked. It was not saved.",
+                    "No se pudo comprobar la firma que hizo GAUDI.",
+                    "The signature made by GAUDI could not be checked.",
                 ),
                 d,
             );

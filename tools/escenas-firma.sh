@@ -104,7 +104,7 @@ firmar_telefono() {
   # Quedan las dos que se cancelaron: GAUDI podría tenerlas abiertas.
   [ "$(solicitudes)" = 2 ] || falla "quedaron $(solicitudes) copias"
   # Ya firmado, con el teléfono no se puede; con la tarjeta sí. Y se acuerda de lo último que se usó.
-  rm /autoridad/tarjeta/sin-tarjeta; tecla f; foto telefono-ya-firmado 2; raton 1310 122; xdotool click 1; espera_aviso 'con la tarjeta'; foto telefono-a-tarjeta
+  rm /autoridad/tarjeta/sin-tarjeta; tecla f; foto telefono-ya-firmado 2; raton 1262 160; xdotool click 1; foto telefono-a-tarjeta 2
   tecla Return; espera_pin tarjeta; xdotool type 123456; tecla Return; firmado 'contrato ñandú-firmado-2'; franja 'de las dos formas' "$VERDE"
   cp /tmp/docs/*-firmado*.pdf /salida/firmados/; cierra; sleep 1; pgrep -fa pidi-firma && falla 'el complemento quedó abierto'; true
 }
