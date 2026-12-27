@@ -400,13 +400,17 @@ impl Estado {
     fn mostrar(&self, modo: Modo, foco: Option<u16>) {
         poner_modo(self.hwnd, modo);
         self.permitir(true);
+        if modo == Modo::Telefono {
+            // Antes de que se vea: prenderlos y apagarlos enseguida parpadea.
+            self.apagar(true);
+        }
         let pidi = HWND(self.opciones.pidi as _);
         unsafe {
             if !IsWindowVisible(self.hwnd).as_bool() {
                 colocar(self.hwnd, pidi);
                 // Como cualquier diálogo: mientras está, la ventana de la que cuelga no responde.
                 _ = EnableWindow(pidi, false);
-                _ = ShowWindow(self.hwnd, SW_SHOW);
+                mostrar_pintada(self.hwnd);
                 _ = SetForegroundWindow(self.hwnd);
             }
             _ = SetFocus(Some(foco.map_or(self.hwnd, |id| self.control(id))));
@@ -531,12 +535,16 @@ impl Estado {
 
     /// Mientras se prepara o se envía, lo único que se puede es cancelar.
     fn en_curso(&self, si: bool) {
-        for id in [MIS_DATOS, CAMBIAR, ELEGIR, FIRMAR] {
-            unsafe { _ = EnableWindow(self.control(id), !si) };
-        }
+        self.apagar(si);
         if si {
             // Si no, el teclado quedaría en un botón apagado.
             unsafe { _ = SetFocus(Some(self.hwnd)) };
+        }
+    }
+
+    fn apagar(&self, si: bool) {
+        for id in [MIS_DATOS, CAMBIAR, ELEGIR, FIRMAR] {
+            unsafe { _ = EnableWindow(self.control(id), !si) };
         }
     }
 
@@ -784,7 +792,26 @@ fn elegir_todo(campo: HWND) {
 }
 
 fn escribir(c: HWND, texto: &str) {
-    unsafe { _ = SetWindowTextW(c, &HSTRING::from(texto)) };
+    // Volver a poner lo mismo lo borra y lo dibuja de nuevo.
+    if leer_campo(c) != texto {
+        unsafe { _ = SetWindowTextW(c, &HSTRING::from(texto)) };
+    }
+}
+
+/// La destapa cuando ya está dibujada: si no, un instante se la ve vacía.
+unsafe fn mostrar_pintada(h: HWND) {
+    let tapar = |si: bool| {
+        let si = windows::core::BOOL::from(si);
+        unsafe { _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, (&raw const si).cast(), 4) };
+    };
+    tapar(true);
+    unsafe {
+        _ = ShowWindow(h, SW_SHOW);
+        _ = RedrawWindow(Some(h), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        // Que Windows junte lo dibujado antes de que se vea.
+        _ = DwmFlush();
+    }
+    tapar(false);
 }
 
 fn control(padre: HWND, id: u16) -> HWND {
@@ -805,7 +832,8 @@ fn crear(pidi: HWND) -> windows::core::Result<HWND> {
         let estilo = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
         let duena = IsWindow(Some(pidi)).as_bool().then_some(pidi);
         let hwnd = CreateWindowExW(
-            WS_EX_DLGMODALFRAME,
+            // Compuesta: cada cambio aparece entero, sin que se vea borrar lo anterior.
+            WS_EX_DLGMODALFRAME | WS_EX_COMPOSITED,
             w!("PidiFirma"),
             &HSTRING::from(textos::titulo()),
             estilo,
