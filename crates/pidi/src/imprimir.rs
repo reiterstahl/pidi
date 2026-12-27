@@ -130,7 +130,7 @@ impl Impresora for EnWindows {
 mod pruebas {
     use super::*;
     use pidi_nucleo::vista::{Ajuste, Area, Posicion, Puesto, encuadrar};
-    use pidi_nucleo::{Impresion, Mapa, Motor, Respuesta, Trabajador};
+    use pidi_nucleo::{Apertura, Impresion, Mapa, Motor, Respuesta, Trabajador};
     use std::path::{Path, PathBuf};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
@@ -145,7 +145,7 @@ mod pruebas {
 
     fn dibujar(m: &Motor, ruta: &Path, pagina: usize) -> Mapa {
         let area = Area { ancho: 1000, alto: 1000, ppp: 96 };
-        let mut d = m.abrir(ruta, None).unwrap();
+        let mut d = m.abrir(ruta, Some("pidi")).unwrap();
         let hoja = d.hoja(pagina).unwrap();
         let lugar = encuadrar(hoja, Ajuste::Pagina, Posicion::Inicio, area);
         let puesto = Puesto { pagina, lugar };
@@ -194,7 +194,14 @@ mod pruebas {
         let carpeta = raiz().join("target/impresos");
         std::fs::create_dir_all(&carpeta).unwrap();
         // Una factura, campos de formulario, y dos páginas salteadas de tamaños distintos.
-        let casos = [("factura", vec![0]), ("formulario", vec![0]), ("tamanos", vec![0, 2])];
+        let casos = [
+            ("factura", vec![0]),
+            ("formulario", vec![0]),
+            ("tamanos", vec![0, 2]),
+            ("protegido", vec![0]),
+        ];
+        // A los demás no les molesta.
+        let clave = Some("pidi");
         for (nombre, paginas) in &casos {
             let salida = carpeta.join(format!("{nombre}.pdf"));
             _ = std::fs::remove_file(&salida);
@@ -203,7 +210,10 @@ mod pruebas {
             };
             let impresora = EnWindows::empezar(dc, nombre, salida.to_str()).unwrap();
             t.imprimir(Impresion {
-                documento: raiz().join(format!("muestras/{nombre}.pdf")).into(),
+                documento: Apertura {
+                    ruta: raiz().join(format!("muestras/{nombre}.pdf")),
+                    clave: clave.map(Into::into),
+                },
                 paginas: paginas.clone(),
                 impresora: Box::new(impresora),
             });

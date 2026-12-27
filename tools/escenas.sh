@@ -188,7 +188,8 @@ suave() {
 # Cuántos píxeles hay en pantalla con el papel de ese color.
 ELEGIDO='168 206 255'; HALLADO='255 226 122'; ACTUAL='255 163 92'
 hay_color() { local n; for _ in $(seq 20); do n=$(color $2); [ "$n" -ge "$3" ] && [ "$n" -le "${4:-99999999}" ] && return; sleep 0.1; done; falla "$1: hay $n píxeles del color $2"; }
-copiado() { local v; v=$(xclip -o -selection clipboard 2>/dev/null | tr -d '\r'); [[ "$v" == $2 ]] || falla "$1: se copió «${v:0:200}»"; }
+# Wine le pasa lo copiado al portapapeles de afuera un rato después.
+copiado() { local v; for _ in $(seq 25); do v=$(xclip -o -selection clipboard 2>/dev/null | tr -d '\r'); [[ "$v" == $2 ]] && return; sleep 0.1; done; falla "$1: se copió «${v:0:200}»"; }
 arrastra() { raton "$1" "$2"; xdotool mousedown 1; raton $((($1 + $3) / 2)) $((($2 + $4) / 2)); raton "$3" "$4"; xdotool mouseup 1; sleep 0.2; }
 
 buscar() {

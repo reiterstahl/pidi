@@ -1011,13 +1011,12 @@ impl App {
                 for p in &m.lugar.puestos {
                     let suya = |l: &&Lamina| l.apertura == m.apertura && l.pieza.pagina == p.pagina;
                     if let Some(l) = self.laminas.iter().find(suya) {
-                        let marcas = self.marcas(p.pagina).into_iter().filter(|_| {
-                            // El documento anterior se sigue viendo hasta que llega el nuevo.
-                            m.apertura == self.apertura
-                        });
-                        for l in marcas.filter_map(|(c, color)| texto::resaltar(l, &c, color)) {
-                            let (x, y, w, h) = pintar_mapa(dc, &l, &p.lugar, arriba);
-                            ExcludeClipRect(dc, x, y, x + w, y + h);
+                        // El documento anterior se sigue viendo hasta que llega el nuevo.
+                        if m.apertura == self.apertura {
+                            for l in self.resaltados(l, &p.lugar) {
+                                let (x, y, w, h) = pintar_mapa(dc, &l, &p.lugar, arriba);
+                                ExcludeClipRect(dc, x, y, x + w, y + h);
+                            }
                         }
                         let (x, y, w, h) = pintar_mapa(dc, l, &p.lugar, arriba);
                         ExcludeClipRect(dc, x, y, x + w, y + h);

@@ -12,7 +12,7 @@ version, compilado = sys.argv[1], Path(sys.argv[2])
 pdfium = Path("terceros/pdfium/win-x64")
 carpeta = Path(f"dist/Pidi-{version}")
 muestras = ["factura", "factura-sin-fuentes", "escaneo", "informe", "largo", "tamanos",
-            "formulario", "protegido", "danado"]
+            "formulario", "protegido", "sin-permisos", "danado"]
 
 # Los archivos se reescriben. Lo que ya no corresponde no entra al zip, que se arma con esta lista.
 copias = [
@@ -30,7 +30,8 @@ for origen, destino in copias:
     shutil.copyfile(origen, carpeta / destino)
 # Las bibliotecas de Rust que van dentro de los .exe.
 partes = []
-registro = next(Path(".cache/cargo/registry/src").iterdir())
+cargo = Path(".cache/cargo") if Path(".cache/cargo").exists() else Path.home() / ".cargo"
+registro = next((cargo / "registry/src").iterdir())
 for crate in sorted(registro.iterdir()):
     if crate.name.startswith(("windows", "libloading", "cfg-if")):
         for a in sorted(crate.iterdir()):

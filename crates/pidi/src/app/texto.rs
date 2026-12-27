@@ -16,6 +16,9 @@ const FRASE: usize = 80;
 const ELEGIDO: [u8; 3] = [0xA8, 0xCE, 0xFF];
 const HALLADO: [u8; 3] = [0xFF, 0xE2, 0x7A];
 const HALLADO_ACTUAL: [u8; 3] = [0xFF, 0xA3, 0x5C];
+/// Con más que esto conviene pintar la lámina entera de una vez. Pasa al escribir la primera letra de
+/// lo que se busca.
+const MARCAS_SUELTAS: usize = 60;
 
 /// De a cuánto se elige: con un clic, dos o tres.
 #[derive(Clone, Copy, PartialEq)]
@@ -44,6 +47,7 @@ struct Busqueda {
     /// La página en la que se empezó.
     origen: usize,
     hallados: BTreeMap<usize, Vec<Range<usize>>>,
+    total: usize,
     /// Página y número dentro de ella.
     actual: Option<(usize, usize)>,
     fin: Option<Fin>,
@@ -83,7 +87,7 @@ impl App {
         (l.seleccion, l.copiando, l.por_revelar) = (None, false, None);
         l.numero += 1;
         if let Some(b) = &mut l.busqueda {
-            (b.origen, b.actual, b.fin) = (0, None, None);
+            (b.origen, b.actual, b.fin, b.total) = (0, None, None, 0);
             b.hallados.clear();
         }
     }
@@ -273,8 +277,14 @@ impl App {
             Some(b) if !b.que.is_empty() => b.origen,
             _ => d.pagina,
         };
-        self.letras.busqueda =
-            Some(Busqueda { que, origen, hallados: BTreeMap::new(), actual: None, fin: None });
+        self.letras.busqueda = Some(Busqueda {
+            que,
+            origen,
+            hallados: BTreeMap::new(),
+            total: 0,
+            actual: None,
+            fin: None,
+        });
         self.mandar_a_buscar();
         self.repintar_hojas();
     }
@@ -313,6 +323,7 @@ impl App {
         let Some(b) = &mut self.letras.busqueda else { return };
         b.fin = fin;
         if !letras.is_empty() {
+            b.total += letras.len();
             b.hallados.insert(pagina, letras);
             if b.actual.is_none() {
                 self.ir_al_hallazgo((pagina, 0));
@@ -360,8 +371,7 @@ impl App {
             Some(b) if !b.que.trim().is_empty() => match (b.actual, b.fin) {
                 (Some((p, i)), _) => {
                     let antes: usize = b.hallados.range(..p).map(|(_, v)| v.len()).sum();
-                    let total = b.hallados.values().map(Vec::len).sum();
-                    textos::hallazgo(antes + i + 1, total)
+                    textos::hallazgo(antes + i + 1, b.total)
                 }
                 (None, None) => textos::buscando().into(),
                 (None, Some(Fin { hay_texto: true })) => textos::sin_resultados().into(),
@@ -424,8 +434,40 @@ impl App {
 
     // --- Pintar ----------------------------------------------------------------------------------
 
-    /// Lo que va resaltado en una página, en puntos. Lo primero tapa a lo que sigue.
-    pub(super) fn marcas(&self, pagina: usize) -> Vec<(Caja, [u8; 3])> {
+    /// Los pedazos resaltados de una lámina, para pintar antes que ella. Lo primero tapa a lo que
+    /// sigue.
+    pub(super) fn resaltados(&self, l: &Lamina, puesto: &Encuadre) -> Vec<Lamina> {
+        let mut marcas = self.marcas(l.pieza.pagina);
+        let (w, h) = (self.area.ancho as i32, self.area.alto as i32);
+        marcas.retain(|(c, _)| {
+            let r = en_ventana(c, puesto);
+            r.right > 0 && r.bottom > 0 && r.left < w && r.top < h
+        });
+        let recortes = marcas.iter().filter_map(|(c, color)| Some((recorte(l, c)?, *color)));
+        if marcas.len() <= MARCAS_SUELTAS {
+            return recortes
+                .map(|(r, color)| {
+                    let mut suelta = cortar(l, r);
+                    tenir(&mut suelta, r, color);
+                    suelta
+                })
+                .collect();
+        }
+        let mut entera = cortar(l, (l.pieza.x, l.pieza.y, l.pieza.ancho, l.pieza.alto));
+        let mut hechos: Vec<Recorte> = vec![];
+        for (r, color) in recortes {
+            // Lo elegido y el resultado actual van primero, y no se tiñen dos veces.
+            if !hechos.contains(&r) {
+                tenir(&mut entera, r, color);
+                if hechos.len() < MARCAS_SUELTAS {
+                    hechos.push(r);
+                }
+            }
+        }
+        vec![entera]
+    }
+
+    fn marcas(&self, pagina: usize) -> Vec<(Caja, [u8; 3])> {
         let l = &self.letras;
         let Some(t) = l.textos.get(&pagina) else { return vec![] };
         let mut v = vec![];
@@ -463,37 +505,46 @@ pub(super) fn en_ventana(c: &Caja, e: &Encuadre) -> RECT {
     }
 }
 
-/// El pedazo de una lámina que ocupa esa caja, con el color encima. El papel toma el color y la tinta
-/// sigue oscura; sobre un fondo negro también se nota.
-pub(super) fn resaltar(l: &Lamina, c: &Caja, color: [u8; 3]) -> Option<Lamina> {
-    let m = &l.mapa;
+/// Un rectángulo de una página, en píxeles: esquina, ancho y alto.
+type Recorte = (i32, i32, i32, i32);
+
+/// Lo que ocupa una caja en una lámina, si se ve.
+fn recorte(l: &Lamina, c: &Caja) -> Option<Recorte> {
     let px = |v: f32| (v * l.pieza.escala).round() as i32;
     let (x0, y0) = (px(c.x0).max(l.pieza.x), px(c.y0).max(l.pieza.y));
-    let x1 = px(c.x1).max(px(c.x0) + 1).min(l.pieza.x + m.ancho as i32);
-    let y1 = px(c.y1).max(px(c.y0) + 1).min(l.pieza.y + m.alto as i32);
-    if x1 <= x0 || y1 <= y0 {
-        return None;
+    let x1 = px(c.x1).max(px(c.x0) + 1).min(l.pieza.x + l.pieza.ancho);
+    let y1 = px(c.y1).max(px(c.y0) + 1).min(l.pieza.y + l.pieza.alto);
+    (x1 > x0 && y1 > y0).then_some((x0, y0, x1 - x0, y1 - y0))
+}
+
+/// Una copia de ese pedazo de una lámina.
+fn cortar(l: &Lamina, (x, y, ancho, alto): Recorte) -> Lamina {
+    let (w, h) = (ancho as usize, alto as usize);
+    let (dx, dy) = ((x - l.pieza.x) as usize, (y - l.pieza.y) as usize);
+    let mut pixeles = Vec::with_capacity(w * h * 4);
+    for fila in dy..dy + h {
+        let desde = (fila * l.mapa.ancho + dx) * 4;
+        pixeles.extend_from_slice(&l.mapa.pixeles[desde..desde + w * 4]);
     }
-    let (ancho, alto) = ((x1 - x0) as usize, (y1 - y0) as usize);
-    let (dx, dy) = ((x0 - l.pieza.x) as usize, (y0 - l.pieza.y) as usize);
+    let mapa = Mapa { x, y, ancho: w, alto: h, pixeles };
+    Lamina { apertura: l.apertura, pieza: Pieza { x, y, ancho, alto, ..l.pieza }, mapa }
+}
+
+/// Le pone color a ese rectángulo. El papel lo toma y la tinta sigue oscura; sobre un fondo negro
+/// también se nota.
+fn tenir(l: &mut Lamina, (x, y, ancho, alto): Recorte, color: [u8; 3]) {
     // BGRX, como los pedazos.
     let tabla = [color[2], color[1], color[0]].map(|c| {
         let (c, piso) = (c as u32, c as u32 / 4);
         std::array::from_fn::<u8, 256, _>(|v| (piso + v as u32 * (c - piso) / 255) as u8)
     });
-    let mut pixeles = Vec::with_capacity(ancho * alto * 4);
-    for y in dy..dy + alto {
-        let desde = (y * m.ancho + dx) * 4;
-        for p in m.pixeles[desde..desde + ancho * 4].as_chunks::<4>().0 {
-            pixeles.extend([
-                tabla[0][p[0] as usize],
-                tabla[1][p[1] as usize],
-                tabla[2][p[2] as usize],
-                0xFF,
-            ]);
+    let (dx, dy) = ((x - l.pieza.x) as usize, (y - l.pieza.y) as usize);
+    for fila in dy..dy + alto as usize {
+        let desde = (fila * l.mapa.ancho + dx) * 4;
+        for p in l.mapa.pixeles[desde..desde + ancho as usize * 4].as_chunks_mut::<4>().0 {
+            for (v, t) in p.iter_mut().zip(&tabla) {
+                *v = t[*v as usize];
+            }
         }
     }
-    let pieza = Pieza { x: x0, y: y0, ancho: ancho as i32, alto: alto as i32, ..l.pieza };
-    let mapa = Mapa { x: x0, y: y0, ancho, alto, pixeles };
-    Some(Lamina { apertura: l.apertura, pieza, mapa })
 }

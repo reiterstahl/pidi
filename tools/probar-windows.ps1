@@ -1,6 +1,8 @@
 ﻿# Prueba en un Windows real, con la sesión iniciada: usa Pidi como una persona y luego mide.
 # Lo lanza tools/en-windows.sh. Solo captura la ventana de Pidi, nunca el resto del escritorio.
-param([string]$Carpeta, [string]$Version, [string]$Medidor = '')
+# -Entero prueba también lo que cambia el equipo: el portapapeles, instalar y el lector de siempre.
+# Solo para un equipo descartable.
+param([string]$Carpeta, [string]$Version, [string]$Medidor = '', [switch]$Entero)
 $ErrorActionPreference = 'Stop'
 $salida = "$Carpeta\salida"; New-Item -ItemType Directory -Force $salida | Out-Null
 $registro = "$salida\registro.txt"; Set-Content $registro '' -Encoding utf8
@@ -70,6 +72,11 @@ function Magenta { $b = [W]::Captura($script:h); $n = 0
   for ($y = 4; $y -lt $b.Height; $y += 12) { for ($x = 4; $x -lt $b.Width; $x += 12) {
     $c = $b.GetPixel($x, $y); if ($c.R -gt 250 -and $c.G -lt 5 -and $c.B -gt 250) { $n++ } } }
   $b.Dispose(); $n }
+function Pixeles($rr, $g, $bb) { $b = [W]::Captura($script:h); $n = 0
+  for ($y = 100; $y -lt $b.Height; $y += 3) { for ($x = 4; $x -lt $b.Width; $x += 3) {
+    $c = $b.GetPixel($x, $y); if ($c.R -eq $rr -and $c.G -eq $g -and $c.B -eq $bb) { $n++ } } }
+  $b.Dispose(); $n }
+function Escribe($letras) { foreach ($l in $letras.ToUpper().ToCharArray()) { Tecla ([byte]$l) }; Start-Sleep -Milliseconds 400 }
 function Cierra { [void][W]::PostMessage($script:h, 0x10, 0, 0); Exige ($script:p.WaitForExit(3000)) 'cierra' }
 
 # Las preferencias son de quien usa el equipo: se guardan y al final se devuelven.
@@ -98,20 +105,31 @@ try {
   foreach ($k in 0x38, 0x30, 0x30) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0) }
   Tecla 0x0D; Foto 4-pagina-800; Tecla 0x24; Exige ((Magenta) -gt 50) 'Ctrl+G y de vuelta al inicio'; Cierra
   Abre "$muestras\factura-sin-fuentes.pdf"; Foto 5-sin-fuentes; Exige ((Magenta) -gt 50) 'fuentes del sistema'; Cierra
-  Abre "$muestras\protegido.pdf"; Foto 6-protegido; Cierra
+  Abre "$muestras\protegido.pdf"; Foto 6-protegido; Escribe 'mala'; Tecla 0x0D; Start-Sleep -Milliseconds 300
+  Exige ((Pixeles 255 255 255) -lt 5000) 'otra contraseña no lo abre'; Escribe 'pidi'; Tecla 0x0D; Start-Sleep -Milliseconds 500
+  Exige ((Pixeles 255 255 255) -gt 20000) 'la contraseña lo abre'; Foto 6-abierto; Cierra
+  Abre "$muestras\largo.pdf"; Tecla 0x46 -Ctrl; Escribe 'pagina 7'; Start-Sleep -Milliseconds 600; Foto 15-buscar
+  Exige ((Magenta) -eq 0 -and (Pixeles 255 163 92) -gt 20) 'busca y va al primer resultado'
+  Tecla 0x0D; Foto 16-siguiente; Exige ((Pixeles 255 163 92) -gt 20) 'el resultado siguiente'
+  Tecla 0x1B; Exige ((Pixeles 255 163 92) -eq 0) 'Escape cierra la búsqueda'
+  Tecla 0x41 -Ctrl; Exige ((Pixeles 168 206 255) -gt 3000) 'Ctrl+A elige todo'; Foto 17-todo
+  if ($Entero) { Tecla 0x43 -Ctrl; Start-Sleep 3; $t = Get-Clipboard -Raw
+    Exige ($t -like 'Página 1 de 800*Página 800 de 800*') "Ctrl+C copia todo ($($t.Length) letras)" }
+  Cierra
   Abre "$muestras\formulario.pdf"; Foto 7-formulario; Cierra
   Abre "$Carpeta\firmas\valida.pdf"; ClicFranja; Foto 8-franja; Certificado 9-certificado
   Tecla 0x32; Foto 10-despues; Cierra
   Abre "$Carpeta\firmas\dos-firmas.pdf"; ClicFranja; Start-Sleep -Milliseconds 300; Foto 11-menu
   foreach ($k in 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
   Certificado 12-segundo; Cierra
-  # Con el teclado: menú, cuatro renglones abajo, Hojas continuas.
-  Abre "$muestras\largo.pdf"; Tecla 0x5D; foreach ($k in 0x28, 0x28, 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
+  # Con el teclado: menú, siete renglones abajo, Hojas continuas.
+  Abre "$muestras\largo.pdf"; Tecla 0x5D; foreach ($k in 0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
   Start-Sleep -Milliseconds 300; Exige ((Get-ItemProperty $clave).Presentacion -eq 1) 'recuerda las hojas continuas'
   foreach ($i in 1..12) { Tecla 0x28 }; Foto 13-continuas; Cierra
   Prefiere @{ Presentacion = 1; EfectoApertura = 1 }
   Abre "$muestras\largo.pdf"; Start-Sleep -Milliseconds 400; Foto 14-efecto; Exige ((Magenta) -gt 50) 'con el efecto de apertura'; Cierra
   Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
+  if ($Entero) { . "$PSScriptRoot\probar-instalado.ps1" }
   Anota "Fallas: $script:fallas"
   if ($Medidor) {
     $m = Start-Process "$Carpeta\Pidi-$Version\medidor.exe" -ArgumentList $Medidor -WindowStyle Hidden -PassThru `
