@@ -3,7 +3,7 @@ VERDE='225 243 232'
 # El fondo del aviso, que no aparece en ninguna otra parte.
 AVISO='242 247 245'
 
-hay_pin() { xdotool search --onlyvisible --name '^.*(Firmar|Sign)$' 2>/dev/null | head -1; }
+hay_pin() { xdotool search --onlyvisible --name '^(Firmar|Sign)$' 2>/dev/null | head -1; }
 espera_pin() { for _ in $(seq 60); do [ -n "$(hay_pin)" ] && { sleep 0.4; return; }; sleep 0.1; done; falla "$1: no aparece la ventana del PIN"; }
 sin_pin() { for _ in $(seq 100); do [ -z "$(hay_pin)" ] && return; sleep 0.1; done; falla "$1: la ventana del PIN sigue ahí"; }
 # Deja un documento propio, lo abre y espera a que se vea.
@@ -33,6 +33,9 @@ firmar() {
   [ "$(intentos)" = 3 ] || falla 'usó el PIN antes de tiempo'
   # Cancelar vuelve a la página, y se puede seguir.
   tecla Escape; sin_pin cancelar; espera_aviso 'el aviso después de cancelar'; foto firmar-cancelado
+  # También con la cruz, que la dibuja Pidi.
+  tecla Return; espera_pin cruz; eval "$(xdotool getwindowgeometry --shell "$(hay_pin)")"
+  raton $((X + WIDTH - 22)) $((Y + 16)); foto firmar-cruz 0.3; xdotool click 1; sin_pin 'la cruz'; espera_aviso 'el aviso después de cerrar'
   tecla Return; espera_pin segundo; tecla Return; foto firmar-sin-pin
   xdotool type 000000; foto firmar-escrito; tecla Return; sleep 2; foto firmar-pin-malo; [ "$(intentos)" = 2 ] || falla "el PIN malo gastó $((3 - $(intentos))) intentos"
   xdotool type 123456; tecla Return; foto firmar-avance 0.4; firmado 'contrato ñandú №1-firmado'; sin_pin firmado

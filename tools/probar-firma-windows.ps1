@@ -55,6 +55,11 @@ if ($Entero) {
 AbrePin 31-cancelar; EnPin 0x1B
 Exige (Espera 30 { (VentanaPin) -eq 0 }) 'Escape esconde la ventana del PIN'; Start-Sleep -Milliseconds 200
 Exige ([W]::IsWindowEnabled($h) -and [W]::GetForegroundWindow() -eq $h) 'y se vuelve a Pidi'
+# La cruz la dibuja Pidi: se pone roja con el ratón encima y cierra igual que Escape.
+AbrePin 31-cruz; $r = New-Object W+R; [void][W]::GetWindowRect($pin, [ref]$r)
+[void][W]::SetCursorPos($r.Rr - 30, $r.T + 16); Start-Sleep -Milliseconds 300; $b = [W]::Captura($pin); $b.Save("$salida\31-cruz-encima.png"); $b.Dispose()
+[W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0)
+Exige (Espera 30 { (VentanaPin) -eq 0 }) 'la cruz esconde la ventana del PIN'; Start-Sleep -Milliseconds 200
 AbrePin 32-mal; EnPin (0x30, 0x30, 0x30, 0x30, 0x0D); Start-Sleep 3
 Exige ((Get-Content $intentos) -eq '2' -and (VentanaPin) -ne 0) 'un PIN malo gasta un solo intento'
 $b = [W]::Captura($pin); $b.Save("$salida\32-mal-dicho.png"); $b.Dispose()
