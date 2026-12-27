@@ -273,7 +273,9 @@ fn lugar_inicial() -> RECT {
     let r = info.rcWork;
     let (ancho, alto) = (r.right - r.left, r.bottom - r.top);
     let h = alto * 96 / 100;
-    let w = (h * 95 / 100).min(ancho * 96 / 100);
+    // Con menos que el mínimo, Windows la agrandaría y habría que pedir la página otra vez.
+    let minimo = barra::ANCHO_MINIMO * unsafe { GetDpiForSystem() } as i32 / 96;
+    let w = (h * 95 / 100).min(ancho * 96 / 100).max(minimo);
     let (x, y) = (r.left + (ancho - w) / 2, r.top + (alto - h) / 2);
     RECT { left: x, top: y, right: x + w, bottom: y + h }
 }
