@@ -37,7 +37,7 @@ En Windows Server, de 94 a 74 ms hasta el cuadro definitivo en pantalla (mediana
 
 **Sin MacType,** cada versión mejoró a la anterior con la factura: la ventana se destapa a los 41 ms en la 0.1.1, 33 en la 0.2.0 y 30 en la 0.3.0 (14 aperturas por versión).
 
-**Mientras abre, Pidi pide no ir más lento** (`ProcessPowerThrottling`). Windows puede bajarle la velocidad a un programa que todavía no está al frente, y Pidi se activa después de mostrar la página. Con el escaneo, la ventana pasó de destaparse a los 59 ms a los 54 (14 aperturas). Activarla antes daba lo mismo al escaneo, pero atrasaba la factura; subir la prioridad del proceso no sirvió. Con la página a la vista, vuelve a decidir Windows.
+**Mientras abre, Pidi pide no ir más lento** (`ProcessPowerThrottling`). Windows puede bajarle la velocidad a un programa que todavía no está al frente, y Pidi se activa después de mostrar la página. Con el escaneo, la ventana pasó de destaparse a los 59 ms a los 54 (14 aperturas). Activarla antes da lo mismo con el escaneo, pero ocupa unos 15 ms de la ventana, que en un documento liviano se notarían; subir la prioridad del proceso no sirvió. Con la página a la vista, vuelve a decidir Windows.
 
 ## Sin parpadeos
 
