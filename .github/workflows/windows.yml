@@ -61,8 +61,9 @@ jobs:
         shell: bash
         run: |
           cd p
-          # Alternadas, para que lo que pase en la máquina les toque a las dos.
-          for i in $(seq 25); do for v in main nueva; do
+          # Alternadas y cambiando quién va primero, para que lo que pase en la máquina les toque a las dos.
+          # Aun así, dos copias iguales llegan a dar 2 ms de diferencia.
+          for i in $(seq 40); do for v in $( ((i % 2)) && echo main nueva || echo nueva main ); do
             $v/pidi.exe nueva/muestras/factura.pdf --tiempos $v.jsonl --salir; done; done
           python - <<'P'
           import json, statistics as s
