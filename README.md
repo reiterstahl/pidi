@@ -219,7 +219,7 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Passwords
 - [x] Searching and selecting text
 - [x] Interface in English
-- [x] Default reader, tested on Windows
+- [x] Default reader: Pidi is on the Windows list and opens PDFs by file type. Choosing it in Settings still has to be tried by hand
 - [ ] macOS version
 
 ## License

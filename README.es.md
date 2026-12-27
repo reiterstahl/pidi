@@ -217,7 +217,7 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 - [x] Contraseñas
 - [x] Buscar y seleccionar texto
 - [x] Interfaz en inglés
-- [x] Lector predeterminado, probado en Windows
+- [x] Lector predeterminado: Pidi sale en la lista de Windows y abre los PDF por su tipo. Falta probar a mano elegirlo en la Configuración
 - [ ] Versión para macOS
 
 ## Licencia

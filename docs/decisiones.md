@@ -47,6 +47,7 @@ En Windows Server, de 94 a 74 ms hasta el cuadro definitivo en pantalla (mediana
 - **Al abrir, a veces,** el compositor destapaba la ventana antes de recibir lo último que se pintó, y por un cuadro se veía lo de atrás. Por eso también se pinta mientras está tapada.
 - **Al maximizar,** Windows muestra por un cuadro lo viejo con el tamaño nuevo, aunque lo nuevo se entregue enseguida. Lo tapa la animación de Windows, que antes estaba apagada siempre y ahora solo al abrir y al cerrar. Si la persona la desactivó en Windows, ese cuadro queda.
 - **Antes de cambiar de tamaño** (`WM_NCCALCSIZE`) se espera la página nítida, hasta 250 ms, y se deja dibujada la ventana entera. Al arrastrar un borde no se espera.
+- **En ese mismo mensaje** hay que completar los tres rectángulos, aunque se pida no copiar nada (`WVR_REDRAW`). Windows resta los dos últimos para mover los controles. Hasta la 0.3.1 Pidi no los completaba: los botones quedaban corridos 8 y 31 píxeles hasta `WM_SIZE`, y a veces «Abrir» se veía dos veces.
 
 - **Al abrir con otra cosa detrás,** el compositor tarda hasta un cuadro en recibir por primera vez lo que pinta una ventana. A 60 Hz, a veces se veía el marco con lo de atrás adentro. Ahora se pinta el fondo apenas existe la ventana, antes de ensayar la barra. No lo elimina del todo: en el Windows de Actions, que no tiene tarjeta gráfica, quedó en 2 de 150 aperturas (8 de 168 en la 0.2.0). En la PC con Windows 11 y 240 Hz no apareció en 54.
 - **El medidor pone una lámina lisa detrás de Pidi:** un fondo de escritorio animado no se confunde con un parpadeo, y las imágenes no guardan nada del escritorio.
@@ -138,7 +139,7 @@ El de Windows: español si está en español, y si no, inglés. Sin opción en e
 
 ## Lector predeterminado
 
-Windows no deja que un programa se elija a sí mismo. El instalador registra a Pidi y ofrece abrir la Configuración; el menú del clic derecho también, mientras los PDF se abran con otro. La versión portable no está registrada y no lo ofrece.
+Windows no deja que un programa se elija a sí mismo, ni que borre la elección de otro: por eso la prueba automática llega hasta abrir por la asociación de Pidi. El instalador registra a Pidi y ofrece abrir la Configuración; el menú del clic derecho también, mientras los PDF se abran con otro. La versión portable no está registrada y no lo ofrece.
 
 ## Zoom inicial
 
