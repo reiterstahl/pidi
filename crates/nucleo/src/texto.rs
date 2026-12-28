@@ -153,6 +153,10 @@ impl Texto {
         self.letras.len()
     }
 
+    pub(crate) fn letras(&self) -> &[Letra] {
+        &self.letras
+    }
+
     pub fn con_enlaces(self, enlaces: Vec<Enlace>) -> Self {
         Self { enlaces, ..self }
     }

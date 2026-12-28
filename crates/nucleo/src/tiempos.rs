@@ -2,7 +2,7 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 static ENCENDIDO: AtomicBool = AtomicBool::new(false);
 static MARCAS: Mutex<Vec<(&str, Instant)>> = Mutex::new(Vec::new());
@@ -40,4 +40,10 @@ pub fn desde(origen: Instant) -> Vec<(&'static str, f64)> {
         None => -(origen - t).as_secs_f64() * 1e3,
     };
     m.into_iter().map(|(n, t)| (n, ms(t))).collect()
+}
+
+/// Hace cuánto fue cada marca, para contárselo a otro proceso.
+pub fn hace() -> Vec<(&'static str, Duration)> {
+    let ahora = Instant::now();
+    MARCAS.lock().unwrap().iter().map(|(n, t)| (*n, ahora.saturating_duration_since(*t))).collect()
 }

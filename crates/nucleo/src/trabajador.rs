@@ -11,6 +11,7 @@ use crate::tiempos::marcar;
 use crate::vista::{Ajuste, Area, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes};
 use std::collections::VecDeque;
 use std::ffi::c_void;
+use std::fs::File;
 use std::ops::Range;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -188,9 +189,15 @@ impl Respuesta {
     }
 }
 
+/// De dónde sale un documento: el motor aislado no ve rutas, solo el archivo que le prestan.
+enum Origen {
+    Ruta(PathBuf),
+    Archivo(File),
+}
+
 #[derive(Default)]
 struct Pendiente {
-    abrir: Option<Apertura>,
+    abrir: Option<(Origen, Option<String>)>,
     pintar: Option<Pedido>,
     /// Las páginas de las que se quiere el texto.
     textos: VecDeque<usize>,
@@ -204,6 +211,14 @@ struct Pendiente {
 }
 
 impl Pendiente {
+    fn otro_documento(&mut self, origen: Origen, clave: Option<String>, pedido: Pedido) {
+        self.abrir = Some((origen, clave));
+        self.pintar = Some(pedido);
+        // Lo que faltaba del anterior ya no interesa.
+        self.textos.clear();
+        (self.copiar, self.buscar) = (None, None);
+    }
+
     /// Si no hay nada que mostrar. Eso va siempre antes que todo lo demás.
     fn sin_apuro(&self) -> bool {
         self.abrir.is_none() && self.pintar.is_none()
@@ -241,31 +256,50 @@ pub struct Trabajador {
 impl Trabajador {
     /// Empieza a cargar PDFium de inmediato. `avisar` se llama desde el otro hilo.
     pub fn nuevo(pdfium: PathBuf, avisar: impl Fn(Respuesta) + Send + 'static) -> Self {
+        Self::con_noticia(pdfium, |_| {}, avisar)
+    }
+
+    /// `cargado` recibe por qué no se pudo cargar PDFium, o nada si salió bien.
+    pub(crate) fn con_noticia(
+        pdfium: PathBuf,
+        cargado: impl Fn(Option<String>) + Send + 'static,
+        avisar: impl Fn(Respuesta) + Send + 'static,
+    ) -> Self {
         let mesa = Arc::new(Mesa::default());
         let suya = mesa.clone();
         let hilo = std::thread::Builder::new()
             .name("pdfium".into())
             // Los PDF pueden anidar formas muy adentro.
             .stack_size(8 << 20)
-            .spawn(move || insistir(&suya, &pdfium, &avisar))
+            .spawn(move || insistir(&suya, &pdfium, &cargado, &avisar))
             .expect("no se pudo crear el hilo de PDFium");
         Self { mesa, hilo: Some(hilo) }
     }
 
     /// Cambia de documento y pide su primera página. Devuelve el turno de las respuestas.
     pub fn abrir(&self, documento: impl Into<Apertura>, pedido: Pedido) -> u64 {
-        self.encargar(|p| {
-            p.abrir = Some(documento.into());
-            p.pintar = Some(pedido);
-            // Lo que faltaba del anterior ya no interesa.
-            p.textos.clear();
-            (p.copiar, p.buscar) = (None, None);
-        })
+        let Apertura { ruta, clave } = documento.into();
+        self.encargar(None, |p| p.otro_documento(Origen::Ruta(ruta), clave, pedido))
+    }
+
+    /// Lo mismo, con el turno que ya eligió la ventana.
+    pub(crate) fn abrir_archivo(
+        &self,
+        turno: u64,
+        archivo: File,
+        clave: Option<String>,
+        pedido: Pedido,
+    ) {
+        self.encargar(Some(turno), |p| p.otro_documento(Origen::Archivo(archivo), clave, pedido));
+    }
+
+    pub(crate) fn pedir_en(&self, turno: u64, pedido: Pedido) {
+        self.encargar(Some(turno), |p| p.pintar = Some(pedido));
     }
 
     /// Otra página u otro encuadre del documento abierto.
     pub fn pedir(&self, pedido: Pedido) -> u64 {
-        self.encargar(|p| p.pintar = Some(pedido))
+        self.encargar(None, |p| p.pintar = Some(pedido))
     }
 
     /// Pide el texto de esas páginas. Reemplaza a lo que se haya pedido antes.
@@ -306,11 +340,12 @@ impl Trabajador {
         drop(self.mesa.hay.wait_while(p, |p| p.impresiones > 0).unwrap());
     }
 
-    fn encargar(&self, cambio: impl FnOnce(&mut Pendiente)) -> u64 {
+    fn encargar(&self, turno: Option<u64>, cambio: impl FnOnce(&mut Pendiente)) -> u64 {
         let mut p = self.mesa.pendiente.lock().unwrap();
         cambio(&mut p);
         // Con el candado puesto: así el turno siempre corresponde a lo que hay en la mesa.
-        let turno = self.mesa.turno.fetch_add(1, Ordering::SeqCst) + 1;
+        let turno = turno.unwrap_or_else(|| self.mesa.turno.load(Ordering::SeqCst) + 1);
+        self.mesa.turno.store(turno, Ordering::SeqCst);
         self.mesa.hay.notify_all();
         turno
     }
@@ -318,15 +353,20 @@ impl Trabajador {
 
 impl Drop for Trabajador {
     fn drop(&mut self) {
-        self.encargar(|p| p.fin = true);
+        self.encargar(None, |p| p.fin = true);
         _ = self.hilo.take().map(|h| h.join());
     }
 }
 
 /// Un documento que haga caer a este hilo no puede dejar a la ventana esperando para siempre: se dice
 /// que no se pudo abrir y se empieza de nuevo.
-fn insistir(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
-    let intento = || trabajar(mesa, pdfium, avisar);
+fn insistir(
+    mesa: &Mesa,
+    pdfium: &Path,
+    cargado: &impl Fn(Option<String>),
+    avisar: &impl Fn(Respuesta),
+) {
+    let intento = || trabajar(mesa, pdfium, cargado, avisar);
     while std::panic::catch_unwind(AssertUnwindSafe(intento)).is_err() {
         let turno = mesa.turno.load(Ordering::SeqCst);
         let mut p = mesa.pendiente.lock().unwrap_or_else(PoisonError::into_inner);
@@ -342,10 +382,19 @@ fn insistir(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
     }
 }
 
-fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
+fn trabajar(
+    mesa: &Mesa,
+    pdfium: &Path,
+    cargado: &impl Fn(Option<String>),
+    avisar: &impl Fn(Respuesta),
+) {
     marcar("motor_inicio");
     let motor = Motor::cargar(pdfium);
     marcar("motor_listo");
+    cargado(motor.as_ref().err().map(|f| match f {
+        Fallo::Motor(que) => que.clone(),
+        otro => format!("{otro:?}"),
+    }));
     let mut abierto: Option<Documento> = None;
     // Lo entregado hace poco, y el último pedido que había en ese momento.
     let mut entregado: Vec<(u64, Pieza)> = Vec::new();
@@ -438,14 +487,18 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
             }
         }
         let mut recien_abierto = false;
-        if let Some(Apertura { ruta, clave }) = abrir {
+        if let Some((origen, clave)) = abrir {
             // Primero se cierra el anterior: nunca hay dos en memoria.
             abierto = None;
             (buscando, copiando, recordado) = (None, None, Recordado::default());
             entregado.clear();
             marcar("documento_inicio");
             let motor = motor.as_ref().map_err(Clone::clone);
-            match motor.and_then(|m| m.abrir(&ruta, clave.as_deref())) {
+            let documento = motor.and_then(|m| match origen {
+                Origen::Ruta(ruta) => m.abrir(&ruta, clave.as_deref()),
+                Origen::Archivo(archivo) => m.abrir_archivo(archivo, clave.as_deref()),
+            });
+            match documento {
                 Ok(d) => {
                     marcar("documento_abierto");
                     let firmado = d.firmado();

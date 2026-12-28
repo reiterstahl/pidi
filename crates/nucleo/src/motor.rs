@@ -113,7 +113,7 @@ impl Motor {
     }
 }
 
-fn de_lectura(e: std::io::Error) -> Fallo {
+pub(crate) fn de_lectura(e: std::io::Error) -> Fallo {
     match e.kind() {
         std::io::ErrorKind::NotFound => Fallo::NoExiste,
         std::io::ErrorKind::PermissionDenied => Fallo::SinPermiso,
