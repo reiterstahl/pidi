@@ -338,7 +338,10 @@ manita() {
   # Un escaneo no tiene texto: en toda la hoja va la mano.
   abre 'muestras\escaneo.pdf'; espera_titulo 'escaneo.pdf - Pidi'; espera_pagina; sleep 0.5
   raton 900 500; raton 905 505; flecha=$(cursor); tecla 1; tecla plus plus plus
-  raton 900 500; abierta=$(cursor); [ "$abierta" != "$flecha" ] || falla 'no sale la mano con una página más grande que la ventana'
+  # Las teclas pueden tardar en atenderse, y el puntero cambia al moverse.
+  for i in $(seq 30); do raton $((900 + i % 2)) 500; abierta=$(cursor); [ "$abierta" != "$flecha" ] && break; done
+  [ "$abierta" != "$flecha" ] || falla 'no sale la mano con una página más grande que la ventana'
+  sleep 1; raton 900 500
   xdotool mousedown 1; sleep 0.2; cerrada=$(cursor); [ "$cerrada" != "$abierta" ] && [ "$cerrada" != "$flecha" ] || falla 'la mano no se cierra al agarrar'
   foto manita-antes 0; for i in 1 2 3 4 5; do raton $((900 - 40 * i)) $((500 - 40 * i)); done; foto manita-despues
   cmp -s /salida/manita-antes.png /salida/manita-despues.png && falla 'arrastrar no mueve la página'
