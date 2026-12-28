@@ -38,11 +38,12 @@ $pidi = "$Carpeta\Pidi-$Version\pidi.exe"; $muestras = "$Carpeta\Pidi-$Version\m
 $script:fallas = 0
 function Exige($cond, $t) { if ($cond) { Anota "ok: $t" } else { Anota "FALLA: $t"; $script:fallas++ } }
 function Ventana { [W]::FindWindow('Pidi', [NullString]::Value) }
-function Abre($archivo) {
-  $script:p = Start-Process $pidi -ArgumentList "`"$archivo`"" -PassThru
-  foreach ($i in 1..100) { $h = Ventana; if ($h -ne 0 -and [W]::IsWindowVisible($h)) { break }; Start-Sleep -Milliseconds 30 }
+function Aparece {
+  foreach ($i in 1..300) { $h = Ventana; if ($h -ne 0 -and [W]::IsWindowVisible($h)) { break }; Start-Sleep -Milliseconds 10 }
   if ($h -eq 0) { throw 'la ventana no apareció' }
-  Start-Sleep -Milliseconds 500; $script:h = $h }
+  $script:h = $h }
+function Abre($archivo) {
+  $script:p = Start-Process $pidi -ArgumentList "`"$archivo`"" -PassThru; Aparece; Start-Sleep -Milliseconds 500 }
 # Las teclas van a la ventana activa: si no es la de Pidi, no se manda ninguna.
 function Tecla([byte]$k, [switch]$Ctrl) {
   if ([W]::GetForegroundWindow() -ne $script:h) { [void][W]::SetForegroundWindow($script:h); Start-Sleep -Milliseconds 150 }
@@ -90,6 +91,11 @@ $escritorio = New-Object -ComObject Shell.Application
 $escritorio.MinimizeAll(); Start-Sleep -Milliseconds 700
 try {
   Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
+  # Sin documento llega el logo. Las fotos se guardan al final, para no perderse el movimiento.
+  $script:p = Start-Process $pidi -PassThru; Aparece; $reloj = [Diagnostics.Stopwatch]::StartNew(); $cuadros = @()
+  while ($reloj.ElapsedMilliseconds -lt 1300) { $cuadros += , @($reloj.ElapsedMilliseconds, [W]::Captura($h)) }
+  foreach ($c in $cuadros) { $c[1].Save(('{0}\0-logo-{1:d4}ms.png' -f $salida, $c[0])); $c[1].Dispose() }
+  Foto 0-bienvenida; Exige ((Pixeles 255 79 46) -gt 40) "el logo de la bienvenida ($($cuadros.Count) fotos)"; Cierra
   $raro = "$salida\carpeta con espacios ñandú 東京"; New-Item -ItemType Directory -Force $raro | Out-Null
   Copy-Item "$muestras\factura.pdf" "$raro\Factura №1 año 2026.pdf"
   Abre "$raro\Factura №1 año 2026.pdf"; Foto 1-factura
