@@ -8,6 +8,9 @@ publish.workspace = true
 [dev-dependencies]
 pidi-nucleo = { path = "../nucleo" }
 
+[build-dependencies]
+embed-resource = "3"
+
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.101", features = [
     "Win32_Foundation",

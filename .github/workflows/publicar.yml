@@ -1,0 +1,127 @@
+# Compila lo que se entrega, desde el código de este repositorio, y lo deja en un borrador de versión. Publicarlo es
+# siempre a mano. Con una etiqueta vX.Y.Z arma el borrador; lanzado a mano, solo compila.
+#
+# La firma digital la hace SignPath, que tiene la clave: acá nunca está. Empieza a usarse cuando existe la variable
+# SIGNPATH_ORGANIZATION_ID. Ver docs/code-signing.md.
+name: Publicar
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions: {}
+concurrency:
+  group: publicar-${{ github.ref }}
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    # Cada pedido de firma espera a que una persona lo apruebe.
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      actions: read
+    env:
+      FIRMAR: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && github.ref_type == 'tag' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: La etiqueta tiene que ser la de esta versión, y estar en main
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); echo "VERSION=$version" >>"$GITHUB_ENV"
+          [[ $GITHUB_REF_TYPE == tag ]] || exit 0
+          [[ $GITHUB_REF_NAME == "v$version" ]] || { echo "La etiqueta es $GITHUB_REF_NAME y Cargo.toml dice $version"; exit 1; }
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "Ese cambio no está en main"; exit 1; }
+      - name: Hacer lugar
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - name: Compilar, con las pruebas
+        run: tools/compilar.sh --pruebas
+      - name: Dejar los programas sin firmar
+        id: programas
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programas-sin-firmar
+          path: dist/por-firmar
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Firmar los programas
+        if: env.FIRMAR == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: pidi
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: programas
+          github-artifact-id: ${{ steps.programas.outputs.artifact-id }}
+          parameters: |
+            version: "${{ env.VERSION }}"
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: dist/firmados
+      - name: Armar el instalador con los programas firmados
+        if: env.FIRMAR == 'true'
+        run: tools/armar.sh dist/firmados
+      - name: Dejar el instalador sin firmar
+        id: instalador
+        if: env.FIRMAR == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instalador-sin-firmar
+          path: dist/Instalar-Pidi-${{ env.VERSION }}.exe
+          if-no-files-found: error
+          retention-days: 7
+      - name: Firmar el instalador
+        if: env.FIRMAR == 'true'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: pidi
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: instalador
+          github-artifact-id: ${{ steps.instalador.outputs.artifact-id }}
+          parameters: |
+            version: "${{ env.VERSION }}"
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: dist/instalador-firmado
+
+      - name: Reunir lo que se entrega
+        run: |
+          mkdir entrega; cp "dist/Pidi-portable-$VERSION.zip" "dist/Instalar-Pidi-$VERSION.exe" entrega/
+          if [[ $FIRMAR == true ]]; then
+            cp "dist/instalador-firmado/Instalar-Pidi-$VERSION.exe" entrega/
+            sudo apt-get install -y -qq osslsigncode >/dev/null
+            for a in entrega/*.exe dist/firmados/*.exe; do
+              osslsigncode extract-signature -in "$a" -out /dev/null >/dev/null || { echo "$a no quedó firmado"; exit 1; }
+            done
+          fi
+          cd entrega; sha256sum -- * | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: entrega
+          path: entrega
+          if-no-files-found: error
+          retention-days: 30
+
+  # Aparte, porque es lo único que puede escribir en el repositorio.
+  borrador:
+    needs: compilar
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: entrega
+          path: entrega
+      - name: Dejar el borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd entrega && sha256sum -c SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Pidi ${GITHUB_REF_NAME#v}" \
+            --notes "Falta escribir las novedades. Compilado en $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" entrega/*

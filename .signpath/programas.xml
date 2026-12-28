@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lo que se firma antes de armar el instalador. Se copia en SignPath como configuración «programas».
+     pdfium.dll no está: es de otro proyecto y viaja como lo publica. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="Pidi" product-version="${version}">
+      <include path="pidi.exe" />
+      <include path="medidor.exe" />
+      <include path="pidi-firma.exe" />
+      <include path="Desinstalar.exe" />
+      <for-each>
+        <authenticode-sign description="Pidi" description-url="https://pidi.centeran.com/" />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

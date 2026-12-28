@@ -158,6 +158,10 @@ Son decisiones de diseño. Falta medir cuánto aporta cada una.
 7. **La ventana se prepara tapada.** Cuando llega la página, solo falta pintarla.
 8. **Al cambiar de tamaño, primero se dibuja.** La ventana crece cuando la página nítida ya está lista.
 
+## Política de firma de código
+
+Las versiones todavía no están firmadas. La [política de firma de código](docs/firma-de-codigo.es.md) explica quién las aprueba, qué se va a firmar y cómo se compila cada versión desde este repositorio.
+
 ## Seguridad y privacidad
 
 - Usa un PDFium compilado sin V8 ni XFA: el JavaScript de un PDF no tiene con qué ejecutarse.
@@ -167,6 +171,7 @@ Son decisiones de diseño. Falta medir cuánto aporta cada una.
 - Una contraseña queda solo en memoria, y solo mientras el documento está abierto.
 - Si el autor no permite copiar o imprimir, Pidi lo respeta.
 - El registro de tiempos es opcional y nunca incluye la ruta ni el contenido de un documento.
+- La [política de privacidad](docs/privacidad.es.md) enumera cada conexión y todo lo que Pidi recuerda.
 
 PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [una decisión abierta](docs/decisiones.md).
 

@@ -3,6 +3,7 @@
 El instalador lleva las licencias juntas, en dist/LICENCIAS.txt.
 """
 
+import os
 import shutil
 import sys
 import zipfile
@@ -37,6 +38,11 @@ licencias = sorted(d for _, d in copias if d.startswith("licencias/")) + ["licen
 Path("dist/LICENCIAS.txt").write_text("\n\n".join(
     f"{'#' * 80}\n{Path(d).relative_to('licencias')}\n{'#' * 80}\n\n{(carpeta / d).read_text('utf-8', 'replace')}"
     for d in licencias), "utf-8-sig", newline="\r\n")
+
+# Con la fecha del último cambio, y no la de hoy, el mismo código da el mismo zip y el mismo instalador.
+if fecha := int(os.environ.get("SOURCE_DATE_EPOCH", 0)):
+    for a in [*(carpeta / d for _, d in copias), carpeta / "licencias/RUST.txt", Path("dist/LICENCIAS.txt")]:
+        os.utime(a, (fecha, fecha))
 
 archivo = Path(f"dist/Pidi-portable-{version}.zip")
 with zipfile.ZipFile(archivo, "w", zipfile.ZIP_DEFLATED) as z:

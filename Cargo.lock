@@ -178,6 +178,7 @@ dependencies = [
 name = "medidor"
 version = "1.2.0"
 dependencies = [
+ "embed-resource",
  "pidi-nucleo",
  "windows",
 ]
