@@ -18,7 +18,22 @@ El JavaScript de un PDF no tiene con qué ejecutarse, y la biblioteca pesa menos
 
 La DLL se carga por su ruta completa y sus dependencias solo desde System32.
 
-**Riesgo abierto:** PDFium interpreta archivos ajenos dentro del proceso de Pidi. Antes de publicar conviene evaluar un proceso aislado y cuánto cuesta al abrir.
+Aun así interpreta archivos ajenos, y un error suyo podría darle a un documento el control del programa. Por eso trabaja [encerrado](#pdfium-trabaja-encerrado).
+
+## PDFium trabaja encerrado
+
+Aprobado por Rolando el 28/12/2026, sabiendo que cuesta unos milisegundos al abrir. Es la única excepción a «nada puede demorar la primera página».
+
+- **Es otro proceso, `pidi.exe --motor`,** dentro de un AppContainer de Windows sin ningún permiso. No lee los archivos de la persona, no escribe, no sale a la red y no puede abrir programas. Tiene un tope de memoria de 3 GB y termina con la ventana. Está en `pidi/src/encierro.rs`.
+- **Uno por documento.** El que leyó uno no vuelve a usarse: si ese documento lo tomó, no llega al siguiente. También sirve para cortar a uno que se quedó pensando.
+- **La ventana abre el archivo y se lo presta.** El motor no conoce rutas. La ventana se queda con lo que hay que cuidar: la contraseña para revisar firmas, el archivo y la comprobación de las firmas.
+- **Lo que contesta no es de fiar** (`nucleo/src/mensajes.rs`). Se revisan las medidas, los números de página, los turnos y los largos antes de reservar memoria, y las direcciones pasan otra vez por el filtro de enlaces. Ante algo imposible, el motor se termina y se dice que el documento está dañado.
+- **Los píxeles pasan por memoria compartida,** en trozos de hasta 16 MB. Todo lo demás, por tuberías.
+- **Si Windows no deja encerrarlo, trabaja en un proceso aparte sin encierro.** Pasa en Wine. La alternativa era no abrir el documento.
+- **PDFium tiene que poder leerse desde adentro.** En una carpeta de la persona no se puede: la primera vez, Pidi agrega ese permiso a `pdfium.dll` y a ningún otro archivo.
+- **Lo que falta: imprimir.** La impresora no se alcanza desde el encierro, así que al imprimir PDFium se carga en la ventana, como antes. Solo pasa si la persona imprime ese documento.
+
+La interfaz es la misma que la de `Trabajador`, que ahora corre adentro. `nucleo/tests/aislado.rs` prueba lo que se dicen, incluso con un motor que miente, se calla o se va.
 
 La [revisión de seguridad al abrir PDF](seguridad-pdf.md) propone cómo aislar el motor, limitar los recursos y medir el costo de apertura.
 
@@ -153,7 +168,7 @@ Pendiente: copiar con formato. Hoy va solo el texto. Rolando lo notó al probar 
 Un PDF puede decir cualquier cosa: páginas de kilómetros, millones de enlaces, miles de páginas con el mismo texto. La regla es responder siempre y poder abrir otro después. Lo prueba `nucleo/tests/hostiles.rs`.
 
 - **Las medidas se revisan en un solo lugar** (`vista::medida`): lo que no es un número o pasa de 300 metros se recorta. Hasta la 1.1.0, una página absurda desbordaba las cuentas y dejaba a Pidi esperando para siempre.
-- **Si el hilo de PDFium se cae, se empieza de nuevo** y se dice que ese documento está dañado. Cubre los errores de Pidi. Uno de memoria dentro de PDFium todavía se lleva el programa entero: para eso hay que separarlo en otro proceso.
+- **Si el hilo de PDFium se cae, se empieza de nuevo** y se dice que ese documento está dañado. Un error de memoria dentro de PDFium termina con el proceso del motor, y la ventana dice lo mismo.
 - **Hay topes** para los enlaces y las letras de una página, las firmas y lo que pesan, los resultados de una búsqueda y lo que se copia de una vez. Ninguno se nota en un documento de verdad. Al pasarlos se dice: la búsqueda muestra «200000+», y una copia incompleta no reemplaza lo que había en el portapapeles.
 - **Los dibujos no necesitan un tope propio:** se dibuja solo lo que entra en la ventana y un poco alrededor, sin importar el zoom ni el tamaño de la página.
 - **Se imprime lo que se leyó.** Si el archivo cambió desde que se abrió, no sale nada y se explica. Para firmar ya era así.
