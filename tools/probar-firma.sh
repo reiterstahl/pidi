@@ -16,4 +16,4 @@ pdfium=$(find terceros -name libpdfium.so | head -1)
 docker run --rm --init --network none --memory=1g --cpus="$(nucleos 2)" --user "$(id -u):$(id -g)" -v "$PWD:/src" -w /src \
   -e PIDI_PRUEBA_MODULO="$modulo" -e PIDI_PRUEBA_PDFIUM="/src/$pdfium" pidi-firmas \
   bash -c '/venv/bin/python tools/autoridad.py "$1" -- bash -c "$2 --test-threads=1 && $3 --test-threads=1" && /venv/bin/python tools/validar-firmados.py "$1" "$1/firmados"' \
-  _ "$mesa" "$tarjeta" "$telefono"
+  _ "/src/$mesa" "$tarjeta" "$telefono"

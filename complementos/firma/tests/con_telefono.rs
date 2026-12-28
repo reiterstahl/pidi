@@ -55,7 +55,7 @@ fn esperar(s: &Solicitud, destino: &Path) -> Result<Option<Persona>, Fallo> {
 }
 
 fn probar(ruta: &Path) -> Result<PathBuf, Fallo> {
-    let (d, destino) = (Documento::leer(ruta, None)?, destino_para(ruta));
+    let (d, destino) = (Documento::leer(ruta, None, "")?, destino_para(ruta));
     admite(&d)?;
     let s = preparar(&d, &andrea(), &cual(DISENO), SITIO, &destino)?;
     assert!(s.enviar());
@@ -105,7 +105,7 @@ fn no_guarda_lo_que_no_corresponde() {
 
     // Todavía no contesta. Mientras tanto se puede señalar un archivo, pero tiene que ser el que es.
     m.modo("gaudi espera");
-    let (d, destino) = (Documento::leer(&ruta, None).unwrap(), destino_para(&ruta));
+    let (d, destino) = (Documento::leer(&ruta, None, "").unwrap(), destino_para(&ruta));
     let s = preparar(&d, &andrea(), &cual(DISENO), SITIO, &destino).unwrap();
     assert_eq!(s.revisar(None, &destino), Ok(None));
     assert_eq!(s.revisar(Some(s.archivo()), &destino), Err(Fallo::SinFirma));
@@ -126,7 +126,7 @@ fn no_guarda_lo_que_no_corresponde() {
     fs::write(m.0.join("gaudi/cerrado"), b"").unwrap();
     let otro = m.copia("factura.pdf", "tel-cerrado.pdf");
     let s = preparar(
-        &Documento::leer(&otro, None).unwrap(),
+        &Documento::leer(&otro, None, "").unwrap(),
         &andrea(),
         &cual(DISENO),
         SITIO,
@@ -143,7 +143,7 @@ fn no_guarda_lo_que_no_corresponde() {
 #[test]
 fn dibuja_el_aviso_del_telefono() {
     let Some(m) = Mesa::nueva() else { return };
-    let d = Documento::leer(&m.copia("factura.pdf", "tel-aviso.pdf"), None).unwrap();
+    let d = Documento::leer(&m.copia("factura.pdf", "tel-aviso.pdf"), None, "").unwrap();
     let pdfium = std::env::var("PIDI_PRUEBA_PDFIUM").unwrap();
     let (medidas, a) =
         Aviso::con_telefono(&d, &andrea()).dibujar(Path::new(&pdfium), DISENO).unwrap();

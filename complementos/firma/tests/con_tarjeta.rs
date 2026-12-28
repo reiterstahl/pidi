@@ -44,7 +44,7 @@ impl Mesa {
 }
 
 fn probar(ruta: &Path, pin: &str) -> Result<PathBuf, Fallo> {
-    let (d, l) = (Documento::leer(ruta, None)?, leer_tarjeta()?);
+    let (d, l) = (Documento::leer(ruta, None, "")?, leer_tarjeta()?);
     let destino = destino_para(ruta);
     firmar(&d, &l, pin, &cual(DISENO), SITIO, &destino, &|_| ()).map(|()| destino)
 }
@@ -57,10 +57,12 @@ fn firma_y_no_toca_el_original() {
         ("largo.pdf", "largo.pdf"),
         ("formulario.pdf", "formulario.pdf"),
         ("firmas/valida.pdf", "previa.pdf"),
+        ("protegido.pdf", "protegido.pdf"),
     ] {
+        let clave = if muestra == "protegido.pdf" { "pidi" } else { "" };
         let ruta = m.copia(muestra, nombre);
         let antes = fs::read(&ruta).unwrap();
-        let (d, l) = (Documento::leer(&ruta, None).unwrap(), leer_tarjeta().unwrap());
+        let (d, l) = (Documento::leer(&ruta, None, clave).unwrap(), leer_tarjeta().unwrap());
         assert_eq!(l.persona.nombre.to_uppercase(), "ANDREA MUÑOZ VEGA");
         assert_eq!(l.pin, Intentos::Todos);
         let (pasos, destino) = (RefCell::new(vec![]), destino_para(&ruta));
@@ -104,7 +106,7 @@ fn si_no_se_puede_no_gasta_el_pin() {
     m.modo("");
 
     // Se cambia la tarjeta después de mostrar a nombre de quién se firma.
-    let (d, l) = (Documento::leer(&ruta, None).unwrap(), leer_tarjeta().unwrap());
+    let (d, l) = (Documento::leer(&ruta, None, "").unwrap(), leer_tarjeta().unwrap());
     let (crt, guardado) = (m.0.join("tarjeta/firma.crt"), m.0.join("tarjeta/guardado.crt"));
     fs::copy(&crt, &guardado).unwrap();
     fs::copy(m.0.join("tarjeta/vecina.crt"), &crt).unwrap();
@@ -139,7 +141,7 @@ fn si_no_se_puede_no_gasta_el_pin() {
 fn dibuja_el_aviso() {
     let Some(m) = Mesa::nueva() else { return };
     let ruta = m.copia("factura.pdf", "aviso.pdf");
-    let (d, l) = (Documento::leer(&ruta, None).unwrap(), leer_tarjeta().unwrap());
+    let (d, l) = (Documento::leer(&ruta, None, "").unwrap(), leer_tarjeta().unwrap());
     let pdfium = std::env::var("PIDI_PRUEBA_PDFIUM").unwrap();
     let aviso = Aviso::con_tarjeta(&d, &l);
     let (medidas, a) = aviso.dibujar(Path::new(&pdfium), DISENO).unwrap();
@@ -171,7 +173,7 @@ fn firma_con_cualquier_diseno() {
     let l = leer_tarjeta().unwrap();
     for n in 0..disenos::CUANTOS {
         let ruta = m.copia("factura.pdf", &format!("diseno-{}.pdf", disenos::clave(n)));
-        let d = Documento::leer(&ruta, None).unwrap();
+        let d = Documento::leer(&ruta, None, "").unwrap();
         firmar(&d, &l, "123456", &cual(n), SITIO, &destino_para(&ruta), &|_| ()).unwrap();
     }
 }
