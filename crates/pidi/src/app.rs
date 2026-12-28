@@ -11,6 +11,7 @@ use crate::ventana::T_ESPERA;
 use crate::{disenos, panel_firma};
 use pidi_nucleo::complemento::{Edicion, Medio};
 use pidi_nucleo::firmas::{Dictamen, Estado as Firma};
+use pidi_nucleo::marca;
 use pidi_nucleo::vista::{
     self, Ajuste, Area, Disposicion, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes,
 };
@@ -159,6 +160,10 @@ pub struct App {
     pendiente: f32,
     destino: Option<usize>,
     reloj: Instant,
+    /// Desde cuándo se ve el logo, si Pidi se abrió sin un documento.
+    bienvenida: Option<Instant>,
+    /// El logo se está moviendo.
+    llegando: bool,
 }
 
 /// El mapa va de la barra para abajo.
@@ -216,6 +221,8 @@ impl App {
             pendiente: 0.0,
             destino: None,
             reloj: Instant::now(),
+            bienvenida: None,
+            llegando: false,
         };
         if let Some((ruta, turno)) = abierto {
             app.empezar(ruta.into(), turno);
@@ -360,7 +367,51 @@ impl App {
     }
 
     pub fn dar_bienvenida(&mut self) {
-        self.avisar(Some(textos::bienvenida()));
+        self.bienvenida = Some(Instant::now());
+        self.llegando = preferencias::con_animaciones();
+        self.decir(Some(("", textos::bienvenida())));
+    }
+
+    /// La ventana recién se ve: el logo empieza ahora, para que no se pierda el comienzo.
+    pub fn empezar_logo(&mut self) {
+        self.bienvenida = self.bienvenida.map(|_| Instant::now());
+    }
+
+    /// Todavía no se eligió ningún documento.
+    pub fn en_bienvenida(&self) -> bool {
+        self.bienvenida.is_some() && self.doc.is_none()
+    }
+
+    /// Dónde va el logo, con las medidas de Zas, y sus píxeles por unidad del dibujo.
+    fn lugar_del_logo(&self) -> Option<(RECT, f64)> {
+        self.bienvenida?;
+        let (ancho, alto) = (self.area.ancho as f64, self.area.alto as f64);
+        let [x, y, w, h] = marca::CAJA;
+        let k = self.area.ppp as f64 / 96.0;
+        let escala = ((380.0 * k).min(ancho * 0.6) / w).min(alto * 0.6 / h);
+        let left = (ancho / 2.0 - marca::LETRAS.0 / 2.0 * escala + x * escala).round() as i32;
+        let top = (alto * 0.44 - marca::LETRAS.1 / 2.0 * escala + y * escala).round() as i32;
+        let (w, h) = marca::medidas(escala);
+        let top = top + self.arriba();
+        Some((RECT { left, top, right: left + w as i32, bottom: top + h as i32 }, escala))
+    }
+
+    fn pintar_logo(&self, dc: HDC) -> Option<RECT> {
+        let (r, escala) = self.lugar_del_logo()?;
+        let t = tema::actual();
+        let paso = self.bienvenida.filter(|_| self.llegando);
+        let pose = paso.and_then(|d| marca::pose(d.elapsed().as_secs_f64()));
+        let [red, green, blue, _] = t.fondo.0.to_le_bytes();
+        let pose = pose.unwrap_or(marca::Pose::QUIETA);
+        let pixeles = marca::dibujar(&pose, escala, t.oscuro, [red, green, blue]);
+        let (w, h) = (r.right - r.left, r.bottom - r.top);
+        let info = informar(w as usize, h as usize);
+        let (de, x, y) = (pixeles.as_ptr().cast(), r.left, r.top);
+        unsafe {
+            let (w, h) = (w as u32, h as u32);
+            SetDIBitsToDevice(dc, x, y, w, h, 0, 0, 0, h, de, &info, DIB_RGB_COLORS);
+        }
+        Some(r)
     }
 
     fn titular(&self, nombre: &str) {
@@ -440,7 +491,9 @@ impl App {
             barra::colocar_franja(self.hwnd, ancho, ppp);
             self.colocar_paneles();
         }
-        barra::colocar_aviso(self.hwnd, ancho, self.libre.alto as i32 + barra::alto(ppp), ppp);
+        let alto = self.libre.alto as i32 + barra::alto(ppp);
+        let bajo_el_logo = self.lugar_del_logo().map(|l| l.0.bottom + 34 * ppp as i32 / 96);
+        barra::colocar_aviso(self.hwnd, ancho, alto, bajo_el_logo, ppp);
     }
 
     /// La ventana cambió de tamaño o de pantalla, o está por hacerlo.
@@ -695,6 +748,11 @@ impl App {
     }
 
     fn avisar(&mut self, aviso: Option<(&str, &str)>) {
+        (self.bienvenida, self.llegando) = (None, false);
+        self.decir(aviso);
+    }
+
+    fn decir(&mut self, aviso: Option<(&str, &str)>) {
         barra::avisar(self.hwnd, aviso);
         if aviso.is_some() {
             self.acomodar();
@@ -934,15 +992,27 @@ impl App {
     }
 
     pub fn en_movimiento(&self) -> bool {
-        self.pendiente != 0.0
+        self.pendiente != 0.0 || self.llegando
     }
 
     pub fn frenar(&mut self) {
         (self.pendiente, self.destino) = (0.0, None);
     }
 
-    /// Un cuadro más del deslizamiento: rápido al principio y suave al llegar.
+    /// Un cuadro más de lo que se esté moviendo.
     pub fn avanzar(&mut self) {
+        if let Some((r, _)) = self.lugar_del_logo().filter(|_| self.llegando) {
+            let desde = self.bienvenida.map_or(f64::MAX, |d| d.elapsed().as_secs_f64());
+            self.llegando = marca::pose(desde).is_some();
+            unsafe { _ = InvalidateRect(Some(self.hwnd), Some(&r), false) };
+        }
+        if self.pendiente != 0.0 {
+            self.avanzar_pagina();
+        }
+    }
+
+    /// Rápido al principio y suave al llegar.
+    fn avanzar_pagina(&mut self) {
         let dt = self.reloj.elapsed().as_secs_f32().min(0.05);
         self.reloj = Instant::now();
         let paso = self.pendiente * (1.0 - (-dt / FRENADO).exp());
@@ -1104,6 +1174,9 @@ impl App {
                 _ = DeleteObject(papel.into());
             }
             if let Some(r) = barra::pintar_marco_clave(dc, self.hwnd, self.area.ppp) {
+                ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
+            }
+            if let Some(r) = self.pintar_logo(dc) {
                 ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
             }
             let todo =

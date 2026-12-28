@@ -247,6 +247,8 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Default reader
 - [x] Following links
 - [x] Signing with Costa Rica's digital signature, as an add-on
+- [ ] Signing password-protected PDFs
+- [ ] Your own signature design
 - [ ] Copying text with its formatting
 - [ ] macOS version
 

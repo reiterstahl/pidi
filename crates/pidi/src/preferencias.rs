@@ -65,7 +65,7 @@ pub fn medio_de_firma() -> Medio {
 }
 
 /// «Efectos de animación», en la configuración de Windows.
-fn con_animaciones() -> bool {
+pub fn con_animaciones() -> bool {
     let mut si = BOOL::from(true);
     unsafe {
         let valor = Some((&raw mut si).cast());

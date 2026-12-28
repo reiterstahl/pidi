@@ -90,12 +90,9 @@ pub fn pagina_version() -> &'static str {
     )
 }
 
-pub fn bienvenida() -> (&'static str, &'static str) {
-    let que = segun(
-        "Abrí un PDF con Ctrl+O o arrastralo hasta aquí.",
-        "Open a PDF with Ctrl+O, or drag it here.",
-    );
-    ("Pidi", que)
+/// Va debajo del logo. La misma frase que Zas.
+pub fn bienvenida() -> &'static str {
+    segun("Soltá un PDF acá, o hacé clic para elegirlo", "Drop a PDF here, or click to choose one")
 }
 
 /// En el orden del menú.
