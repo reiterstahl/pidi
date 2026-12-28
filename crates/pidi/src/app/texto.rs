@@ -401,10 +401,11 @@ impl App {
             Some(b) if !b.que.trim().is_empty() => match (b.actual, b.fin) {
                 (Some((p, i)), _) => {
                     let antes: usize = b.hallados.range(..p).map(|(_, v)| v.len()).sum();
-                    textos::hallazgo(antes + i + 1, b.total)
+                    let mas = b.fin.is_some_and(|f| !f.entera);
+                    textos::hallazgo(antes + i + 1, b.total, mas)
                 }
                 (None, None) => textos::buscando().into(),
-                (None, Some(Fin { hay_texto: true })) => textos::sin_resultados().into(),
+                (None, Some(Fin { hay_texto: true, .. })) => textos::sin_resultados().into(),
                 (None, Some(_)) => textos::sin_texto().into(),
             },
             _ => String::new(),

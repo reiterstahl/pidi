@@ -145,6 +145,19 @@ Pendiente: copiar con formato. Hoy va solo el texto. Rolando lo notó al probar 
 - Quedan solo en memoria mientras el documento está abierto: PDFium las necesita otra vez si aparece una fuente poco común, y al imprimir, que abre el archivo aparte.
 - Copiar e imprimir respetan los permisos del autor. Quien entra con la contraseña del autor los tiene todos.
 
+## Documentos hechos para molestar
+
+Un PDF puede decir cualquier cosa: páginas de kilómetros, millones de enlaces, miles de páginas con el mismo texto. La regla es responder siempre y poder abrir otro después. Lo prueba `nucleo/tests/hostiles.rs`.
+
+- **Las medidas se revisan en un solo lugar** (`vista::medida`): lo que no es un número o pasa de 300 metros se recorta. Hasta la 1.1.0, una página absurda desbordaba las cuentas y dejaba a Pidi esperando para siempre.
+- **Si el hilo de PDFium se cae, se empieza de nuevo** y se dice que ese documento está dañado. Cubre los errores de Pidi. Uno de memoria dentro de PDFium todavía se lleva el programa entero: para eso hay que separarlo en otro proceso.
+- **Hay topes** para los enlaces y las letras de una página, las firmas y lo que pesan, los resultados de una búsqueda y lo que se copia de una vez. Ninguno se nota en un documento de verdad. Al pasarlos se dice: la búsqueda muestra «200000+», y una copia incompleta no reemplaza lo que había en el portapapeles.
+- **Los dibujos no necesitan un tope propio:** se dibuja solo lo que entra en la ventana y un poco alrededor, sin importar el zoom ni el tamaño de la página.
+- **Se imprime lo que se leyó.** Si el archivo cambió desde que se abrió, no sale nada y se explica. Para firmar ya era así.
+- **Una dirección tiene que decir a dónde va.** No se abren las que esconden el servidor detrás de un usuario (`https://mibanco.com@otro.com`), las que llevan letras invisibles o que dan vuelta el texto, ni un correo que pida adjuntar un archivo.
+- **No se pregunta antes de abrir un enlace.** Pidi ya muestra a dónde lleva, solo lo abre un clic, y preguntar siempre enseña a decir que sí sin leer.
+- **No se bloquea el archivo mientras se lee.** Impediría guardarlo a quien lo está editando en otro programa.
+
 ## Idioma
 
 El de Windows: español si está en español, y si no, inglés. Sin opción en el menú. En español trata de vos, como se habla en Costa Rica (Rolando, 27/12/2026); hasta la 1.1.0 trataba de tú. En lo que se pide que no se haga queda la forma común: «No saques la tarjeta». `--idioma es|en` existe para las pruebas.

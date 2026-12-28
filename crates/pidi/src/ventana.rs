@@ -13,7 +13,7 @@ use pidi_nucleo::complemento::{Medio, Noticia};
 use pidi_nucleo::firmas::Dictamen;
 use pidi_nucleo::texto::Destino;
 use pidi_nucleo::tiempos::{self, marcar};
-use pidi_nucleo::{Respuesta, Trabajador};
+use pidi_nucleo::{Respuesta, Salida, Trabajador};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -70,8 +70,9 @@ thread_local! {
     /// De qué punto de la pantalla sale la página, si se quiere el efecto.
     static EFECTO: Cell<Option<POINT>> = const { Cell::new(None) };
     /// Lo que llegó para copiar.
-    static COPIADO: RefCell<Option<String>> = const { RefCell::new(None) };
-    static FALLO_IMPRESION: Cell<bool> = const { Cell::new(false) };
+    static COPIADO: RefCell<Option<Option<String>>> = const { RefCell::new(None) };
+    /// Cómo salió la última impresión, si no salió bien.
+    static FALLO_IMPRESION: Cell<Option<Salida>> = const { Cell::new(None) };
     static VISIBLE: Cell<bool> = const { Cell::new(false) };
     /// Ya está en la pantalla, pero el compositor la tiene tapada.
     static LISTA: Cell<bool> = const { Cell::new(false) };
@@ -531,7 +532,10 @@ fn recibir(hwnd: HWND) {
         }
     }
     if let Some(texto) = COPIADO.take() {
-        dejar_copiado(hwnd, &texto);
+        match texto {
+            Some(texto) => dejar_copiado(hwnd, &texto),
+            None => decir(hwnd, textos::demasiado_para_copiar()),
+        }
         if CERRAR_AL_COPIAR.get() {
             unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
         }
@@ -539,8 +543,10 @@ fn recibir(hwnd: HWND) {
     if let Some(ruta) = FIRMADO.take() {
         con_app(|a| a.abrir_copia(ruta));
     }
-    if FALLO_IMPRESION.replace(false) {
-        decir(hwnd, textos::no_se_imprimio());
+    match FALLO_IMPRESION.take() {
+        Some(Salida::Cambio) => decir(hwnd, textos::cambio_al_imprimir()),
+        Some(_) => decir(hwnd, textos::no_se_imprimio()),
+        None => {}
     }
 }
 
@@ -562,9 +568,9 @@ fn atender(a: Aviso) -> bool {
             }
             false
         }
-        Aviso::Motor(Respuesta::Impresa { bien }) => {
-            if !bien {
-                FALLO_IMPRESION.set(true);
+        Aviso::Motor(Respuesta::Impresa { como }) => {
+            if como != Salida::Bien {
+                FALLO_IMPRESION.set(Some(como));
             }
             false
         }

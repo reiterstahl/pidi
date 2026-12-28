@@ -129,8 +129,9 @@ impl Impresora for EnWindows {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use pidi_nucleo::complemento::Edicion;
     use pidi_nucleo::vista::{Ajuste, Area, Posicion, Puesto, encuadrar};
-    use pidi_nucleo::{Apertura, Impresion, Mapa, Motor, Respuesta, Trabajador};
+    use pidi_nucleo::{Apertura, Impresion, Mapa, Motor, Respuesta, Salida, Trabajador};
     use std::path::{Path, PathBuf};
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
@@ -209,17 +210,16 @@ mod pruebas {
                 CreateDCW(w!("WINSPOOL"), w!("Microsoft Print to PDF"), PCWSTR::null(), None)
             };
             let impresora = EnWindows::empezar(dc, nombre, salida.to_str()).unwrap();
+            let ruta = raiz().join(format!("muestras/{nombre}.pdf"));
             t.imprimir(Impresion {
-                documento: Apertura {
-                    ruta: raiz().join(format!("muestras/{nombre}.pdf")),
-                    clave: clave.map(Into::into),
-                },
+                edicion: Edicion::de(&ruta.metadata().unwrap()),
+                documento: Apertura { ruta, clave: clave.map(Into::into) },
                 paginas: paginas.clone(),
                 impresora: Box::new(impresora),
             });
         }
         t.esperar_impresiones();
-        let bien = rx.try_iter().filter(|r| matches!(r, Respuesta::Impresa { bien: true }));
+        let bien = rx.try_iter().filter(|r| matches!(r, Respuesta::Impresa { como: Salida::Bien }));
         assert_eq!(bien.count(), casos.len());
         drop(t); // PDFium va de a uno por proceso
         let m = Motor::cargar(&pdfium()).unwrap();

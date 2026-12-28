@@ -177,6 +177,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Bursts | Dozens of page and document changes in a row: the last one always wins | Pass |
 | Fonts | With and without the Windows font list, pages come out identical, pixel by pixel | Pass under Wine |
 | Signatures | Sixteen documents: valid, long-term, altered, forged, with additions, expired, revoked, and from an unknown authority | Pass on Windows Server |
+| Hostile documents | Absurd page sizes, hundreds of thousands of links, thousands of pages sharing the same text, a file that changes before printing: Pidi always answers, and opens the next one | Pass |
 | Disguised changes | More than twenty ways to change a signed document and pass it off as a timestamp: none turns green | Pass |
 | Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass on Windows Server. Updating the list of authorities still has to be tested |
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, searches, selects and copies, types passwords, recovers from errors, changes the page layout, drags, uses only the keyboard | Pass |
