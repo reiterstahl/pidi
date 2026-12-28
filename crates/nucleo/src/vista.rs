@@ -380,7 +380,7 @@ pub fn faltantes(d: &Disposicion, area: Area, tengo: &[Pieza]) -> (Vec<Pieza>, V
 }
 
 /// Lo que hay que saber del papel, en puntos de la impresora.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Papel {
     pub ancho: i32,
     pub alto: i32,
@@ -398,7 +398,7 @@ pub fn en_papel((w, h): (f32, f32), p: Papel) -> ((i32, i32, i32, i32), i32) {
     let (w, h) = (medida(w) * p.ppp.0 as f32 / 72.0, medida(h) * p.ppp.1 as f32 / 72.0);
     let (ux, uy, uw, uh) = p.util;
     let k = (uw as f32 / w).min(uh as f32 / h).min(1.0);
-    let (w, h) = ((w * k).round() as i32, (h * k).round() as i32);
+    let (w, h) = ((w * k).round().max(1.0) as i32, (h * k).round().max(1.0) as i32);
     let x = ((p.ancho - w) / 2 - ux).clamp(0, (uw - w).max(0));
     let y = ((p.alto - h) / 2 - uy).clamp(0, (uh - h).max(0));
     ((x, y, w, h), giro)

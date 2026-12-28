@@ -4,6 +4,7 @@ use crate::archivo::{Lector, pedir};
 use crate::complemento::Edicion;
 use crate::firmas::Firma;
 use crate::fuentes;
+use crate::papel::{self, Dibujo};
 use crate::pdfium::*;
 use crate::texto::{Caja, Destino, Enlace, Letra, Texto, signo};
 use crate::tiempos::{marcar, marcar_en};
@@ -478,46 +479,51 @@ impl Documento {
         }
     }
 
-    /// Imprime una página en ese rectángulo del papel, con ese giro en cuartos de vuelta.
+    /// Una hoja para la impresora, de ese tamaño y con ese giro en cuartos de vuelta.
     ///
-    /// # Safety
-    /// `dc` tiene que ser el de una impresora, con una página empezada.
-    #[cfg(windows)]
-    pub unsafe fn imprimir(
+    /// Cambia la página: después de esto ya no sirve para mostrar un formulario.
+    pub fn para_papel(
         &mut self,
         numero: usize,
-        dc: Puntero,
-        (x, y, ancho, alto): (i32, i32, i32, i32),
+        (ancho, alto): (i32, i32),
         giro: i32,
-    ) -> Result<(), Fallo> {
+    ) -> Result<Dibujo, Fallo> {
+        if ancho < 1 || alto < 1 {
+            return Err(Fallo::Pagina(numero));
+        }
         self.hoja(numero)?;
-        let puntero = self.abiertas.last().unwrap().puntero;
-        // `FPDF_RenderPage` no conoce los campos de formulario: primero se funden con la página, en
+        // Al imprimir, PDFium no dibuja los campos de formulario: primero se funden con la página, en
         // memoria. Para verlos hay que volver a abrirla.
         const PARA_IMPRIMIR: c_int = 1;
         const FUNDIDA: c_int = 1;
+        let puntero = self.abiertas.last().unwrap().puntero;
         if unsafe { (self.biblioteca.api.FPDFPage_Flatten)(puntero, PARA_IMPRIMIR) } == FUNDIDA {
             self.soltar_paginas(0);
             self.hoja(numero)?;
         }
         let puntero = self.abiertas.last().unwrap().puntero;
-        let modo = DIBUJAR_ANOTACIONES | DIBUJAR_PARA_IMPRIMIR;
         let api = &self.biblioteca.api;
-        let r = unsafe { (api.FPDF_RenderPage)(dc, puntero, x, y, ancho, alto, giro, modo) };
-        if r != 0 { Ok(()) } else { Err(Fallo::Pagina(numero)) }
-    }
-
-    /// # Safety
-    /// Ninguna: en este sistema todavía no se imprime.
-    #[cfg(not(windows))]
-    pub unsafe fn imprimir(
-        &mut self,
-        numero: usize,
-        _: Puntero,
-        _: (i32, i32, i32, i32),
-        _: i32,
-    ) -> Result<(), Fallo> {
-        Err(Fallo::Pagina(numero))
+        let entera = (ancho, alto);
+        let liviana = papel::reducir(entera, papel::PIXELES_DE_HOJA);
+        #[cfg(windows)]
+        for medida in [entera, liviana] {
+            // Con transparencias, PDFium arma la hoja entera como una imagen: que entre en memoria.
+            // SAFETY: la página está abierta.
+            let pesada =
+                medida != liviana && unsafe { (api.FPDFPage_HasTransparency)(puntero) != 0 };
+            if pesada {
+                continue;
+            }
+            let trazos = unsafe { crate::meta::dibujar(api, puntero, medida, giro) };
+            if let Some(b) = trazos.filter(|b| b.len() <= papel::PESO_DE_HOJA)
+                && let Ok(d) = Dibujo::de_trazos(medida.0, medida.1, b)
+            {
+                return Ok(d);
+            }
+        }
+        // SAFETY: igual que arriba.
+        let mapa = unsafe { en_puntos(api, puntero, liviana, giro) };
+        mapa.map(Dibujo::de_puntos).ok_or(Fallo::Pagina(numero))
     }
 
     /// Deja abiertas solo las más nuevas.
@@ -538,6 +544,36 @@ impl Documento {
 impl Drop for Documento {
     fn drop(&mut self) {
         self.desconectar();
+    }
+}
+
+/// # Safety
+/// `pagina` tiene que estar abierta.
+unsafe fn en_puntos(
+    api: &Api,
+    pagina: Puntero,
+    (ancho, alto): (i32, i32),
+    giro: c_int,
+) -> Option<Mapa> {
+    let (w, h) = (ancho as usize, alto as usize);
+    let mut m = Mapa { x: 0, y: 0, ancho: w, alto: h, pixeles: vec![0xFF; w * h * 4] };
+    let modo = DIBUJAR_ANOTACIONES | DIBUJAR_PARA_IMPRIMIR;
+    // SAFETY: `pixeles` mide `ancho * 4 * alto` y vive más que el mapa de PDFium.
+    unsafe {
+        let pixeles = m.pixeles.as_mut_ptr().cast();
+        let destino = (api.FPDFBitmap_CreateEx)(ancho, alto, MAPA_BGRX, pixeles, ancho * 4);
+        if destino.is_null() {
+            return None;
+        }
+        let nunca: &dyn Fn() -> bool = &|| false;
+        let quien = (&raw const nunca).cast_mut().cast::<c_void>();
+        let mut pausa = Pausa { version: 1, conviene, quien };
+        let estado = (api.FPDF_RenderPageBitmap_Start)(
+            destino, pagina, 0, 0, ancho, alto, giro, modo, &mut pausa,
+        );
+        (api.FPDF_RenderPage_Close)(pagina);
+        (api.FPDFBitmap_Destroy)(destino);
+        (estado == DIBUJO_LISTO).then_some(m)
     }
 }
 

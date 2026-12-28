@@ -168,8 +168,7 @@ These are design choices. How much each one helps still has to be measured.
 - If the author doesn't allow copying or printing, Pidi respects it.
 - Its optional timing log never includes the path or the contents of a document.
 - PDFium works in a separate process, [sandboxed by Windows](docs/decisiones.md#pdfium-trabaja-encerrado): even if a document tricks it, it can't read your files, reach the network or start programs. Each document gets its own.
-
-When printing, PDFium still works inside the window, because the printer can't be reached from the sandbox.
+- Printing works the same way: a sandboxed process draws each page, and Pidi checks every stroke before passing it to the printer.
 
 ## How we test it
 
@@ -184,7 +183,7 @@ When printing, PDFium still works inside the window, because the printer can't b
 | Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass on Windows Server. Updating the list of authorities still has to be tested |
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, searches, selects and copies, types passwords, recovers from errors, changes the page layout, drags, uses only the keyboard | Pass |
 | Text | Letters are where you see them, on rotated pages too. Searches 800 pages without delaying reading, and copies the whole document | Pass |
-| Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, a document with a password, and pages of different sizes and rotations | Pass on Windows Server. Also tried on paper |
+| Printing | Compares sixteen pages with the screen: invoice, scan, form, password, several sizes, dashed lines, transparency, clipping, gradients. Also really prints to a PDF | Pass on Windows Server. On paper, tried up to 1.2.0 |
 | Flicker | Records every frame on screen while opening: none half drawn | Pass over 54 openings on Windows 11. On Windows Server with no graphics card, about 6 in 100 show one, the same as 0.3.1 |
 | Smooth movement | Measures how often a frame comes out while the wheel turns, at 4K and 240 Hz | Median of 4.2 ms, one for every screen frame |
 | Signing | With a made-up card and a made-up GAUDI: the twelve designs, a wrong PIN, cancelling, signing twice, and documents with a password. Another program, pyHanko, validates the result | Pass on Linux, under Wine and on Windows Server. Also tried with a real card and a real phone |

@@ -123,7 +123,7 @@ unsafe fn archivo(numero: usize) -> File {
     unsafe { File::from_raw_handle(numero as _) }
 }
 
-pub fn pdfium() -> PathBuf {
+fn pdfium() -> PathBuf {
     std::env::current_exe().unwrap_or_default().with_file_name("pdfium.dll")
 }
 

@@ -139,6 +139,19 @@ try {
   Stop-Process -Id $motor.ProcessId -Force; Start-Sleep -Milliseconds 500; Foto 3-sin-motor
   Exige (-not $p.HasExited -and (Magenta) -eq 0) 'si el motor se cae, Pidi lo dice y sigue'; Cierra
   Exige (-not (Get-Process pidi -ErrorAction SilentlyContinue)) 'al cerrar no queda ningún motor'
+  # Imprime como una persona. Solo en un equipo de prueba: cambia la impresora predeterminada.
+  if ($Entero) {
+    Add-Type -AssemblyName System.Windows.Forms; $impreso = "$salida\impreso.pdf"
+    Get-CimInstance Win32_Printer -Filter "Name='Microsoft Print to PDF'" | Invoke-CimMethod -MethodName SetDefaultPrinter | Out-Null
+    Abre "$muestras\factura.pdf"; $ventana = $p; [W]::keybd_event(0x50, 0, 0, 0); [W]::keybd_event(0x50, 0, 2, 0); Start-Sleep 3
+    [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3; [Windows.Forms.SendKeys]::SendWait("$impreso{ENTER}")
+    foreach ($i in 1..40) { if ((Test-Path $impreso) -and (Get-Item $impreso).Length -gt 0) { break }; Start-Sleep -Milliseconds 250 }
+    $ventana.Refresh(); $cargadas = @($ventana.Modules | ForEach-Object { $_.ModuleName })
+    Exige ($cargadas.Count -gt 5 -and $cargadas -notcontains 'pdfium.dll') "la ventana nunca carga PDFium ($($cargadas.Count) bibliotecas)"
+    Start-Sleep 1; Exige (@(Get-CimInstance Win32_Process -Filter "Name='pidi.exe' AND ParentProcessId=$($ventana.Id)").Count -eq 1) 'el motor que imprimió ya no está'
+    Exige ((Magenta) -gt 50) 'sigue abierta después de imprimir'; Cierra
+    Abre $impreso; Foto 3-impreso; Exige ((Magenta) -gt 50) 'lo impreso se ve'; Cierra
+  }
   Abre "$muestras\largo.pdf"; Tecla 0x27; Exige ((Magenta) -eq 0) 'página siguiente'
   Tecla 0x47 -Ctrl
   foreach ($k in 0x38, 0x30, 0x30) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0) }

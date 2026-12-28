@@ -8,7 +8,7 @@ use crate::firmas::Firma;
 use crate::motor::Fallo;
 use crate::texto::{Caja, Destino, Enlace, Letra, Lugar};
 use crate::trabajador::{Fin, Pedido};
-use crate::vista::{Ajuste, Area, Encuadre, Pieza, Posicion, Presentacion};
+use crate::vista::{Ajuste, Area, Encuadre, Papel, Pieza, Posicion, Presentacion};
 use std::io::{self, Read, Write};
 use std::ops::Range;
 
@@ -21,7 +21,8 @@ pub(crate) enum Orden {
         turno: u64,
         archivo: u64,
         clave: Option<String>,
-        pedido: Pedido,
+        /// Sin él, es para imprimirlo.
+        pedido: Option<Pedido>,
     },
     Pintar {
         turno: u64,
@@ -41,6 +42,10 @@ pub(crate) enum Orden {
     DejarDeBuscar {},
     /// Ya se leyó lo que había en la pizarra.
     Siga {},
+    Hoja {
+        pagina: usize,
+        papel: Papel,
+    },
 }
 
 pub(crate) enum Dicho {
@@ -100,6 +105,15 @@ pub(crate) enum Dicho {
     /// Para `--tiempos`: qué marca y hace cuántos nanosegundos.
     Marcas {
         cuales: Vec<(u8, u64)>,
+    },
+    /// Una página para el papel. Siguen sus trazos, que ocupan eso, o sus píxeles.
+    Hoja {
+        turno: u64,
+        pagina: usize,
+        medida: (f32, f32),
+        ancho: i32,
+        alto: i32,
+        trazos: Option<usize>,
     },
 }
 
@@ -255,6 +269,19 @@ impl<A: Cruza, B: Cruza> Cruza for (A, B) {
     }
 }
 
+impl<A: Cruza, B: Cruza, C: Cruza, D: Cruza> Cruza for (A, B, C, D) {
+    const MINIMO: usize = A::MINIMO + B::MINIMO + C::MINIMO + D::MINIMO;
+    fn poner(&self, b: &mut Vec<u8>) {
+        self.0.poner(b);
+        self.1.poner(b);
+        self.2.poner(b);
+        self.3.poner(b);
+    }
+    fn sacar(r: &mut &[u8]) -> Option<Self> {
+        Some((A::sacar(r)?, B::sacar(r)?, C::sacar(r)?, D::sacar(r)?))
+    }
+}
+
 impl<T: Cruza + PartialOrd> Cruza for Range<T> {
     const MINIMO: usize = 2 * T::MINIMO;
     fn poner(&self, b: &mut Vec<u8>) {
@@ -287,6 +314,7 @@ campos! {
     Fin { hay_texto, entera }
     Caja { x0, y0, x1, y1 }
     Letra { signo, caja }
+    Papel { ancho, alto, util, ppp }
 }
 
 macro_rules! casos {
@@ -330,6 +358,7 @@ casos! {
         4 Buscar { numero numero, que que, desde desde }
         5 DejarDeBuscar {}
         6 Siga {}
+        7 Hoja { pagina pagina, papel papel }
     }
     Dicho {
         0 Cargado { fallo fallo }
@@ -345,6 +374,9 @@ casos! {
         8 Copia { turno turno, texto texto }
         9 Fallo { turno turno, fallo fallo }
         10 Marcas { cuales cuales }
+        11 Hoja {
+            turno turno, pagina pagina, medida medida, ancho ancho, alto alto, trazos trazos
+        }
     }
 }
 
@@ -405,12 +437,18 @@ mod pruebas {
             alrededor: true,
         };
         let clave = Some("Ñandú 東京 1".to_string());
-        let o =
-            Orden::Abrir { turno: 9, archivo: 640, clave: clave.clone(), pedido: pedido.clone() };
-        let Orden::Abrir { turno: 9, archivo: 640, clave: c, pedido: p } = ida_y_vuelta(&o) else {
-            panic!("llegó otra cosa")
-        };
-        assert_eq!((c, p), (clave, pedido));
+        for pedido in [Some(pedido), None] {
+            let (clave, pedido) = (clave.clone(), pedido.clone());
+            let o = Orden::Abrir { turno: 9, archivo: 640, clave, pedido };
+            let Orden::Abrir { turno: 9, archivo: 640, clave: c, pedido: p } = ida_y_vuelta(&o)
+            else {
+                panic!("llegó otra cosa")
+            };
+            let Orden::Abrir { clave, pedido, .. } = o else { unreachable!() };
+            assert_eq!((c, p), (clave, pedido));
+        }
+        let papel = Papel { ancho: 1, alto: -2, util: (3, 4, 5, 6), ppp: (7, 8) };
+        assert_eq!(ida_y_vuelta(&papel), papel);
         for f in [Fallo::Pagina(3), Fallo::Motor("falta".into()), Fallo::Danado] {
             assert_eq!(ida_y_vuelta(&f), f);
         }
@@ -459,7 +497,7 @@ mod pruebas {
                 .map(|_| {
                     x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                     // Sobre todo números chicos, que llegan más adentro.
-                    if x >> 30 == 0 { (x >> 16) as u8 } else { (x >> 16) as u8 % 11 }
+                    if x >> 30 == 0 { (x >> 16) as u8 } else { (x >> 16) as u8 % 12 }
                 })
                 .collect();
             _ = recibir::<Dicho>(&mut &trama(&b)[..]);

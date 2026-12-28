@@ -159,7 +159,7 @@ pub fn ejecutar() {
     let (tx, rx) = mpsc::channel();
     RECIBIDOS.set(Some(rx));
     ENVIAR.set(Some(tx.clone()));
-    let trabajador = Aislado::nuevo(encierro::pdfium(), encierro::crear, move |r| {
+    let trabajador = Aislado::nuevo(encierro::crear, move |r| {
         let Respuesta::Firmas { turno, firmas, archivo, contrasena } = r else {
             return mandar(&tx, Aviso::Motor(r));
         };

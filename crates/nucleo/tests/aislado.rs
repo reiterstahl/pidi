@@ -2,8 +2,12 @@
 //! su encierro se prueban en Windows. Antes: tools/pdfium.sh
 
 use pidi_nucleo::aislado::{Aislado, Encierro, Pizarra, Proceso, servir};
-use pidi_nucleo::vista::{Ajuste, Area, Posicion, Presentacion};
-use pidi_nucleo::{Fallo, Mapa, Pedido, Respuesta, Trabajador};
+use pidi_nucleo::complemento::Edicion;
+use pidi_nucleo::papel::{Dibujo, Marco, Trazo};
+use pidi_nucleo::vista::{Ajuste, Area, Papel, Posicion, Presentacion};
+use pidi_nucleo::{
+    Apertura, Fallo, Impresion, Impresora, Mapa, Pedido, Respuesta, Salida, Trabajador,
+};
 use std::fs::File;
 use std::io::{self, PipeReader, PipeWriter, Read, Write, pipe};
 use std::path::PathBuf;
@@ -101,7 +105,7 @@ fn aislado() -> (Aislado, Receiver<Respuesta>, Arc<AtomicUsize>) {
             servir(lee, escribe, pizarra, pdfium(), move |n| p.tomar(n))
         }))
     };
-    (Aislado::nuevo(pdfium(), otro, move |r| _ = tx.send(r)), rx, creados)
+    (Aislado::nuevo(otro, move |r| _ = tx.send(r)), rx, creados)
 }
 
 fn pedido(pagina: usize) -> Pedido {
@@ -270,7 +274,7 @@ fn un_motor_tomado_no_engana_ni_deja_esperando() {
                 None => servir(lee, escribe, pizarra, pdfium(), move |n| p.tomar(n)),
             }))
         };
-        let t = Aislado::nuevo(pdfium(), otro, move |r| _ = tx.send(r));
+        let t = Aislado::nuevo(otro, move |r| _ = tx.send(r));
         let turno = t.abrir(muestra("factura.pdf"), pedido(0));
         let fallo = hasta(&rx, nombre, |r| match r {
             Respuesta::Fallo { turno: n, fallo } if n == turno => Some(fallo),
@@ -304,7 +308,7 @@ fn uno_que_no_contesta_no_demora_al_siguiente() {
             }
         }))
     };
-    let t = Aislado::nuevo(pdfium(), otro, move |r| _ = tx.send(r));
+    let t = Aislado::nuevo(otro, move |r| _ = tx.send(r));
     t.abrir(muestra("largo.pdf"), pedido(0));
     std::thread::sleep(Duration::from_millis(200));
     let antes = Instant::now();
@@ -324,17 +328,149 @@ fn si_no_se_puede_encerrar_abre_igual() {
                 servir(lee, escribe, pizarra, donde, move |n| p.tomar(n));
             })),
         };
-        let t = Aislado::nuevo(pdfium(), otro, move |r| _ = tx.send(r));
+        let t = Aislado::nuevo(otro, move |r| _ = tx.send(r));
         mapa(&rx, t.abrir(muestra("factura.pdf"), pedido(0)), "sin encierro");
     }
     // Y si no hay forma, lo dice.
     let (tx, rx) = mpsc::channel();
     let nunca = |_| Err(io::Error::other("sin motor"));
-    let t = Aislado::nuevo(pdfium(), nunca, move |r| _ = tx.send(r));
+    let t = Aislado::nuevo(nunca, move |r| _ = tx.send(r));
     let turno = t.abrir(muestra("factura.pdf"), pedido(0));
     let fallo = hasta(&rx, "sin motor", |r| match r {
         Respuesta::Fallo { turno: n, fallo } if n == turno => Some(fallo),
         _ => None,
     });
     assert_eq!(fallo, Fallo::Motor("sin motor".into()));
+}
+
+/// Una impresora que no imprime: anota qué hojas le llegaron, y cómo terminó.
+struct DePapel(mpsc::Sender<Sale>, bool);
+
+#[derive(Debug, PartialEq)]
+enum Sale {
+    /// Dónde, y si trae algo oscuro.
+    Hoja(Marco, bool),
+    Fin(bool),
+}
+
+impl Impresora for DePapel {
+    fn papel(&self) -> Papel {
+        Papel { ancho: 1240, alto: 1754, util: (20, 20, 1200, 1714), ppp: (150, 150) }
+    }
+    fn hoja(&mut self, dibujo: &Dibujo, lugar: Marco) -> bool {
+        assert!(!self.1, "a propósito: tiene que hacer caer al hilo");
+        let mut escrita = false;
+        let entera = dibujo.recorrer(lugar, &mut |t| {
+            escrita |= match t {
+                Trazo::Imagen { que, .. } => que.datos.iter().any(|b| *b < 100),
+                _ => true,
+            }
+        });
+        self.0.send(Sale::Hoja(lugar, escrita)).unwrap();
+        entera
+    }
+    fn cerrar(self: Box<Self>, bien: bool) {
+        _ = self.0.send(Sale::Fin(bien));
+    }
+}
+
+/// Lo que llegó a la impresora, y lo que se le dice a la persona.
+fn imprimir(
+    (t, rx): (&Aislado, &Receiver<Respuesta>),
+    documento: impl Into<Apertura>,
+    edicion: Option<Edicion>,
+    paginas: &[usize],
+    cae: bool,
+) -> (Vec<Sale>, Salida) {
+    let (tx, papel) = mpsc::channel();
+    let documento = documento.into();
+    let edicion = edicion.unwrap_or_else(|| Edicion::de(&documento.ruta.metadata().unwrap()));
+    let impresora = Box::new(DePapel(tx, cae));
+    t.imprimir(Impresion { documento, edicion, paginas: paginas.into(), impresora });
+    t.esperar_impresiones();
+    let como = |r| if let Respuesta::Impresa { como } = r { Some(como) } else { None };
+    (papel.try_iter().collect(), hasta(rx, "imprimir", como))
+}
+
+#[test]
+fn imprime_con_un_motor_aparte() {
+    // Acá los motores comparten el proceso, y PDFium va de a uno: el primero, que es para leer, no lo
+    // carga. Leer mientras se imprime se prueba en Windows.
+    let (tx, rx) = mpsc::channel();
+    let creados = Arc::new(AtomicUsize::new(0));
+    let cuenta = creados.clone();
+    let otro = move |_| {
+        let primero = cuenta.fetch_add(1, Ordering::SeqCst) == 0;
+        Ok(crear(move |mut lee, escribe, pizarra, p| match primero {
+            true => _ = lee.read(&mut [0; 4]),
+            false => servir(lee, escribe, pizarra, pdfium(), move |n| p.tomar(n)),
+        }))
+    };
+    let t = Aislado::nuevo(otro, move |r| _ = tx.send(r));
+    while creados.load(Ordering::SeqCst) == 0 {
+        std::thread::yield_now();
+    }
+    let a = (&t, &rx);
+    let (hojas, como) = imprimir(a, muestra("tamanos.pdf"), None, &[0, 2, 0], false);
+    assert_eq!((hojas.len(), como), (4, Salida::Bien));
+    let escrita = |s: &Sale| matches!(s, Sale::Hoja(m, true) if m.x >= 0 && m.ancho <= 1200);
+    assert!(hojas[..3].iter().all(escrita), "{hojas:?}");
+    assert_eq!((&hojas[0], &hojas[3]), (&hojas[2], &Sale::Fin(true)));
+    let documento = Apertura { ruta: muestra("protegido.pdf"), clave: Some("pidi".into()) };
+    assert_eq!(imprimir(a, documento, None, &[0], false).1, Salida::Bien);
+    // Uno para cada impresión.
+    assert_eq!(creados.load(Ordering::SeqCst), 3);
+
+    let nada = (vec![Sale::Fin(false)], Salida::Mal);
+    assert_eq!(imprimir(a, muestra("protegido.pdf"), None, &[0], false), nada, "sin contraseña");
+    assert_eq!(imprimir(a, muestra("danado.pdf"), None, &[0], false), nada);
+    assert_eq!(imprimir(a, muestra("factura.pdf"), None, &[99], false), nada);
+    let otra = Edicion::de(&muestra("largo.pdf").metadata().unwrap());
+    let cambio = (vec![Sale::Fin(false)], Salida::Cambio);
+    assert_eq!(imprimir(a, muestra("factura.pdf"), Some(otra), &[0], false), cambio);
+    // Si la impresora hace caer al hilo, la siguiente sale igual.
+    assert_eq!(imprimir(a, muestra("factura.pdf"), None, &[0], true), nada);
+    assert_eq!(imprimir(a, muestra("factura.pdf"), None, &[0], false).1, Salida::Bien);
+}
+
+fn hoja(numero: u64, ancho: i32, alto: i32, trazos: Option<u64>) -> Vec<u8> {
+    let medida = [595f32, 842.0].map(f32::to_le_bytes).concat();
+    let lado = [ancho, alto].map(i32::to_le_bytes).concat();
+    let mut b = [&[11][..], &1u64.to_le_bytes(), &numero.to_le_bytes(), &medida, &lado].concat();
+    b.push(trazos.is_some() as u8);
+    trazos.iter().for_each(|n| b.extend(n.to_le_bytes()));
+    trama(&b)
+}
+
+#[test]
+fn un_motor_tomado_no_llega_a_la_impresora() {
+    let casos: Vec<(&str, Vec<u8>)> = vec![
+        ("se va", vec![]),
+        ("basura", vec![9; 5000]),
+        ("otra página", hoja(1, 10, 10, None)),
+        ("más grande que su lugar", hoja(0, 1201, 10, None)),
+        ("medidas negativas", hoja(0, -10, -10, None)),
+        ("nada", hoja(0, 0, 0, None)),
+        ("trazos enormes", hoja(0, 10, 10, Some(u64::MAX))),
+        // La pizarra está en cero, y eso no es un metarchivo.
+        ("trazos que no son", [hoja(0, 10, 10, Some(400)), trozo(400)].concat()),
+        ("sin trazos", hoja(0, 10, 10, Some(0))),
+        ("un trozo de más", [hoja(0, 10, 10, None), trozo(401)].concat()),
+        ("otra cosa", pagina(1, 0, 10, 10)),
+    ];
+    for (nombre, dice) in casos {
+        let (tx, rx) = mpsc::channel();
+        let otro = move |_| {
+            let dice = dice.clone();
+            Ok(crear(move |mut lee, mut escribe, _pizarra, _| {
+                _ = escribe.write_all(&[trama(&CARGADO), abierto(1, 3)].concat());
+                // Espera el pedido, y miente.
+                _ = lee.read(&mut [0; 4]);
+                _ = escribe.write_all(&dice);
+            }))
+        };
+        let t = Aislado::nuevo(otro, move |r| _ = tx.send(r));
+        let sale = imprimir((&t, &rx), muestra("factura.pdf"), None, &[0], false);
+        assert_eq!(sale, (vec![Sale::Fin(false)], Salida::Mal), "{nombre}");
+    }
 }

@@ -31,7 +31,7 @@ Aprobado por Rolando el 28/12/2026, sabiendo que cuesta unos milisegundos al abr
 - **Los píxeles pasan por memoria compartida,** en trozos de hasta 16 MB. Todo lo demás, por tuberías.
 - **Si Windows no deja encerrarlo, trabaja en un proceso aparte sin encierro.** Pasa en Wine. La alternativa era no abrir el documento.
 - **PDFium tiene que poder leerse desde adentro.** En una carpeta de la persona no se puede: la primera vez, Pidi agrega ese permiso a `pdfium.dll` y a ningún otro archivo.
-- **Lo que falta: imprimir.** La impresora no se alcanza desde el encierro, así que al imprimir PDFium se carga en la ventana, como antes. Solo pasa si la persona imprime ese documento.
+- **La ventana no carga PDFium nunca,** tampoco para [imprimir](#presentación-e-impresión).
 
 **Cuánto cuesta.** En Windows Server, 40 aperturas alternadas de la factura: la página queda pintada a los 31,3 ms en vez de 21,9, pero la ventana se destapa a los 36,0 en vez de 36,3, porque la prepara Windows mientras tanto. En otra tanda, 37,9 en vez de 36,5. Crear el proceso son 2 ms y arrancarlo, 10; encerrarlo no agrega nada medible. En una PC con una pantalla más rápida puede notarse más: falta medirlo ahí.
 
@@ -100,7 +100,11 @@ Es el de Zas: 220 ms, desde el cursor, con la ventana apareciendo detrás.
 
 - **Sin ventana de opciones.** Lo único que se elige está en el clic derecho y se guarda en `HKCU\Software\Pidi`.
 - **Una sola disposición para todo** (`vista.rs`): una hoja sola es una fila de una. El hilo de PDFium y la ventana la calculan igual, y solo se piden los pedazos que faltan.
-- **Imprime el hilo de PDFium,** página por página, y lo que se está leyendo va primero. Al cerrar, Pidi desaparece y termina de mandar lo pendiente.
+- **Cada impresión tiene su propio motor encerrado** (`nucleo/src/imprenta.rs`), así que no demora a lo que se está leyendo. Al cerrar, Pidi desaparece y termina de mandar lo pendiente.
+- **Desde el encierro no se llega a la impresora.** El motor dibuja cada hoja en memoria, en un metarchivo de Windows (EMF), y la ventana la repite en la impresora.
+- **Ese metarchivo no lo reproduce Windows.** Es un programa, y uno armado con mala intención atacaría a la ventana. Lo lee `nucleo/src/papel.rs`, en Rust, que conoce solo lo que usa PDFium: caminos, recortes, rellenos, líneas e imágenes. Se revisa entero antes de empezar la hoja, y la ventana dibuja cada cosa por su cuenta.
+- **Lo que no se conoce va como una imagen** de la hoja, a la resolución de la impresora. Pasa con las transparencias: así salen con su color, y no con una trama de puntos como hasta la 1.2.0. Las hojas que necesitarían más de 400 MB se dibujan a la mitad, o menos.
+- **Una hoja que tarda más de cinco minutos se da por perdida.** Si no, un documento hostil podría dejar a Pidi trabajando a escondidas después de cerrarlo.
 - **Los formularios se funden con la página** (`FPDFPage_Flatten`) antes de imprimir: `FPDF_RenderPage` no los dibuja y salían vacíos. Es en memoria, sobre una copia que se abre aparte.
 - **Se respeta el permiso de imprimir** que puso el autor.
 

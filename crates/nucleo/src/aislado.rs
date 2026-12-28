@@ -7,11 +7,13 @@
 //! Cómo se crea y se encierra ese proceso lo sabe cada sistema. Acá está lo que se dicen.
 
 use crate::complemento::Edicion;
+use crate::imprenta::{Imprenta, Impresion};
 use crate::mensajes::{Dicho, Enlaces, Orden, mandar, recibir};
 use crate::motor::{Fallo, Mapa, de_lectura};
+use crate::papel::{Como, Dibujo};
 use crate::texto::{Lugar, Texto};
 use crate::tiempos::{self, marcar_en};
-use crate::trabajador::{Apertura, Impresion, Pedido, Respuesta, Trabajador};
+use crate::trabajador::{Apertura, Pedido, Respuesta, Trabajador};
 use crate::vista::Pieza;
 use std::any::Any;
 use std::fs::File;
@@ -81,10 +83,39 @@ impl Pizarra {
     }
 }
 
-type Avisar = Arc<dyn Fn(Respuesta) + Send + Sync>;
-type Crear = Box<dyn Fn(Encierro) -> io::Result<Proceso> + Send>;
+pub(crate) type Avisar = Arc<dyn Fn(Respuesta) + Send + Sync>;
 
-fn tomar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+/// Cómo se hace un motor, y con qué encierro.
+pub(crate) struct Fabrica {
+    crear: Box<dyn Fn(Encierro) -> io::Result<Proceso> + Send + Sync>,
+    /// En este sistema no se pudo encerrar del todo.
+    parcial: AtomicBool,
+}
+
+impl Fabrica {
+    pub fn encierro(&self) -> Encierro {
+        let parcial = self.parcial.load(Ordering::SeqCst);
+        if parcial { Encierro::Parcial } else { Encierro::Completo }
+    }
+
+    /// De acá en más, solo aparte.
+    fn ceder(&self) {
+        self.parcial.store(true, Ordering::SeqCst);
+    }
+
+    pub fn otro(&self) -> io::Result<Proceso> {
+        let encierro = self.encierro();
+        match (self.crear)(encierro) {
+            Err(_) if encierro == Encierro::Completo => {
+                self.ceder();
+                (self.crear)(Encierro::Parcial)
+            }
+            p => p,
+        }
+    }
+}
+
+pub(crate) fn tomar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -92,9 +123,7 @@ fn tomar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Aislado {
     comun: Arc<Comun>,
     pasos: Sender<Paso>,
-    pdfium: PathBuf,
-    /// Para imprimir hace falta la impresora, y a esa no se llega desde el encierro.
-    para_imprimir: Mutex<Option<Trabajador>>,
+    imprenta: Imprenta,
 }
 
 struct Comun {
@@ -157,10 +186,10 @@ impl Motor {
 impl Aislado {
     /// Empieza a crear el motor de inmediato. `avisar` se llama desde otro hilo.
     pub fn nuevo(
-        pdfium: PathBuf,
-        crear: impl Fn(Encierro) -> io::Result<Proceso> + Send + 'static,
+        crear: impl Fn(Encierro) -> io::Result<Proceso> + Send + Sync + 'static,
         avisar: impl Fn(Respuesta) + Send + Sync + 'static,
     ) -> Self {
+        let fabrica = Arc::new(Fabrica { crear: Box::new(crear), parcial: AtomicBool::new(false) });
         let comun = Arc::new(Comun {
             avisar: Arc::new(avisar),
             turno: AtomicU64::new(0),
@@ -168,12 +197,13 @@ impl Aislado {
             actual: Mutex::new(None),
         });
         let (pasos, llegan) = mpsc::channel();
-        let (suyo, vuelta) = (comun.clone(), pasos.clone());
+        let (suyo, suya, vuelta) = (comun.clone(), fabrica.clone(), pasos.clone());
         std::thread::Builder::new()
             .name("motores".into())
-            .spawn(move || Encargado::nuevo(suyo, Box::new(crear), vuelta).trabajar(&llegan))
+            .spawn(move || Encargado::nuevo(suyo, suya, vuelta).trabajar(&llegan))
             .expect("no se pudo crear el hilo de los motores");
-        Self { comun, pasos, pdfium, para_imprimir: Mutex::new(None) }
+        let imprenta = Imprenta::nueva(fabrica, comun.avisar.clone());
+        Self { comun, pasos, imprenta }
     }
 
     /// Cambia de documento y pide su primera página. Devuelve el turno de las respuestas.
@@ -214,18 +244,14 @@ impl Aislado {
         self.pasar(Paso::Orden(Orden::DejarDeBuscar {}));
     }
 
+    /// Lo manda página por página, sin demorar lo que se está leyendo.
     pub fn imprimir(&self, i: Impresion) {
-        let mut t = tomar(&self.para_imprimir);
-        let avisar = self.comun.avisar.clone();
-        t.get_or_insert_with(|| Trabajador::nuevo(self.pdfium.clone(), move |r| avisar(r)))
-            .imprimir(i);
+        self.imprenta.encargar(i);
     }
 
     /// Vuelve cuando ya salió todo.
     pub fn esperar_impresiones(&self) {
-        if let Some(t) = &*tomar(&self.para_imprimir) {
-            t.esperar_impresiones();
-        }
+        self.imprenta.esperar();
     }
 
     fn otro_turno(&self) -> u64 {
@@ -250,18 +276,16 @@ impl Drop for Aislado {
 /// El hilo que crea los motores y les pasa los pedidos.
 struct Encargado {
     comun: Arc<Comun>,
-    crear: Crear,
+    fabrica: Arc<Fabrica>,
     pasos: Sender<Paso>,
-    encierro: Encierro,
     reciente: Option<Reciente>,
     /// Por qué no hay motor, si ya se probó todo.
     sin_motor: Option<String>,
 }
 
 impl Encargado {
-    fn nuevo(comun: Arc<Comun>, crear: Crear, pasos: Sender<Paso>) -> Self {
-        let encierro = Encierro::Completo;
-        Self { comun, crear, pasos, encierro, reciente: None, sin_motor: None }
+    fn nuevo(comun: Arc<Comun>, fabrica: Arc<Fabrica>, pasos: Sender<Paso>) -> Self {
+        Self { comun, fabrica, pasos, reciente: None, sin_motor: None }
     }
 
     fn trabajar(mut self, llegan: &Receiver<Paso>) {
@@ -303,8 +327,8 @@ impl Encargado {
                         continue;
                     }
                     cual.matar();
-                    motor = if self.encierro == Encierro::Completo {
-                        self.encierro = Encierro::Parcial;
+                    motor = if self.fabrica.encierro() == Encierro::Completo {
+                        self.fabrica.ceder();
                         self.otro()
                     } else {
                         self.sin_motor = Some(motivo);
@@ -329,14 +353,7 @@ impl Encargado {
         if self.sin_motor.is_some() {
             return None;
         }
-        let p = match (self.crear)(self.encierro) {
-            Err(_) if self.encierro == Encierro::Completo => {
-                self.encierro = Encierro::Parcial;
-                (self.crear)(self.encierro)
-            }
-            p => p,
-        };
-        let p = p.map_err(|e| self.sin_motor = Some(e.to_string())).ok()?;
+        let p = self.fabrica.otro().map_err(|e| self.sin_motor = Some(e.to_string())).ok()?;
         let motor = Arc::new(Motor {
             ordenes: Mutex::new(p.ordenes),
             prestar: p.prestar,
@@ -385,7 +402,7 @@ impl Encargado {
         *tomar(&motor.prestado) =
             Some(Prestado { archivo, edicion, clave: clave.clone().unwrap_or_default() });
         motor.usado.store(true, Ordering::SeqCst);
-        motor.decir(&Orden::Abrir { turno, archivo: numero, clave, pedido: pedido.clone() });
+        motor.decir(&Orden::Abrir { turno, archivo: numero, clave, pedido: Some(pedido.clone()) });
     }
 }
 
@@ -488,7 +505,8 @@ impl Oyente {
                 }
                 return Ok(());
             }
-            Dicho::Cargado { .. } | Dicho::Trozo { .. } => return mal(),
+            // Nada de esto se le pidió a este motor.
+            Dicho::Cargado { .. } | Dicho::Trozo { .. } | Dicho::Hoja { .. } => return mal(),
         };
         if r.turno() > hasta {
             return mal();
@@ -504,20 +522,30 @@ impl Oyente {
         let (ancho, alto) = (lado(p.ancho)?, lado(p.alto)?);
         let largo = ancho.checked_mul(alto).and_then(|n| n.checked_mul(4));
         let largo = largo.filter(|n| *n <= PIXELES_MAXIMOS).ok_or_else(mal)?;
-        let mut pixeles = Vec::with_capacity(largo.min(64 << 20));
-        while pixeles.len() < largo {
-            match recibir(&mut *self.dichos)? {
-                Dicho::Trozo { largo: n }
-                    if n > 0 && n <= self.pizarra.largo && n <= largo - pixeles.len() =>
-                {
-                    self.pizarra.leer(n, &mut pixeles);
-                    self.motor.decir(&Orden::Siga {});
-                }
-                _ => return Err(mal()),
-            }
-        }
+        let Self { motor, dichos, pizarra, .. } = self;
+        let pixeles = traer(&mut **dichos, pizarra, largo, &|o| motor.decir(o))?;
         Ok(Mapa { x: p.x, y: p.y, ancho, alto, pixeles })
     }
+}
+
+/// Junta lo que el motor va dejando en la pizarra. Quien llama ya revisó que ese largo sea posible.
+pub(crate) fn traer(
+    dichos: &mut dyn Read,
+    pizarra: &Pizarra,
+    largo: usize,
+    decir: &dyn Fn(&Orden),
+) -> io::Result<Vec<u8>> {
+    let mut todo = Vec::with_capacity(largo.min(64 << 20));
+    while todo.len() < largo {
+        match recibir(dichos)? {
+            Dicho::Trozo { largo: n } if n > 0 && n <= pizarra.largo && n <= largo - todo.len() => {
+                pizarra.leer(n, &mut todo);
+                decir(&Orden::Siga {});
+            }
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+    Ok(todo)
 }
 
 /// Las que interesan de lo que pasa en el motor. Entre procesos se nombran por su lugar.
@@ -564,6 +592,7 @@ pub fn servir(
             Orden::Buscar { numero, que, desde } => t.buscar(numero, &que, desde),
             Orden::DejarDeBuscar {} => t.dejar_de_buscar(),
             Orden::Siga {} => boca.siga(Some(true)),
+            Orden::Hoja { pagina, papel } => t.hoja(pagina, papel),
         }
     }
     // Que nadie se quede esperando a que lean.
@@ -629,13 +658,21 @@ impl Boca {
             }
             Respuesta::Copia { turno, texto } => Dicho::Copia { turno, texto },
             Respuesta::Fallo { turno, fallo } => Dicho::Fallo { turno, fallo },
-            // Acá no se imprime.
+            Respuesta::Hoja { turno, pagina, medida, dibujo: Dibujo { ancho, alto, como } } => {
+                let (trazos, datos) = match &como {
+                    Como::Trazos(b) => (Some(b.len()), b),
+                    Como::Puntos(b) => (None, b),
+                };
+                self.decir(&Dicho::Hoja { turno, pagina, medida, ancho, alto, trazos });
+                return self.mostrar(datos, pizarra);
+            }
+            // Eso lo dice la ventana, que es la que tiene la impresora.
             Respuesta::Impresa { .. } => return,
         });
     }
 
-    fn mostrar(&self, pixeles: &[u8], pizarra: &Pizarra) {
-        for trozo in pixeles.chunks(pizarra.largo) {
+    fn mostrar(&self, que: &[u8], pizarra: &Pizarra) {
+        for trozo in que.chunks(pizarra.largo) {
             pizarra.escribir(trozo);
             self.decir(&Dicho::Trozo { largo: trozo.len() });
             let l = tomar(&self.leido);

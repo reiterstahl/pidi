@@ -1,9 +1,8 @@
 //! PDF hechos para molestar: medidas absurdas, cantidades enormes y archivos que cambian. Lo que se
 //! exige siempre es lo mismo: responder, y poder abrir otro después. Antes: tools/pdfium.sh
 
-use pidi_nucleo::complemento::Edicion;
 use pidi_nucleo::vista::{Ajuste, Area, Posicion, Presentacion};
-use pidi_nucleo::{Hoja, Impresion, Impresora, Pedido, Respuesta, Salida, Trabajador};
+use pidi_nucleo::{Pedido, Respuesta, Trabajador};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
@@ -188,68 +187,6 @@ fn enlaces_de_mas() {
     });
     assert!(n <= 5000, "{n} enlaces");
     sigue_andando(&t, &rx, "después de los enlaces");
-}
-
-/// Una impresora que no imprime: anota cuántas hojas le llegaron.
-struct DePapel(mpsc::Sender<Papel>, bool);
-
-#[derive(Debug, PartialEq)]
-enum Papel {
-    Hoja,
-    Fin(bool),
-}
-
-impl Impresora for DePapel {
-    fn empezar(&mut self, _: (f32, f32)) -> Option<Hoja> {
-        assert!(!self.1, "a propósito: tiene que hacer caer al hilo");
-        self.0.send(Papel::Hoja).unwrap();
-        None
-    }
-    fn terminar(&mut self) -> bool {
-        true
-    }
-    fn cerrar(self: Box<Self>, bien: bool) {
-        _ = self.0.send(Papel::Fin(bien));
-    }
-}
-
-fn imprimir(t: &Trabajador, ruta: &Path, edicion: Edicion, cae: bool) -> Receiver<Papel> {
-    let (tx, rx) = mpsc::channel();
-    let impresora = Box::new(DePapel(tx, cae));
-    t.imprimir(Impresion {
-        documento: ruta.to_path_buf().into(),
-        edicion,
-        paginas: vec![0],
-        impresora,
-    });
-    t.esperar_impresiones();
-    rx
-}
-
-#[test]
-fn si_el_hilo_se_cae_se_puede_seguir() {
-    let (t, rx) = trabajador();
-    let ruta = raiz().join("muestras/factura.pdf");
-    imprimir(&t, &ruta, Edicion::de(&ruta.metadata().unwrap()), true);
-    let como = |r| if let Respuesta::Impresa { como } = r { Some(como) } else { None };
-    assert_eq!(hasta(&rx, "lo dice", como), Salida::Mal);
-    sigue_andando(&t, &rx, "después de caerse");
-}
-
-#[test]
-fn no_imprime_un_archivo_que_ya_es_otro() {
-    let (t, rx) = trabajador();
-    let como = |r| if let Respuesta::Impresa { como } = r { Some(como) } else { None };
-    let a = Archivo::nuevo("cambia", &con_pagina("/MediaBox[0 0 600 800]", &[]));
-    let edicion = Edicion::de(&a.0.metadata().unwrap());
-    // Llega a la impresora, que es de mentira y no acepta la hoja.
-    let papel = imprimir(&t, &a.0, edicion, false);
-    assert_eq!(papel.try_iter().collect::<Vec<_>>(), [Papel::Hoja, Papel::Fin(false)]);
-    assert_eq!(hasta(&rx, "la impresión", como), Salida::Mal);
-    std::fs::write(&a.0, con_pagina("/MediaBox[0 0 600 801]/Rotate 90", &[])).unwrap();
-    let papel = imprimir(&t, &a.0, edicion, false);
-    assert_eq!(papel.try_iter().collect::<Vec<_>>(), [Papel::Fin(false)]);
-    assert_eq!(hasta(&rx, "la impresión", como), Salida::Cambio);
 }
 
 /// Miles de páginas con el mismo texto: el archivo pesa poco y lo que dice, muchísimo.
