@@ -220,3 +220,14 @@ El agente es un programa del Banco Central que firma archivos. No tiene una mane
 - **En las pruebas, `autoridad.py` hace de agente.** Lo que no se puede probar así es la entrega al agente verdadero: eso lo tiene que hacer una persona. El 27/12/2026 funcionó, con un teléfono de verdad.
 
 Falta: el diseño propio («Mi firma»).
+
+## Las versiones se compilan en GitHub
+
+Hasta la 1.2.0, lo que se publicaba se compilaba en la computadora de desarrollo. Desde la siguiente lo hace el flujo `publicar.yml`, en equipos de GitHub, a partir de una etiqueta en `main`. Lo pide SignPath para firmar, y además cualquiera puede ver de qué código salió cada archivo.
+
+- **Termina en un borrador.** Publicar lo decide siempre una persona. El único trabajo que puede escribir en el repositorio es el que deja ese borrador, y no compila nada.
+- **El mismo código da el mismo archivo.** La fecha que queda dentro de los programas es la del último cambio (`SOURCE_DATE_EPOCH`, en `turnos.sh`).
+- **Se firma dos veces:** primero los programas y el desinstalador, y después el instalador que los lleva adentro. El desinstalador nace al armar el instalador, así que `armar.sh` lo saca, y con `!uninstfinalize` lo devuelve firmado.
+- **La clave no está acá.** La tiene SignPath, y cada firma la aprueba una persona. En GitHub solo hay un permiso para pedirla.
+- **`pdfium.dll` va sin firma,** porque SignPath solo firma lo propio.
+- **Por qué ahora:** el 28/12/2026 Defender confundió con un virus una versión de prueba que no estaba firmada. La firma no garantiza que no vuelva a pasar, pero ayuda.

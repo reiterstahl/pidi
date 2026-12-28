@@ -27,6 +27,14 @@ VIAddVersionKey "LegalCopyright" "GPL-3.0"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 
+; El desinstalador nace al armar el instalador. Para firmarlo, tools/armar.sh lo saca una vez y después lo devuelve firmado.
+!ifdef SACAR_DESINSTALADOR
+  !uninstfinalize 'cp "%1" "${SACAR_DESINSTALADOR}"' = 0
+!endif
+!ifdef DESINSTALADOR
+  !uninstfinalize 'cp "${DESINSTALADOR}" "%1"' = 0
+!endif
+
 !define ORIGEN "..\dist\Pidi-${VERSION}"
 !define CLASES "Software\Classes"
 !define DESINSTALAR "Software\Microsoft\Windows\CurrentVersion\Uninstall\Pidi"

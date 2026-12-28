@@ -12,7 +12,7 @@ declare -A tareas
 lanzar() {
   local nombre=$1; shift
   turno 2 2500
-  docker run --rm --init --memory=2500m --memory-swap=2500m "${CUIDADO[@]}" --cpus="$(nucleos 3)" --user "$(id -u):$(id -g)" \
+  docker run --rm --init -e SOURCE_DATE_EPOCH --memory=2500m --memory-swap=2500m "${CUIDADO[@]}" --cpus="$(nucleos 3)" --user "$(id -u):$(id -g)" \
     -v "$PWD:/src" -v "$PWD/.cache:/cache" pidi-compilar "$@" >".cache/registro/$nombre" 2>&1 &
   tareas[$nombre]=$!
 }
@@ -33,6 +33,4 @@ done
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 tools/en-docker.sh python3 tools/empaquetar.py "$version" "target/$W/release" || exit 1
 tools/compilar-firma.sh || exit 1
-rm -f dist/Instalar-Pidi-*.exe # solo queda la versión actual
-tools/en-docker.sh makensis -V2 -WX -DVERSION="$version" instalador/pidi.nsi || exit 1
-ls -l dist/*.exe dist/*.zip
+tools/armar.sh || exit 1

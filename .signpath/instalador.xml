@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- El instalador, ya armado con los programas firmados. Se copia en SignPath como configuración «instalador». -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Instalar-Pidi-${version}.exe" product-name="Pidi" product-version="${version}">
+      <authenticode-sign description="Pidi" description-url="https://pidi.centeran.com/" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

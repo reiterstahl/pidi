@@ -158,6 +158,10 @@ These are design choices. How much each one helps still has to be measured.
 7. **The window gets ready under cover.** When the page arrives, it only has to be painted.
 8. **When resizing, it draws first.** The window grows once the sharp page is ready.
 
+## Code signing policy
+
+Releases are not signed yet. The [code signing policy](docs/code-signing.md) says who approves them, what will be signed and how each version is built from this repository.
+
 ## Security and privacy
 
 - It uses a PDFium build without V8 or XFA: the JavaScript inside a PDF has nothing to run on.
@@ -167,6 +171,7 @@ These are design choices. How much each one helps still has to be measured.
 - A password stays in memory only, and only while the document is open.
 - If the author doesn't allow copying or printing, Pidi respects it.
 - Its optional timing log never includes the path or the contents of a document.
+- The [privacy policy](docs/privacy.md) lists every connection and everything Pidi remembers.
 
 PDFium still reads untrusted files inside Pidi's own process. Isolating it is [an open decision](docs/decisiones.md).
 
