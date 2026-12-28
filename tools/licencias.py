@@ -49,7 +49,7 @@ def reunir(espacio, programas):
         if p["name"] == "esign-motor":
             # Las letras y el mapa del cielo con que se dibuja el aviso.
             raiz = carpeta.parent
-            propias = [raiz / "LICENSE", *raiz.glob("datos/LICENCIA*"), *raiz.glob("web/fuentes/OFL*.txt")]
+            propias = [raiz / "LICENSE", *sorted(raiz.glob("datos/LICENCIA*")), *sorted(raiz.glob("web/fuentes/OFL*.txt"))]
             assert len(propias) > 4, "faltan las licencias de las letras"
             for r in propias:
                 grupos[str(r)] = (r.read_text("utf-8").strip(), [f"eSign: {r.stem}"])
