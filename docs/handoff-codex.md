@@ -33,7 +33,7 @@ pidi.exe [documento.pdf] [--tiempos archivo.jsonl] [--salir] [--idioma es|en]
 
 ## Marcas
 
-Milisegundos desde que Windows creó el proceso, con reloj monotónico. Están ordenadas por tiempo; la ventana y PDFium avanzan en paralelo.
+Milisegundos desde que Windows creó el proceso, con reloj monotónico. Están ordenadas por tiempo; la ventana y PDFium avanzan en paralelo. Las de PDFium ocurren en su propio proceso, que le cuenta a la ventana hace cuánto fue cada una.
 
 | Marca | Qué mide |
 |---|---|

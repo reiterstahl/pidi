@@ -167,8 +167,9 @@ These are design choices. How much each one helps still has to be measured.
 - A password stays in memory only, and only while the document is open.
 - If the author doesn't allow copying or printing, Pidi respects it.
 - Its optional timing log never includes the path or the contents of a document.
+- PDFium works in a separate process, [sandboxed by Windows](docs/decisiones.md#pdfium-trabaja-encerrado): even if a document tricks it, it can't read your files, reach the network or start programs. Each document gets its own.
 
-PDFium still reads untrusted files inside Pidi's own process. Isolating it is [an open decision](docs/decisiones.md).
+When printing, PDFium still works inside the window, because the printer can't be reached from the sandbox.
 
 ## How we test it
 

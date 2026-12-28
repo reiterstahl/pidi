@@ -33,6 +33,8 @@ Aprobado por Rolando el 28/12/2026, sabiendo que cuesta unos milisegundos al abr
 - **PDFium tiene que poder leerse desde adentro.** En una carpeta de la persona no se puede: la primera vez, Pidi agrega ese permiso a `pdfium.dll` y a ningún otro archivo.
 - **Lo que falta: imprimir.** La impresora no se alcanza desde el encierro, así que al imprimir PDFium se carga en la ventana, como antes. Solo pasa si la persona imprime ese documento.
 
+**Cuánto cuesta.** En Windows Server, 40 aperturas alternadas de la factura: la página queda pintada a los 31,3 ms en vez de 21,9, pero la ventana se destapa a los 36,0 en vez de 36,3, porque la prepara Windows mientras tanto. En otra tanda, 37,9 en vez de 36,5. Crear el proceso son 2 ms y arrancarlo, 10; encerrarlo no agrega nada medible. En una PC con una pantalla más rápida puede notarse más: falta medirlo ahí.
+
 La interfaz es la misma que la de `Trabajador`, que ahora corre adentro. `nucleo/tests/aislado.rs` prueba lo que se dicen, incluso con un motor que miente, se calla o se va.
 
 La [revisión de seguridad al abrir PDF](seguridad-pdf.md) propone cómo aislar el motor, limitar los recursos y medir el costo de apertura.

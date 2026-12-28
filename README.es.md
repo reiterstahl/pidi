@@ -167,8 +167,9 @@ Son decisiones de diseño. Falta medir cuánto aporta cada una.
 - Una contraseña queda solo en memoria, y solo mientras el documento está abierto.
 - Si el autor no permite copiar o imprimir, Pidi lo respeta.
 - El registro de tiempos es opcional y nunca incluye la ruta ni el contenido de un documento.
+- PDFium trabaja en otro proceso, [encerrado por Windows](docs/decisiones.md#pdfium-trabaja-encerrado): aunque un documento lo engañe, no puede leer tus archivos, salir a la red ni abrir programas. Cada documento tiene el suyo.
 
-PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [una decisión abierta](docs/decisiones.md).
+Al imprimir, PDFium todavía trabaja dentro de la ventana, porque desde el encierro no se llega a la impresora.
 
 ## Cómo lo probamos
 
