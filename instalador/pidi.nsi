@@ -268,6 +268,8 @@ Section "Uninstall"
   DeleteRegKey HKCU "${CLASES}\Applications\pidi.exe"
   DeleteRegValue HKCU "Software\RegisteredApplications" "Pidi"
   DeleteRegKey HKCU "Software\Pidi"
+  ; El encierro donde trabaja PDFium, si Windows lo anotó (crates/pidi/src/encierro.rs).
+  System::Call 'userenv::DeleteAppContainerProfile(w "Pidi.Motor")'
   DeleteRegKey HKCU "${RUTAS}"
   DeleteRegKey HKCU "${DESINSTALAR}"
   Delete "$SMPROGRAMS\Pidi.lnk"

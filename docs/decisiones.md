@@ -18,7 +18,24 @@ El JavaScript de un PDF no tiene con qué ejecutarse, y la biblioteca pesa menos
 
 La DLL se carga por su ruta completa y sus dependencias solo desde System32.
 
-**Riesgo abierto:** PDFium interpreta archivos ajenos dentro del proceso de Pidi. Antes de publicar conviene evaluar un proceso aislado y cuánto cuesta al abrir.
+Aun así interpreta archivos ajenos, y un error suyo podría darle a un documento el control del programa. Por eso trabaja [encerrado](#pdfium-trabaja-encerrado).
+
+## PDFium trabaja encerrado
+
+Aprobado por Rolando el 28/12/2026, sabiendo que cuesta unos milisegundos al abrir. Es la única excepción a «nada puede demorar la primera página».
+
+- **Es otro proceso, `pidi.exe --motor`,** dentro de un AppContainer de Windows sin ningún permiso. No lee los archivos de la persona, no escribe, no sale a la red y no puede abrir programas. Tiene un tope de memoria de 3 GB y termina con la ventana. Está en `pidi/src/encierro.rs`.
+- **Uno por documento.** El que leyó uno no vuelve a usarse: si ese documento lo tomó, no llega al siguiente. También sirve para cortar a uno que se quedó pensando.
+- **La ventana abre el archivo y se lo presta.** El motor no conoce rutas. La ventana se queda con lo que hay que cuidar: la contraseña para revisar firmas, el archivo y la comprobación de las firmas.
+- **Lo que contesta no es de fiar** (`nucleo/src/mensajes.rs`). Se revisan las medidas, los números de página, los turnos y los largos antes de reservar memoria, y las direcciones pasan otra vez por el filtro de enlaces. Ante algo imposible, el motor se termina y se dice que el documento está dañado.
+- **Los píxeles pasan por memoria compartida,** en trozos de hasta 16 MB. Todo lo demás, por tuberías.
+- **Si Windows no deja encerrarlo, trabaja en un proceso aparte sin encierro.** Pasa en Wine. La alternativa era no abrir el documento.
+- **PDFium tiene que poder leerse desde adentro.** En una carpeta de la persona no se puede: la primera vez, Pidi agrega ese permiso a `pdfium.dll` y a ningún otro archivo.
+- **La ventana no carga PDFium nunca,** tampoco para [imprimir](#presentación-e-impresión).
+
+**Cuánto cuesta.** En Windows Server, 40 aperturas alternadas de la factura: la página queda pintada a los 31,3 ms en vez de 21,9, pero la ventana se destapa a los 36,0 en vez de 36,3, porque la prepara Windows mientras tanto. En otra tanda, 37,9 en vez de 36,5. Crear el proceso son 2 ms y arrancarlo, 10; encerrarlo no agrega nada medible. En una PC con una pantalla más rápida puede notarse más: falta medirlo ahí.
+
+La interfaz es la misma que la de `Trabajador`, que ahora corre adentro. `nucleo/tests/aislado.rs` prueba lo que se dicen, incluso con un motor que miente, se calla o se va.
 
 La [revisión de seguridad al abrir PDF](seguridad-pdf.md) propone cómo aislar el motor, limitar los recursos y medir el costo de apertura.
 
@@ -83,7 +100,11 @@ Es el de Zas: 220 ms, desde el cursor, con la ventana apareciendo detrás.
 
 - **Sin ventana de opciones.** Lo único que se elige está en el clic derecho y se guarda en `HKCU\Software\Pidi`.
 - **Una sola disposición para todo** (`vista.rs`): una hoja sola es una fila de una. El hilo de PDFium y la ventana la calculan igual, y solo se piden los pedazos que faltan.
-- **Imprime el hilo de PDFium,** página por página, y lo que se está leyendo va primero. Al cerrar, Pidi desaparece y termina de mandar lo pendiente.
+- **Cada impresión tiene su propio motor encerrado** (`nucleo/src/imprenta.rs`), así que no demora a lo que se está leyendo. Al cerrar, Pidi desaparece y termina de mandar lo pendiente.
+- **Desde el encierro no se llega a la impresora.** El motor dibuja cada hoja en memoria, en un metarchivo de Windows (EMF), y la ventana la repite en la impresora.
+- **Ese metarchivo no lo reproduce Windows.** Es un programa, y uno armado con mala intención atacaría a la ventana. Lo lee `nucleo/src/papel.rs`, en Rust, que conoce solo lo que usa PDFium: caminos, recortes, rellenos, líneas e imágenes. Se revisa entero antes de empezar la hoja, y la ventana dibuja cada cosa por su cuenta.
+- **Lo que no se conoce va como una imagen** de la hoja, a la resolución de la impresora. Pasa con las transparencias: así salen con su color, y no con una trama de puntos como hasta la 1.2.0. Las hojas que necesitarían más de 400 MB se dibujan a la mitad, o menos.
+- **Una hoja que tarda más de cinco minutos se da por perdida.** Si no, un documento hostil podría dejar a Pidi trabajando a escondidas después de cerrarlo.
 - **Los formularios se funden con la página** (`FPDFPage_Flatten`) antes de imprimir: `FPDF_RenderPage` no los dibuja y salían vacíos. Es en memoria, sobre una copia que se abre aparte.
 - **Se respeta el permiso de imprimir** que puso el autor.
 
@@ -153,7 +174,7 @@ Pendiente: copiar con formato. Hoy va solo el texto. Rolando lo notó al probar 
 Un PDF puede decir cualquier cosa: páginas de kilómetros, millones de enlaces, miles de páginas con el mismo texto. La regla es responder siempre y poder abrir otro después. Lo prueba `nucleo/tests/hostiles.rs`.
 
 - **Las medidas se revisan en un solo lugar** (`vista::medida`): lo que no es un número o pasa de 300 metros se recorta. Hasta la 1.1.0, una página absurda desbordaba las cuentas y dejaba a Pidi esperando para siempre.
-- **Si el hilo de PDFium se cae, se empieza de nuevo** y se dice que ese documento está dañado. Cubre los errores de Pidi. Uno de memoria dentro de PDFium todavía se lleva el programa entero: para eso hay que separarlo en otro proceso.
+- **Si el hilo de PDFium se cae, se empieza de nuevo** y se dice que ese documento está dañado. Un error de memoria dentro de PDFium termina con el proceso del motor, y la ventana dice lo mismo.
 - **Hay topes** para los enlaces y las letras de una página, las firmas y lo que pesan, los resultados de una búsqueda y lo que se copia de una vez. Ninguno se nota en un documento de verdad. Al pasarlos se dice: la búsqueda muestra «200000+», y una copia incompleta no reemplaza lo que había en el portapapeles.
 - **Los dibujos no necesitan un tope propio:** se dibuja solo lo que entra en la ventana y un poco alrededor, sin importar el zoom ni el tamaño de la página.
 - **Se imprime lo que se leyó.** Si el archivo cambió desde que se abrió, no sale nada y se explica. Para firmar ya era así.

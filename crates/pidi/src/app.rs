@@ -9,13 +9,14 @@ use crate::tema::{self, PAPEL, Tono};
 use crate::textos;
 use crate::ventana::T_ESPERA;
 use crate::{disenos, panel_firma};
+use pidi_nucleo::aislado::Aislado;
 use pidi_nucleo::complemento::{Edicion, Medio};
 use pidi_nucleo::firmas::{Dictamen, Estado as Firma};
 use pidi_nucleo::marca;
 use pidi_nucleo::vista::{
     self, Ajuste, Area, Disposicion, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes,
 };
-use pidi_nucleo::{Apertura, Fallo, Impresion, Impresora, Mapa, Pedido, Respuesta, Trabajador};
+use pidi_nucleo::{Apertura, Fallo, Impresion, Impresora, Mapa, Pedido, Respuesta};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -131,7 +132,7 @@ struct Mostrado {
 
 pub struct App {
     hwnd: HWND,
-    trabajador: Trabajador,
+    trabajador: Aislado,
     gustos: Preferencias,
     /// Lo que hay debajo de la barra.
     libre: Area,
@@ -193,7 +194,7 @@ impl App {
     /// `abierto` es lo que ya se pidió antes de crear la ventana.
     pub fn nueva(
         hwnd: HWND,
-        trabajador: Trabajador,
+        trabajador: Aislado,
         area: Area,
         gustos: Preferencias,
         abierto: Option<(PathBuf, u64)>,

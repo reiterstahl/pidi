@@ -4,7 +4,13 @@ foto() { sleep "${2:-0.5}"; import -window root "/salida/$1.png"; }
 tecla() { xdotool key --clearmodifiers "$@"; sleep 0.15; }
 titulo() { xdotool search --name 'Pidi$' getwindowname 2>/dev/null | head -1; }
 # Una falla corta la escena: lo que sigue ya no diría nada.
-falla() { echo "FALLA: $1"; import -window root "/salida/$ESCENA-falla.png"; exit 1; }
+# La segunda captura dice si algo venía tarde o no iba a venir nunca.
+falla() {
+  echo "FALLA: $1 (carga del equipo: $(cut -d' ' -f1-3 /proc/loadavg))"; import -window root "/salida/$ESCENA-falla.png"
+  sleep 6; import -window root "/salida/$ESCENA-falla-despues.png"
+  cmp -s "/salida/$ESCENA-falla.png" "/salida/$ESCENA-falla-despues.png" && echo "Seis segundos después, igual"
+  exit 1
+}
 espera_titulo() {
   for _ in $(seq 100); do [ "$(titulo)" = "$1" ] && return; sleep 0.1; done
   falla "se esperaba el título «$1» y hay «$(titulo)»"
@@ -15,9 +21,19 @@ magenta() {
 import sys; d = sys.stdin.buffer.read()
 print(sum(1 for i in range(0, len(d), 12) if d[i] > 250 and d[i + 1] < 5 and d[i + 2] > 250) * 4)'
 }
+# En un Wine recién creado y con el equipo cargado, la primera página puede tardar varios segundos: se espera a que
+# esté dibujada, y no un tiempo fijo. Cuánto tarda en Windows se mide aparte.
+espera_pagina() {
+  for _ in $(seq 60); do
+    import -window root -crop 660x930+630+108 -depth 8 rgb:- | python3 -c '
+import sys; d = sys.stdin.buffer.read()
+sys.exit(len({d[i:i + 3] for i in range(0, len(d), 3)}) < 20)' && return; sleep 0.1
+  done
+  falla 'la página no aparece'
+}
 espera_magenta() {
   local m
-  for _ in $(seq 12); do m=$(magenta); [ "$m" -ge "$2" ] && [ "$m" -le "$3" ] && return; sleep 0.1; done
+  for _ in $(seq 40); do m=$(magenta); [ "$m" -ge "$2" ] && [ "$m" -le "$3" ] && return; sleep 0.1; done
   falla "$1: se esperaban entre $2 y $3 píxeles magenta y hay $m"
 }
 abre() { (wine pidi.exe "$@" >>/tmp/pidi.log 2>&1 &); }
@@ -218,7 +234,7 @@ buscar() {
   tecla Escape; tecla 0; tecla Home; espera_magenta 'las teclas vuelven a la página' 8000 14000
   # Continuas, con varios resultados a la vista.
   elige 7; tecla ctrl+f; tecla ctrl+a; xdotool type 'pagina'; hay_color 'continuas' "$ACTUAL" 100; tecla Escape; elige 6; cierra
-  abre 'muestras\escaneo.pdf'; espera_titulo 'escaneo.pdf - Pidi'; sleep 1; tecla ctrl+f; xdotool type recibo; foto buscar-escaneo 1; cierra
+  abre 'muestras\escaneo.pdf'; espera_titulo 'escaneo.pdf - Pidi'; espera_pagina; sleep 0.5; tecla ctrl+f; xdotool type recibo; foto buscar-escaneo 1; cierra
 }
 
 seleccionar() {
@@ -242,7 +258,7 @@ seleccionar() {
   cmp -s /salida/seleccionar-antes.png /salida/seleccionar-siguiendo.png && falla 'no baja al salir de la ventana'
   raton 800 600 # sin administrador de ventanas, el teclado sigue al ratón
   cierra
-  abre 'muestras\sin-permisos.pdf'; espera_titulo 'sin-permisos.pdf - Pidi'; sleep 0.8; hay_color 'se abre' '255 255 255' 300000
+  abre 'muestras\sin-permisos.pdf'; espera_titulo 'sin-permisos.pdf - Pidi'; espera_pagina; sleep 0.5; hay_color 'se abre' '255 255 255' 300000
   tecla ctrl+a; hay_color 'se puede elegir' "$ELEGIDO" 1000; tecla ctrl+c; foto seleccionar-no-permite 0.8; [ -n "$(xdotool search --name '^Pidi$')" ] || falla 'no avisa que no se puede copiar'; tecla Return
   cierra
 }
@@ -291,7 +307,7 @@ navego() { local n; for _ in $(seq 40); do n=$(cat /tmp/navegador.txt); [ "$n" =
 enlaces() {
   local y de; printf '#!/bin/sh\necho "$1" >>/tmp/navegador.txt\n' >/tmp/navegador; chmod +x /tmp/navegador; : >/tmp/navegador.txt
   for de in Browsers Mailers; do wine reg add 'HKCU\Software\Wine\WineBrowser' /v $de /d /tmp/navegador /f >/dev/null 2>&1; done
-  abre --idioma es 'muestras\enlaces.pdf'; espera_titulo 'enlaces.pdf - Pidi'; sleep 1
+  abre --idioma es 'muestras\enlaces.pdf'; espera_titulo 'enlaces.pdf - Pidi'; espera_pagina; sleep 0.5
   de=$(raton 900 700; cursor); raton 720 212; foto enlaces-encima; [ "$(cursor)" != "$de" ] || falla 'el cursor no cambia'
   xdotool click 1; navego web 'https://ejemplo.com/a?b=1&c=%22d%20e%22'
   raton 720 246; xdotool click 1; navego correo mailto:hola@ejemplo.com
@@ -320,9 +336,12 @@ P
 manita() {
   local flecha abierta cerrada
   # Un escaneo no tiene texto: en toda la hoja va la mano.
-  abre 'muestras\escaneo.pdf'; espera_titulo 'escaneo.pdf - Pidi'; sleep 1.2
+  abre 'muestras\escaneo.pdf'; espera_titulo 'escaneo.pdf - Pidi'; espera_pagina; sleep 0.5
   raton 900 500; raton 905 505; flecha=$(cursor); tecla 1; tecla plus plus plus
-  raton 900 500; abierta=$(cursor); [ "$abierta" != "$flecha" ] || falla 'no sale la mano con una página más grande que la ventana'
+  # Las teclas pueden tardar en atenderse, y el puntero cambia al moverse.
+  for i in $(seq 30); do raton $((900 + i % 2)) 500; abierta=$(cursor); [ "$abierta" != "$flecha" ] && break; done
+  [ "$abierta" != "$flecha" ] || falla 'no sale la mano con una página más grande que la ventana'
+  sleep 1; raton 900 500
   xdotool mousedown 1; sleep 0.2; cerrada=$(cursor); [ "$cerrada" != "$abierta" ] && [ "$cerrada" != "$flecha" ] || falla 'la mano no se cierra al agarrar'
   foto manita-antes 0; for i in 1 2 3 4 5; do raton $((900 - 40 * i)) $((500 - 40 * i)); done; foto manita-despues
   cmp -s /salida/manita-antes.png /salida/manita-despues.png && falla 'arrastrar no mueve la página'
@@ -361,10 +380,10 @@ medidor() {
 # Las capturas del README. No entra en la corrida normal: ESCENAS=capturas tools/probar-wine.sh
 capturas() {
   ventana() { sleep 0.8; import -window root -crop 976x1002+472+52 +repage "/salida/capturas-$1.png"; }
-  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; sleep 1
+  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_pagina; sleep 0.5
   tecla Right Right; ventana claro; cierra
   wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
-  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; sleep 1
+  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_pagina; sleep 0.5
   tecla Right; tecla 2; ventana oscuro; cierra
 }
 

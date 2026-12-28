@@ -167,8 +167,8 @@ Son decisiones de diseño. Falta medir cuánto aporta cada una.
 - Una contraseña queda solo en memoria, y solo mientras el documento está abierto.
 - Si el autor no permite copiar o imprimir, Pidi lo respeta.
 - El registro de tiempos es opcional y nunca incluye la ruta ni el contenido de un documento.
-
-PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [una decisión abierta](docs/decisiones.md).
+- PDFium trabaja en otro proceso, [encerrado por Windows](docs/decisiones.md#pdfium-trabaja-encerrado): aunque un documento lo engañe, no puede leer tus archivos, salir a la red ni abrir programas. Cada documento tiene el suyo.
+- Al imprimir es igual: un proceso encerrado dibuja cada hoja, y Pidi revisa cada trazo antes de pasárselo a la impresora.
 
 ## Cómo lo probamos
 
@@ -183,7 +183,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Consulta en línea | Con un emisor de prueba en la misma computadora: vigente, anulado, lento y sin respuesta. A una autoridad desconocida no se le pide nada | Pasa en Windows Server. Falta comprobar que se actualice la lista de autoridades |
 | Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, busca, selecciona y copia, escribe contraseñas, se recupera de errores, cambia la presentación, arrastra y se usa solo con el teclado | Pasa |
 | Texto | Las letras están donde se ven, también en páginas giradas. Busca en 800 páginas sin demorar la lectura, y copia el documento entero | Pasa |
-| Impresión | Imprime de verdad a un PDF y lo compara con el original: factura, formulario lleno, documento con contraseña, y hojas de distinto tamaño y giradas | Pasa en Windows Server. También probada en papel |
+| Impresión | Compara dieciséis hojas con lo que se ve en pantalla: factura, escaneo, formulario, contraseña, varios tamaños, líneas cortadas, transparencias, recortes y degradados. También imprime de verdad a un PDF | Pasa en Windows Server. En papel se probó hasta la 1.2.0 |
 | Parpadeos | Graba cada cuadro de la pantalla al abrir: ninguno a medio dibujar | Pasa en 54 aperturas en Windows 11. En Windows Server sin tarjeta gráfica, unas 6 de cada 100 muestran uno, igual que la 0.3.1 |
 | Movimiento suave | Mide cada cuánto sale un cuadro al girar la rueda, a 4K y 240 Hz | Mediana de 4,2 ms, uno por cada cuadro de la pantalla |
 | Firmar | Con una tarjeta y un GAUDI de mentira: los doce diseños, PIN equivocado, cancelar, firmar dos veces y documentos con contraseña. Otro programa, pyHanko, valida lo firmado | Pasa en Linux, en Wine y en Windows Server. También probado con una tarjeta y un teléfono de verdad |

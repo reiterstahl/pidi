@@ -5,17 +5,21 @@
 
 use crate::complemento::Edicion;
 use crate::firmas::Firma;
+use crate::imprenta::Salida;
 use crate::motor::{Documento, Fallo, Mapa, Motor};
+use crate::papel::Dibujo;
 use crate::texto::{Lugar, Plegado, Texto};
 use crate::tiempos::marcar;
-use crate::vista::{Ajuste, Area, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes};
+use crate::vista::{
+    Ajuste, Area, Encuadre, Papel, Pieza, Posicion, Presentacion, disponer, en_papel, faltantes,
+};
 use std::collections::VecDeque;
-use std::ffi::c_void;
+use std::fs::File;
 use std::ops::Range;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex};
 
 /// De cuántas páginas para cada lado se informa el tamaño.
 const CERCA: usize = 24;
@@ -71,31 +75,6 @@ impl Pedido {
     }
 }
 
-/// Páginas que esperan para salir por una impresora.
-pub struct Impresion {
-    /// Se abre aparte: así se puede pasar a otro documento mientras sale.
-    pub documento: Apertura,
-    /// La que se estaba leyendo. Si el archivo ya es otro, no se imprime.
-    pub edicion: Edicion,
-    pub paginas: Vec<usize>,
-    pub impresora: Box<dyn Impresora>,
-}
-
-/// Lo que cada sistema hace con su impresora.
-pub trait Impresora: Send {
-    /// Empieza una hoja para una página de ese tamaño. Devuelve dónde dibujarla y con qué giro.
-    fn empezar(&mut self, hoja: (f32, f32)) -> Option<Hoja>;
-    fn terminar(&mut self) -> bool;
-    /// Entrega el trabajo o, si algo salió mal, lo descarta.
-    fn cerrar(self: Box<Self>, bien: bool);
-}
-
-pub struct Hoja {
-    pub dc: *mut c_void,
-    pub lugar: (i32, i32, i32, i32),
-    pub giro: i32,
-}
-
 pub enum Respuesta {
     Abierto {
         turno: u64,
@@ -148,19 +127,17 @@ pub enum Respuesta {
         turno: u64,
         fallo: Fallo,
     },
+    /// Una página lista para el papel, y cuánto mide en puntos. Solo la pide la imprenta.
+    Hoja {
+        turno: u64,
+        pagina: usize,
+        medida: (f32, f32),
+        dibujo: Dibujo,
+    },
     /// Terminó una impresión.
     Impresa {
         como: Salida,
     },
-}
-
-/// Cómo terminó una impresión.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Salida {
-    Bien,
-    /// El archivo ya no es el que se estaba leyendo.
-    Cambio,
-    Mal,
 }
 
 /// Cómo terminó una búsqueda.
@@ -182,28 +159,46 @@ impl Respuesta {
             | Self::Texto { turno, .. }
             | Self::Hallado { turno, .. }
             | Self::Copia { turno, .. }
+            | Self::Hoja { turno, .. }
             | Self::Fallo { turno, .. } => *turno,
             Self::Impresa { .. } => u64::MAX,
         }
     }
 }
 
+/// De dónde sale un documento: el motor aislado no ve rutas, solo el archivo que le prestan.
+enum Origen {
+    Ruta(PathBuf),
+    Archivo(File),
+}
+
 #[derive(Default)]
 struct Pendiente {
-    abrir: Option<Apertura>,
+    abrir: Option<(Origen, Option<String>)>,
+    /// Lo que se abre es para el papel: no hay que mostrar nada.
+    para_papel: bool,
+    /// Las páginas que faltan imprimir.
+    hojas: VecDeque<(usize, Papel)>,
     pintar: Option<Pedido>,
     /// Las páginas de las que se quiere el texto.
     textos: VecDeque<usize>,
     copiar: Option<Range<Lugar>>,
     /// Una búsqueda nueva, o dejar la que hay.
     buscar: Option<Option<Busqueda>>,
-    imprimir: VecDeque<Impresion>,
-    /// Contando la que está saliendo.
-    impresiones: usize,
     fin: bool,
 }
 
 impl Pendiente {
+    fn otro_documento(&mut self, origen: Origen, clave: Option<String>, pedido: Option<Pedido>) {
+        self.abrir = Some((origen, clave));
+        self.para_papel = pedido.is_none();
+        self.pintar = pedido;
+        // Lo que faltaba del anterior ya no interesa.
+        self.textos.clear();
+        self.hojas.clear();
+        (self.copiar, self.buscar) = (None, None);
+    }
+
     /// Si no hay nada que mostrar. Eso va siempre antes que todo lo demás.
     fn sin_apuro(&self) -> bool {
         self.abrir.is_none() && self.pintar.is_none()
@@ -214,7 +209,7 @@ impl Pendiente {
             && self.textos.is_empty()
             && self.copiar.is_none()
             && self.buscar.is_none()
-            && self.imprimir.is_empty()
+            && self.hojas.is_empty()
     }
 }
 
@@ -241,31 +236,50 @@ pub struct Trabajador {
 impl Trabajador {
     /// Empieza a cargar PDFium de inmediato. `avisar` se llama desde el otro hilo.
     pub fn nuevo(pdfium: PathBuf, avisar: impl Fn(Respuesta) + Send + 'static) -> Self {
+        Self::con_noticia(pdfium, |_| {}, avisar)
+    }
+
+    /// `cargado` recibe por qué no se pudo cargar PDFium, o nada si salió bien.
+    pub(crate) fn con_noticia(
+        pdfium: PathBuf,
+        cargado: impl Fn(Option<String>) + Send + 'static,
+        avisar: impl Fn(Respuesta) + Send + 'static,
+    ) -> Self {
         let mesa = Arc::new(Mesa::default());
         let suya = mesa.clone();
         let hilo = std::thread::Builder::new()
             .name("pdfium".into())
             // Los PDF pueden anidar formas muy adentro.
             .stack_size(8 << 20)
-            .spawn(move || insistir(&suya, &pdfium, &avisar))
+            .spawn(move || insistir(&suya, &pdfium, &cargado, &avisar))
             .expect("no se pudo crear el hilo de PDFium");
         Self { mesa, hilo: Some(hilo) }
     }
 
     /// Cambia de documento y pide su primera página. Devuelve el turno de las respuestas.
     pub fn abrir(&self, documento: impl Into<Apertura>, pedido: Pedido) -> u64 {
-        self.encargar(|p| {
-            p.abrir = Some(documento.into());
-            p.pintar = Some(pedido);
-            // Lo que faltaba del anterior ya no interesa.
-            p.textos.clear();
-            (p.copiar, p.buscar) = (None, None);
-        })
+        let Apertura { ruta, clave } = documento.into();
+        self.encargar(None, |p| p.otro_documento(Origen::Ruta(ruta), clave, Some(pedido)))
+    }
+
+    /// Lo mismo, con el turno que ya eligió la ventana. Sin pedido, es para imprimirlo.
+    pub(crate) fn abrir_archivo(
+        &self,
+        turno: u64,
+        archivo: File,
+        clave: Option<String>,
+        pedido: Option<Pedido>,
+    ) {
+        self.encargar(Some(turno), |p| p.otro_documento(Origen::Archivo(archivo), clave, pedido));
+    }
+
+    pub(crate) fn pedir_en(&self, turno: u64, pedido: Pedido) {
+        self.encargar(Some(turno), |p| p.pintar = Some(pedido));
     }
 
     /// Otra página u otro encuadre del documento abierto.
     pub fn pedir(&self, pedido: Pedido) -> u64 {
-        self.encargar(|p| p.pintar = Some(pedido))
+        self.encargar(None, |p| p.pintar = Some(pedido))
     }
 
     /// Pide el texto de esas páginas. Reemplaza a lo que se haya pedido antes.
@@ -286,12 +300,8 @@ impl Trabajador {
         self.agregar(|p| p.buscar = Some(None));
     }
 
-    /// Lo manda página por página, sin demorar lo que se está leyendo.
-    pub fn imprimir(&self, i: Impresion) {
-        self.agregar(|p| {
-            p.impresiones += 1;
-            p.imprimir.push_back(i);
-        });
+    pub(crate) fn hoja(&self, pagina: usize, papel: Papel) {
+        self.agregar(|p| p.hojas.push_back((pagina, papel)));
     }
 
     /// Algo que no cambia lo que se está mostrando.
@@ -300,17 +310,12 @@ impl Trabajador {
         self.mesa.hay.notify_all();
     }
 
-    /// Vuelve cuando ya salió todo.
-    pub fn esperar_impresiones(&self) {
-        let p = self.mesa.pendiente.lock().unwrap();
-        drop(self.mesa.hay.wait_while(p, |p| p.impresiones > 0).unwrap());
-    }
-
-    fn encargar(&self, cambio: impl FnOnce(&mut Pendiente)) -> u64 {
+    fn encargar(&self, turno: Option<u64>, cambio: impl FnOnce(&mut Pendiente)) -> u64 {
         let mut p = self.mesa.pendiente.lock().unwrap();
         cambio(&mut p);
         // Con el candado puesto: así el turno siempre corresponde a lo que hay en la mesa.
-        let turno = self.mesa.turno.fetch_add(1, Ordering::SeqCst) + 1;
+        let turno = turno.unwrap_or_else(|| self.mesa.turno.load(Ordering::SeqCst) + 1);
+        self.mesa.turno.store(turno, Ordering::SeqCst);
         self.mesa.hay.notify_all();
         turno
     }
@@ -318,45 +323,49 @@ impl Trabajador {
 
 impl Drop for Trabajador {
     fn drop(&mut self) {
-        self.encargar(|p| p.fin = true);
+        self.encargar(None, |p| p.fin = true);
         _ = self.hilo.take().map(|h| h.join());
     }
 }
 
 /// Un documento que haga caer a este hilo no puede dejar a la ventana esperando para siempre: se dice
 /// que no se pudo abrir y se empieza de nuevo.
-fn insistir(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
-    let intento = || trabajar(mesa, pdfium, avisar);
+fn insistir(
+    mesa: &Mesa,
+    pdfium: &Path,
+    cargado: &impl Fn(Option<String>),
+    avisar: &impl Fn(Respuesta),
+) {
+    let intento = || trabajar(mesa, pdfium, cargado, avisar);
     while std::panic::catch_unwind(AssertUnwindSafe(intento)).is_err() {
         let turno = mesa.turno.load(Ordering::SeqCst);
-        let mut p = mesa.pendiente.lock().unwrap_or_else(PoisonError::into_inner);
-        // La impresión que estaba saliendo se perdió.
-        let perdida = p.impresiones > p.imprimir.len();
-        p.impresiones = p.imprimir.len();
-        drop(p);
-        mesa.hay.notify_all();
-        if perdida {
-            avisar(Respuesta::Impresa { como: Salida::Mal });
-        }
         avisar(Respuesta::Fallo { turno, fallo: Fallo::Danado });
     }
 }
 
-fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
+fn trabajar(
+    mesa: &Mesa,
+    pdfium: &Path,
+    cargado: &impl Fn(Option<String>),
+    avisar: &impl Fn(Respuesta),
+) {
     marcar("motor_inicio");
     let motor = Motor::cargar(pdfium);
     marcar("motor_listo");
+    cargado(motor.as_ref().err().map(|f| match f {
+        Fallo::Motor(que) => que.clone(),
+        otro => format!("{otro:?}"),
+    }));
     let mut abierto: Option<Documento> = None;
     // Lo entregado hace poco, y el último pedido que había en ese momento.
     let mut entregado: Vec<(u64, Pieza)> = Vec::new();
-    let mut imprimiendo: Option<Saliendo> = None;
     let mut buscando: Option<Buscando> = None;
     let mut copiando: Option<Copiando> = None;
     let mut recordado = Recordado::default();
     loop {
-        let (abrir, pintar, turno, tarea) = {
+        let (abrir, para_papel, pintar, turno, tarea) = {
             let mut p = mesa.pendiente.lock().unwrap();
-            let ocupado = imprimiendo.is_some() || buscando.is_some() || copiando.is_some();
+            let ocupado = buscando.is_some() || copiando.is_some();
             while !p.fin && !ocupado && p.quieto() {
                 p = mesa.hay.wait(p).unwrap();
             }
@@ -381,15 +390,13 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
                 Tarea::Copiar
             } else if buscando.is_some() {
                 Tarea::Buscar
-            } else if imprimiendo.is_some() {
-                Tarea::Imprimir(None)
-            } else if let Some(i) = p.imprimir.pop_front() {
-                Tarea::Imprimir(Some(i))
+            } else if let Some((n, papel)) = p.hojas.pop_front() {
+                Tarea::Hoja(n, papel)
             } else {
                 continue;
             };
             let turno = mesa.turno.load(Ordering::SeqCst);
-            (p.abrir.take(), p.pintar.take(), turno, tarea)
+            (p.abrir.take(), p.para_papel, p.pintar.take(), turno, tarea)
         };
         match tarea {
             Tarea::Leer => {}
@@ -422,30 +429,36 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
                 }
                 continue;
             }
-            Tarea::Imprimir(nueva) => {
-                if let Some(i) = nueva {
-                    imprimiendo = Some(Saliendo::nueva(motor.as_ref().ok(), i));
-                }
-                if let Some(s) = &mut imprimiendo
-                    && let Some(como) = s.otra()
-                {
-                    imprimiendo.take().unwrap().impresora.cerrar(como == Salida::Bien);
-                    mesa.pendiente.lock().unwrap().impresiones -= 1;
-                    mesa.hay.notify_all();
-                    avisar(Respuesta::Impresa { como });
-                }
+            Tarea::Hoja(pagina, papel) => {
+                let hecha = abierto.as_mut().ok_or(Fallo::Danado).and_then(|d| {
+                    let medida = d.hoja(pagina)?;
+                    let ((_, _, ancho, alto), giro) = en_papel(medida, papel);
+                    Ok((medida, d.para_papel(pagina, (ancho, alto), giro)?))
+                });
+                avisar(match hecha {
+                    Ok((medida, dibujo)) => Respuesta::Hoja { turno, pagina, medida, dibujo },
+                    Err(fallo) => Respuesta::Fallo { turno, fallo },
+                });
                 continue;
             }
         }
         let mut recien_abierto = false;
-        if let Some(Apertura { ruta, clave }) = abrir {
+        if let Some((origen, clave)) = abrir {
             // Primero se cierra el anterior: nunca hay dos en memoria.
             abierto = None;
             (buscando, copiando, recordado) = (None, None, Recordado::default());
             entregado.clear();
             marcar("documento_inicio");
             let motor = motor.as_ref().map_err(Clone::clone);
-            match motor.and_then(|m| m.abrir(&ruta, clave.as_deref())) {
+            if para_papel {
+                // Ahí no se puede corregir una fuente después: se empieza con todas a mano.
+                _ = motor.as_ref().map(|m| m.listar_fuentes());
+            }
+            let documento = motor.and_then(|m| match origen {
+                Origen::Ruta(ruta) => m.abrir(&ruta, clave.as_deref()),
+                Origen::Archivo(archivo) => m.abrir_archivo(archivo, clave.as_deref()),
+            });
+            match documento {
                 Ok(d) => {
                     marcar("documento_abierto");
                     let firmado = d.firmado();
@@ -474,7 +487,7 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
             p.tengo.extend(entregado.iter().map(|(_, z)| *z));
             atender(mesa, d, &p, turno, avisar, &mut entregado);
         }
-        if let Some(d) = abierto.as_ref().filter(|d| recien_abierto && d.firmado()) {
+        if let Some(d) = abierto.as_ref().filter(|d| recien_abierto && !para_papel && d.firmado()) {
             let ((firmas, archivo), contrasena) = (d.firmas(), d.contrasena());
             avisar(Respuesta::Firmas { turno, firmas, archivo, contrasena });
         }
@@ -487,8 +500,7 @@ enum Tarea {
     Texto(usize),
     Copiar,
     Buscar,
-    /// Otra página de lo que está saliendo, o empezar con esto.
-    Imprimir(Option<Impresion>),
+    Hoja(usize, Papel),
 }
 
 /// El texto ya leído de cada página, listo para buscar otra vez.
@@ -580,42 +592,6 @@ impl Copiando {
         }
         self.que.start = (n + 1, 0);
         n == ultima
-    }
-}
-
-struct Saliendo {
-    documento: Option<Documento>,
-    edicion: Edicion,
-    paginas: std::vec::IntoIter<usize>,
-    impresora: Box<dyn Impresora>,
-}
-
-impl Saliendo {
-    fn nueva(motor: Option<&Motor>, i: Impresion) -> Self {
-        // En el papel no se puede corregir una fuente después: se empieza con todas a mano.
-        motor.inspect(|m| m.listar_fuentes());
-        Self {
-            documento: motor
-                .and_then(|m| m.abrir(&i.documento.ruta, i.documento.clave.as_deref()).ok()),
-            edicion: i.edicion,
-            paginas: i.paginas.into_iter(),
-            impresora: i.impresora,
-        }
-    }
-
-    /// Manda una página más. Al terminar, dice si salió todo bien.
-    fn otra(&mut self) -> Option<Salida> {
-        let Some(d) = &mut self.documento else { return Some(Salida::Mal) };
-        // Se mira en cada hoja, y también después de la última.
-        if d.edicion() != self.edicion || d.cambio() {
-            return Some(Salida::Cambio);
-        }
-        let Some(n) = self.paginas.next() else { return Some(Salida::Bien) };
-        let bien = d.hoja(n).ok().and_then(|h| self.impresora.empezar(h)).is_some_and(|h| {
-            // SAFETY: la impresora acaba de empezar esta hoja.
-            unsafe { d.imprimir(n, h.dc, h.lugar, h.giro) }.is_ok()
-        });
-        if bien && self.impresora.terminar() { None } else { Some(Salida::Mal) }
     }
 }
 

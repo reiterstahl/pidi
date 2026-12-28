@@ -76,7 +76,6 @@ pub type ElegirFuente = unsafe extern "C" fn(
 ) -> Puntero;
 
 pub const DIBUJAR_ANOTACIONES: c_int = 0x01;
-#[cfg(windows)]
 pub const DIBUJAR_PARA_IMPRIMIR: c_int = 0x800;
 /// Los permisos que puso el autor.
 pub const PERMISO_IMPRIMIR: c_ulong = 1 << 2;
@@ -156,6 +155,7 @@ funciones! {
     ) -> c_int;
     FPDFLink_CloseWebLinks: fn(Puntero);
     #[cfg(windows)]
+    FPDFPage_HasTransparency: fn(Puntero) -> c_int;
     FPDFPage_Flatten: fn(Puntero, c_int) -> c_int;
     #[cfg(windows)]
     FPDF_RenderPage: fn(Puntero, Puntero, c_int, c_int, c_int, c_int, c_int, c_int) -> c_int;
