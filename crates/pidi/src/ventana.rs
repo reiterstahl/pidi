@@ -6,14 +6,15 @@ use crate::imprimir::EnWindows;
 use crate::lienzo::Lienzo;
 use crate::preferencias::Preferencias;
 use crate::{
-    apertura, barra, buscador, dinamico, disenos, firmador, firmas, imprimir, informe, menu,
-    portapapeles, predeterminado, preferencias, tema, textos,
+    apertura, barra, buscador, dinamico, disenos, encierro, firmador, firmas, imprimir, informe,
+    menu, portapapeles, predeterminado, preferencias, tema, textos,
 };
+use pidi_nucleo::aislado::Aislado;
 use pidi_nucleo::complemento::{Medio, Noticia};
 use pidi_nucleo::firmas::Dictamen;
 use pidi_nucleo::texto::Destino;
 use pidi_nucleo::tiempos::{self, marcar};
-use pidi_nucleo::{Respuesta, Salida, Trabajador};
+use pidi_nucleo::{Respuesta, Salida};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -158,8 +159,7 @@ pub fn ejecutar() {
     let (tx, rx) = mpsc::channel();
     RECIBIDOS.set(Some(rx));
     ENVIAR.set(Some(tx.clone()));
-    let pdfium = std::env::current_exe().unwrap_or_default().with_file_name("pdfium.dll");
-    let trabajador = Trabajador::nuevo(pdfium, move |r| {
+    let trabajador = Aislado::nuevo(encierro::pdfium(), encierro::crear, move |r| {
         let Respuesta::Firmas { turno, firmas, archivo, contrasena } = r else {
             return mandar(&tx, Aviso::Motor(r));
         };
@@ -339,7 +339,7 @@ fn crear(r: &RECT) -> Result<HWND> {
 /// Windows puede bajarle la velocidad a un programa que todavía no está al frente, y Pidi pasa al
 /// frente recién después de mostrar la página. Sin eso, un escaneo se dibuja 5 ms antes. Con `false`
 /// vuelve a decidir Windows.
-fn a_toda_velocidad(si: bool) {
+pub fn a_toda_velocidad(si: bool) {
     let e = PROCESS_POWER_THROTTLING_STATE {
         Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
         ControlMask: if si { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
