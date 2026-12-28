@@ -455,7 +455,7 @@ mod pruebas {
             let nombre = ruta.file_stem().unwrap().to_string_lossy().into_owned();
             println!("{nombre}, página {}: diferencia {d:.3}, imagen: {imagen}", pagina + 1);
             // Solo las transparencias van como imagen. En Wine van más, por un error suyo con las plumas.
-            let transparente = *ruta == raros && *pagina == 1;
+            let transparente = *pagina == 1 && (*ruta == raros || *ruta == muestra("informe"));
             if d >= 0.03 || (imagen != transparente && std::env::var_os("CI").is_some()) {
                 mal.push((nombre, pagina + 1, d, imagen));
                 let carpeta = raiz().join("target/impresos");
