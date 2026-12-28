@@ -26,6 +26,9 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
   [DllImport("user32.dll")] public static extern int GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] static extern bool Lee(uint a, uint b, ref int v, uint f);
+  [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] static extern bool Pone(uint a, uint b, IntPtr v, uint f);
+  public static bool Animaciones { get { int v = 0; Lee(0x1042, 0, ref v, 0); return v != 0; } set { Pone(0x1043, 0, (IntPtr)(value ? 1 : 0), 2); } }
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   public static string Titulo(IntPtr h) { var s = new StringBuilder(400); GetWindowText(h, s, 400); return s.ToString(); }
@@ -92,10 +95,15 @@ $escritorio.MinimizeAll(); Start-Sleep -Milliseconds 700
 try {
   Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
   # Sin documento llega el logo. Las fotos se guardan al final, para no perderse el movimiento.
+  # Un servidor trae apagados los «Efectos de animación», y ahí Pidi lo muestra quieto.
+  $animado = [W]::Animaciones; if ($Entero) { [W]::Animaciones = $true }
   $script:p = Start-Process $pidi -PassThru; Aparece; $reloj = [Diagnostics.Stopwatch]::StartNew(); $cuadros = @()
   while ($reloj.ElapsedMilliseconds -lt 1300) { $cuadros += , @($reloj.ElapsedMilliseconds, [W]::Captura($h)) }
   foreach ($c in $cuadros) { $c[1].Save(('{0}\0-logo-{1:d4}ms.png' -f $salida, $c[0])); $c[1].Dispose() }
-  Foto 0-bienvenida; Exige ((Pixeles 255 79 46) -gt 40) "el logo de la bienvenida ($($cuadros.Count) fotos)"; Cierra
+  Foto 0-bienvenida; Exige ((Pixeles 255 79 46) -gt 40) 'el logo de la bienvenida'; Cierra
+  $distintas = @(Get-ChildItem "$salida\0-logo-*.png" | Get-FileHash | Select-Object -ExpandProperty Hash -Unique).Count
+  if ([W]::Animaciones) { Exige ($distintas -gt 10) "el logo se mueve ($distintas fotos distintas de $($cuadros.Count))" }
+  if ($Entero) { [W]::Animaciones = $animado }
   $raro = "$salida\carpeta con espacios ñandú 東京"; New-Item -ItemType Directory -Force $raro | Out-Null
   Copy-Item "$muestras\factura.pdf" "$raro\Factura №1 año 2026.pdf"
   Abre "$raro\Factura №1 año 2026.pdf"; Foto 1-factura
