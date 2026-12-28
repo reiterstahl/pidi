@@ -74,10 +74,12 @@ Salida real, **en Wine**. Sirve como ejemplo del formato, no como tiempo:
 | `informe.pdf` | 16 páginas con curvas y transparencias |
 | `largo.pdf` | 800 páginas |
 | `tamanos.pdf` | Siete tamaños, con rotaciones de 90, 180 y 270 |
-| `sin-permisos.pdf` | Se abre sin contraseña, pero el autor no deja copiar ni imprimir |
+| `sin-permisos.pdf` | Se abre sin contraseña, pero el autor no deja copiar, imprimir ni firmar |
 | `formulario.pdf`, `protegido.pdf` (contraseña `pidi`), `danado.pdf`, `cortado.pdf`, `vacio.pdf` | Compatibilidad y errores |
 
 `muestras/firmas/` tiene los firmados, con certificados inventados cuyas claves no se guardaron. Las listas `.crl` son las que entrega el emisor de prueba. `raiz.cer` es la autoridad que solo aceptan las pruebas: nunca hay que instalarla en una computadora.
+
+`muestras/cifradas/` tiene PDF con contraseña y ya firmados, uno por cada cifrado. Los hizo el motor de eSign en sus propias pruebas.
 
 Los cinco primeros llevan el mismo patrón en la primera página: bloque magenta de 150 × 50 puntos en (170, 130), quince barras de 2 puntos y la línea `TOTAL 1 234 567,89`.
 

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.." || exit 1
 docker build -q --target probar -t pidi-probar tools >/dev/null && docker build -q --target firmas -t pidi-firmas tools >/dev/null || exit 1
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); exes=$PWD/.cache/firma-pruebas
 salida=$PWD/.cache/humo-firma; mkdir -p "$salida"
-read -ra escenas <<<"${ESCENAS:-firmar firmar_giradas firmar_problemas firmar_ingles firmar_telefono telefono_problemas firmar_franja}"
+read -ra escenas <<<"${ESCENAS:-firmar firmar_giradas firmar_problemas firmar_clave firmar_ingles firmar_telefono telefono_problemas firmar_franja}"
 quien="$(id -u):$(id -g)"
 una() {
   local e=$1 mesa=$PWD/.cache/autoridad-$1 aut

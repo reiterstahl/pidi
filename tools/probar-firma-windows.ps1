@@ -67,6 +67,12 @@ EnPin (0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x0D); Firmada 33-firmado 'contrato �
 Exige ((Get-FileHash $propio).Hash -eq $antes) 'el original queda igual'
 PideFirmar 34-otra; AbrePin 34-otra; EnPin (0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x0D); Firmada 34-otra 'contrato ñandú-firmado-2'
 Cierra
+# Con contraseña: se escribe una vez, y la copia la conserva.
+$secreto = "$salida\secreto.pdf"; Copy-Item "$muestras\protegido.pdf" $secreto
+Abre $secreto; Escribe 'pidi'; Tecla 0x0D; Start-Sleep -Milliseconds 500
+PideFirmar 38-clave; AbrePin 38-clave; EnPin (0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x0D); Firmada 38-clave 'secreto-firmado'; Cierra
+Abre "$salida\secreto-firmado.pdf"; Exige ((Pixeles 255 255 255) -lt 5000) 'la copia pide la contraseña'
+Escribe 'pidi'; Tecla 0x0D; Exige (Espera 100 { (Pixeles 225 243 232) -gt 300 }) 'y al volver a abrirla sale en verde'; Foto 38-clave-abierta; Cierra
 # Con el teléfono: la autoridad hace de Agente GAUDI. Toca lo que recuerda el complemento, así que solo en un equipo de prueba.
 if ($Entero -and $env:PIDI_PRUEBA_GAUDI) {
   $clave = 'HKCU:\Software\Pidi\Firma'; New-Item $clave -Force | Out-Null; Set-ItemProperty $clave Medio telefono

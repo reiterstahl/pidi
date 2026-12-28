@@ -277,6 +277,11 @@ impl Documento {
         (firmas, self.lector.archivo.try_clone())
     }
 
+    /// Con la que se abrió, o vacía. Hace falta para ver qué se agregó después de una firma.
+    pub fn contrasena(&self) -> String {
+        self.clave.as_ref().and_then(|c| c.to_str().ok()).unwrap_or_default().into()
+    }
+
     /// Con qué contenido se abrió el archivo.
     pub fn edicion(&self) -> Edicion {
         self.lector.edicion

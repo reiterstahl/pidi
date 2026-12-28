@@ -275,7 +275,7 @@ impl App {
         self.actualizar();
     }
 
-    /// Una copia de lo que se está viendo: la muestra en el mismo lugar.
+    /// Una copia de lo que se está viendo: la muestra en el mismo lugar. Tiene la misma contraseña.
     pub fn abrir_copia(&mut self, ruta: PathBuf) {
         let mut pedido = primer_pedido(self.libre, self.gustos.presentacion);
         if let Some(d) = &self.doc
@@ -284,7 +284,8 @@ impl App {
             let posicion = Posicion::En(l.encuadre.x as f32, l.encuadre.y as f32);
             pedido = Pedido { pagina: d.pagina, ajuste: d.ajuste, posicion, ..pedido };
         }
-        self.abrir_en(ruta.into(), pedido);
+        let clave = self.doc.as_ref().and_then(|d| d.apertura.clave.clone());
+        self.abrir_en(Apertura { ruta, clave }, pedido);
         // Se sabe que está firmada: su franja ocupa el lugar de la otra sin esperar al documento.
         self.decir_firma(Some(barra::Firma::comprobando()));
     }

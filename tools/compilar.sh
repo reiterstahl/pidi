@@ -31,7 +31,7 @@ for nombre in "${!tareas[@]}"; do
 done
 [[ $fallo == 0 ]] || exit 1
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-python3 tools/empaquetar.py "$version" "target/$W/release" || exit 1
+tools/en-docker.sh python3 tools/empaquetar.py "$version" "target/$W/release" || exit 1
 tools/compilar-firma.sh || exit 1
 rm -f dist/Instalar-Pidi-*.exe # solo queda la versión actual
 tools/en-docker.sh makensis -V2 -WX -DVERSION="$version" instalador/pidi.nsi || exit 1

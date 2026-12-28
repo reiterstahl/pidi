@@ -1,0 +1,4 @@
+PDF con contraseña y ya firmados, con certificados inventados. Los cifró qpdf, los firmó el motor de
+eSign y los validó pyHanko: salen de sus pruebas (`pruebas/correr.sh firma`).
+
+Se abren con «abre» y los permisos son de «permisos», salvo acentos.pdf, que se abre con «Ñandú 東京 1».

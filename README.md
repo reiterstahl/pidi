@@ -142,7 +142,8 @@ This is an optional add-on for people who have Costa Rica's digital signature. Y
 - **Your PIN** goes straight to the card. It isn't saved, and Pidi never retries it on its own.
 - **What is shared:** with the card, the timestamp and the certificate's status are requested online, but the document stays on your computer. With the phone, the copy is handed to the GAUDI Agent, which does the signing.
 - **What it remembers:** your ID number, your name and the last design, only in your Windows user account. Removing the add-on erases them.
-- **What it can't do yet:** sign password-protected documents, or use the phone to add a signature to a document that already has one.
+- **Password-protected documents:** Pidi doesn't ask for the password again, and the signed copy keeps it. If whoever protected the document doesn't allow changes, it can't be signed.
+- **What it can't do yet:** use the phone to sign a document that has a password or is already signed. The card works for both.
 
 ## How it is built to be fast
 
@@ -185,7 +186,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, a document with a password, and pages of different sizes and rotations | Pass on Windows Server. Also tried on paper |
 | Flicker | Records every frame on screen while opening: none half drawn | Pass over 54 openings on Windows 11. On Windows Server with no graphics card, about 6 in 100 show one, the same as 0.3.1 |
 | Smooth movement | Measures how often a frame comes out while the wheel turns, at 4K and 240 Hz | Median of 4.2 ms, one for every screen frame |
-| Signing | With a made-up card and a made-up GAUDI: the twelve designs, a wrong PIN, cancelling and signing twice. Another program, pyHanko, validates the result | Pass on Linux, under Wine and on Windows Server. Also tried with a real card and a real phone |
+| Signing | With a made-up card and a made-up GAUDI: the twelve designs, a wrong PIN, cancelling, signing twice, and documents with a password. Another program, pyHanko, validates the result | Pass on Linux, under Wine and on Windows Server. Also tried with a real card and a real phone |
 | Installer | Installs, opens a PDF by file type, adds and removes signing, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine and on Windows Server |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |
 | Real Windows | Opens, navigates, zooms, maximizes and closes on Windows 11, at 4K and 150% scaling | Passes |
@@ -248,7 +249,7 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Default reader
 - [x] Following links
 - [x] Signing with Costa Rica's digital signature, as an add-on
-- [ ] Signing password-protected PDFs
+- [x] Signing password-protected PDFs
 - [ ] Your own signature design
 - [ ] Copying text with its formatting
 - [ ] macOS version

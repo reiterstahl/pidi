@@ -13,10 +13,10 @@ use pidi_firma::dibujo::Aviso;
 use pidi_firma::firma::{self, Documento, Fallo, Intentos, Leida};
 use pidi_firma::telefono::{self, Solicitud, TIPOS};
 use pidi_firma::{disenos, nombres, textos};
-use pidi_nucleo::complemento::{Dibujo, Edicion, Medio, Noticia, Orden, Sitio};
+use pidi_nucleo::complemento::{Dibujo, Edicion, Medio, Noticia, Orden, Sitio, recibir_clave};
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
-use std::io::{BufReader, stdin, stdout};
+use std::io::{BufReader, Stdin, stdin, stdout};
 use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,7 +30,7 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// La última tanda de muestras: el hilo que dibuja una anterior deja de hacerlo.
 static TANDA: AtomicU64 = AtomicU64::new(0);
@@ -147,6 +147,8 @@ enum Leido {
 struct Opciones {
     ruta: PathBuf,
     edicion: Option<Edicion>,
+    /// La del documento, o vacía.
+    clave: Zeroizing<String>,
     pidi: isize,
 }
 
@@ -221,16 +223,19 @@ fn leer_opciones() -> Opciones {
 }
 
 pub fn ejecutar() {
-    let opciones = leer_opciones();
+    let mut opciones = leer_opciones();
     if opciones.ruta.as_os_str().is_empty() {
         let texto = HSTRING::from(textos::suelto());
         unsafe { MessageBoxW(None, &texto, w!("Pidi x eSign"), MB_OK | MB_ICONINFORMATION) };
         return;
     }
+    let mut entrada = BufReader::new(stdin());
+    let Ok(clave) = recibir_clave(&mut entrada) else { std::process::exit(1) };
+    opciones.clave = Zeroizing::new(clave);
     tema::leer();
     let Ok(hwnd) = crear(HWND(opciones.pidi as _)) else { std::process::exit(1) };
     let (tx, rx) = mpsc::channel();
-    escuchar(hwnd, tx.clone());
+    escuchar(hwnd, entrada, tx.clone());
     ESTADO.set(Some(Estado {
         hwnd,
         opciones,
@@ -279,10 +284,9 @@ fn mandar(hwnd: isize, tx: &mpsc::Sender<Evento>, e: Evento) {
 }
 
 /// Atiende a Pidi en su propio hilo.
-fn escuchar(hwnd: HWND, tx: mpsc::Sender<Evento>) {
+fn escuchar(hwnd: HWND, mut r: BufReader<Stdin>, tx: mpsc::Sender<Evento>) {
     let hwnd = hwnd.0 as isize;
     std::thread::spawn(move || {
-        let mut r = BufReader::new(stdin());
         while let Ok(Some(o)) = Orden::leer(&mut r) {
             mandar(hwnd, &tx, Evento::Pidi(o));
         }
@@ -312,10 +316,11 @@ impl Estado {
         self.turno += 1;
         let (hwnd, tx, turno) = (self.hwnd.0 as isize, self.tx.clone(), self.turno);
         let (ruta, edicion) = (self.opciones.ruta.clone(), self.opciones.edicion);
+        let clave = self.opciones.clave.clone();
         let (medio, persona, diseno) = (self.medio, self.persona.clone(), self.diseno);
         en_su_hilo(move || {
             let leer = || -> Result<Leido, Fallo> {
-                let documento = Arc::new(Documento::leer(&ruta, edicion)?);
+                let documento = Arc::new(Documento::leer(&ruta, edicion, &clave)?);
                 let (quien, aviso) = match medio {
                     Medio::Tarjeta => {
                         let leida = firma::leer_tarjeta()?;

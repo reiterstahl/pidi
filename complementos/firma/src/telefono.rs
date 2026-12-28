@@ -80,9 +80,11 @@ pub fn persona(nombre: &str, tipo: &str, numero: &str) -> Option<Persona> {
     bien.then(|| Persona { nombre, identificacion, tipo: tipo.into() })
 }
 
-/// El aviso cambiaría lo que ya está firmado: con el teléfono no se puede agregar otra firma.
+/// El aviso cambiaría lo que ya está firmado: con el teléfono no se puede agregar otra firma. Tampoco
+/// firmar uno con contraseña, porque la copia se le entrega al agente, que tendría que abrirla.
 pub fn admite(d: &Documento) -> Result<(), Fallo> {
-    a_salvo(|| match Pdf::abrir(d.contenido.clone()) {
+    a_salvo(|| match d.pdf() {
+        Ok(pdf) if pdf.esta_cifrado() => Err(Fallo::ConClave),
         Ok(pdf) if esign_motor::firmar::tiene_firmas(&pdf) => Err(Fallo::YaFirmado),
         Ok(_) => Ok(()),
         Err(e) => Err(Fallo::de(&*e)),

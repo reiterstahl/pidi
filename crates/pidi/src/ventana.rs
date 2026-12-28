@@ -160,13 +160,13 @@ pub fn ejecutar() {
     ENVIAR.set(Some(tx.clone()));
     let pdfium = std::env::current_exe().unwrap_or_default().with_file_name("pdfium.dll");
     let trabajador = Trabajador::nuevo(pdfium, move |r| {
-        let Respuesta::Firmas { turno, firmas, archivo } = r else {
+        let Respuesta::Firmas { turno, firmas, archivo, contrasena } = r else {
             return mandar(&tx, Aviso::Motor(r));
         };
         // Leer el archivo entero puede tardar: que no frene ni a PDFium ni a la ventana.
         let tx = tx.clone();
         std::thread::spawn(move || {
-            firmas::revisar(&firmas, archivo, |d, falta, quienes| {
+            firmas::revisar(&firmas, archivo, &contrasena, |d, falta, quienes| {
                 mandar(&tx, Aviso::Firma(turno, d, falta, quienes))
             });
         });
@@ -911,7 +911,7 @@ fn firmar(hwnd: HWND) {
 
 fn firmar_de_nuevo(hwnd: HWND) {
     let Some(programa) = firmador::instalado() else { return };
-    let Some((ruta, edicion)) = con_app(|a| a.para_firmar()).flatten() else { return };
+    let Some((documento, edicion)) = con_app(|a| a.para_firmar()).flatten() else { return };
     let Some(tx) = ENVIAR.with_borrow(Clone::clone) else { return };
     if buscador::abierto(hwnd) {
         hacer(hwnd, Accion::DejarDeBuscar);
@@ -919,7 +919,7 @@ fn firmar_de_nuevo(hwnd: HWND) {
     let numero = FIRMAS.get() + 1;
     FIRMAS.set(numero);
     let contar = move |n| mandar(&tx, Aviso::Firmador(numero, n));
-    match firmador::Firmador::lanzar(&programa, &ruta, edicion, hwnd, contar) {
+    match firmador::Firmador::lanzar(&programa, &documento, edicion, hwnd, contar) {
         Ok(f) => _ = con_app(|a| a.empezar_firma(f, numero)),
         Err(_) => decir(hwnd, textos::sin_firmador()),
     }

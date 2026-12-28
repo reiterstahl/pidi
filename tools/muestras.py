@@ -258,8 +258,8 @@ def especiales():
     c.drawString(80, 500, "Contraseña: pidi")
     c.save()
 
-    # Se abre sin contraseña, pero el autor no deja copiar ni imprimir.
-    reglas = StandardEncryption("", "dueno", canPrint=0, canCopy=0, strength=128)
+    # Se abre sin contraseña, pero el autor no deja copiar, imprimir ni firmar.
+    reglas = StandardEncryption("", "dueno", canPrint=0, canCopy=0, canModify=0, canAnnotate=0, strength=128)
     c = nuevo("sin-permisos.pdf", encrypt=reglas)
     c.setFont("Negrita", 24)
     c.drawString(80, 500, "Solo para leer")

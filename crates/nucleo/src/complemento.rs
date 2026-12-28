@@ -1,5 +1,6 @@
 //! Lo que se dicen Pidi y el complemento que firma, que es otro programa. Hablan por la entrada y la
-//! salida del complemento, un renglón por mensaje. El PIN no pasa por acá: lo pide el complemento.
+//! salida del complemento, un renglón por mensaje. El PIN no pasa por acá: lo pide el complemento. La
+//! contraseña del documento sí, antes que nada: en los argumentos la vería cualquier otro programa.
 
 use std::fs::{File, Metadata};
 use std::io::{self, BufRead, Read, Write};
@@ -249,6 +250,24 @@ fn diseno(s: &str) -> io::Result<usize> {
     valor(s).and_then(|n| if n < DISENOS_MAXIMOS { Ok(n) } else { Err(mal()) })
 }
 
+/// Lo primero que Pidi manda: la contraseña con que se abrió el documento, o vacía si no hizo falta.
+pub fn entregar_clave(w: &mut impl Write, clave: &str) -> io::Result<()> {
+    let hex: String = clave.bytes().map(|b| format!("{b:02x}")).collect();
+    writeln!(w, "clave\t{hex}")?;
+    w.flush()
+}
+
+pub fn recibir_clave(r: &mut impl BufRead) -> io::Result<String> {
+    let campos = renglon(r)?.ok_or_else(mal)?;
+    let [orden, hex] = &campos[..] else { return Err(mal()) };
+    if orden != "clave" || !hex.is_ascii() {
+        return Err(mal());
+    }
+    let byte = |i: usize| hex.get(i..i + 2).and_then(|b| u8::from_str_radix(b, 16).ok());
+    let bytes: Option<Vec<u8>> = (0..hex.len()).step_by(2).map(byte).collect();
+    String::from_utf8(bytes.ok_or_else(mal)?).map_err(|_| mal())
+}
+
 impl Orden {
     pub fn escribir(&self, w: &mut impl Write) -> io::Result<()> {
         match self {
@@ -382,6 +401,30 @@ mod pruebas {
             assert_eq!(Noticia::leer(&mut r).unwrap(), Some(n));
         }
         assert_eq!(Noticia::leer(&mut r).unwrap(), None);
+    }
+
+    #[test]
+    fn la_contrasena_va_primero() {
+        for clave in ["", "pidi", "ñandú 東京\n\t con de todo"] {
+            let mut b = vec![];
+            entregar_clave(&mut b, clave).unwrap();
+            Orden::Leer.escribir(&mut b).unwrap();
+            let mut r = &b[..];
+            assert_eq!(recibir_clave(&mut r).unwrap(), clave);
+            assert_eq!(Orden::leer(&mut r).unwrap(), Some(Orden::Leer));
+        }
+        for s in [
+            "",
+            "leer\n",
+            "clave\n",
+            "clave\t6\n",
+            "clave\tzz\n",
+            "clave\tñ\n",
+            "clave\tff\n",
+            "clave\t70",
+        ] {
+            assert!(recibir_clave(&mut s.as_bytes()).is_err(), "{s:?}");
+        }
     }
 
     #[test]

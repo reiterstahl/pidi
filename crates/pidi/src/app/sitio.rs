@@ -58,9 +58,9 @@ pub enum Sigue {
 
 impl App {
     /// Lo que se está viendo, y con qué contenido se abrió.
-    pub fn para_firmar(&self) -> Option<(PathBuf, Edicion)> {
+    pub fn para_firmar(&self) -> Option<(Apertura, Edicion)> {
         let d = self.doc.as_ref().filter(|d| d.paginas > 0)?;
-        Some((d.apertura.ruta.clone(), d.edicion))
+        Some((d.apertura.clone(), d.edicion))
     }
 
     pub fn firmando(&self) -> bool {

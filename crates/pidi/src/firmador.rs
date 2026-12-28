@@ -2,7 +2,8 @@
 //! dice dónde va el aviso y escucha lo que cuenta. El PIN lo pide él y nunca pasa por Pidi.
 
 use crate::textos;
-use pidi_nucleo::complemento::{Edicion, Noticia, Orden};
+use pidi_nucleo::Apertura;
+use pidi_nucleo::complemento::{Edicion, Noticia, Orden, entregar_clave};
 use std::io::BufReader;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ impl Firmador {
     /// Empieza a leer la tarjeta. `contar` recibe lo que diga, desde otro hilo, y `None` al terminar.
     pub fn lanzar(
         programa: &Path,
-        documento: &Path,
+        documento: &Apertura,
         edicion: Edicion,
         hwnd: HWND,
         contar: impl Fn(Option<Noticia>) + Send + 'static,
@@ -36,7 +37,7 @@ impl Firmador {
             .args(["--idioma", textos::idioma()])
             .args(["--ventana", &(hwnd.0 as isize).to_string()])
             .args(["--edicion", &edicion.to_string()])
-            .arg(documento)
+            .arg(&documento.ruta)
             // Ni la carpeta del documento queda ocupada, ni se carga nada de ella.
             .current_dir(programa.parent().unwrap_or(programa))
             .creation_flags(CREATE_NO_WINDOW.0)
@@ -44,9 +45,11 @@ impl Firmador {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        let (Some(entrada), Some(salida)) = (proceso.stdin.take(), proceso.stdout.take()) else {
+        let (Some(mut entrada), Some(salida)) = (proceso.stdin.take(), proceso.stdout.take())
+        else {
             return Err(std::io::ErrorKind::BrokenPipe.into());
         };
+        entregar_clave(&mut entrada, documento.clave.as_deref().unwrap_or_default())?;
         std::thread::spawn(move || {
             let mut salida = BufReader::new(salida);
             while let Ok(Some(n)) = Noticia::leer(&mut salida) {

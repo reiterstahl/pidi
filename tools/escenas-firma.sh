@@ -82,6 +82,25 @@ firmar_problemas() {
   ls /tmp/docs | grep firmado && falla 'quedó algo firmado'; true
 }
 
+# Con contraseña: no la vuelve a pedir ni para firmar ni para mostrar la copia, que la conserva.
+firmar_clave() {
+  documento muestras/protegido.pdf secreto; xdotool type pidi; tecla Return; sleep 1
+  tecla f; espera_aviso; foto firmar_clave-colocando; tecla Return; espera_pin clave
+  # La contraseña no se ve en la orden de ningún programa.
+  local ordenes; ordenes=$(cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n')
+  [[ $ordenes == *pidi-firma.exe* ]] || falla 'no se vio la orden del complemento'
+  [[ $'\n'$ordenes$'\n' == *$'\npidi\n'* ]] && falla 'la contraseña está en la orden'
+  xdotool type 123456; tecla Return; firmado secreto-firmado; franja 'con contraseña' "$VERDE"; foto firmar_clave-listo 1
+  tecla f; espera_aviso 'otra vez'; raton 1180 800; tecla Return; espera_pin otra; xdotool type 123456; tecla Return
+  firmado secreto-firmado-2; franja 'dos veces' "$VERDE"; foto firmar_clave-dos 1
+  # Con el teléfono no se puede: lo dice, y se sigue con la tarjeta.
+  tecla f; espera_aviso; con_telefono; foto firmar_clave-telefono 2; cierra
+  cp /tmp/docs/*-firmado*.pdf /salida/firmados/
+  # La copia sigue pidiendo su contraseña.
+  abre 'Z:\tmp\docs\secreto-firmado-2.pdf'; espera_titulo 'secreto-firmado-2.pdf - Pidi'; foto firmar_clave-pide 1.2
+  xdotool type pidi; tecla Return; sleep 1; franja 'al volver a abrirla' "$VERDE"; foto firmar_clave-abierta; cierra
+}
+
 # En inglés, oscuro y con la pantalla más grande.
 firmar_ingles() {
   wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1

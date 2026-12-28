@@ -16,6 +16,8 @@ firmados = sorted(Path(sys.argv[2]).glob("*-firmado*.pdf"))
 for ruta in firmados:
     with ruta.open("rb") as f:
         lector = PdfFileReader(f)
+        if lector.encrypted:  # la de muestras/protegido.pdf
+            assert lector.decrypt("pidi").status.name != "FAILED", f"{ruta.name}: cambió la contraseña"
         # Solo con lo que trae el archivo, como dentro de diez años.
         reglas = lambda: DocumentSecurityStore.read_dss(lector).as_validation_context(contexto)
         # Una de las muestras ya traía la firma de otra autoridad: acá interesan las de la tarjeta.
