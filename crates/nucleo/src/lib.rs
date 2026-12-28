@@ -16,4 +16,6 @@ mod trabajador;
 pub mod vista;
 
 pub use motor::{Documento, Fallo, Mapa, Motor};
-pub use trabajador::{Apertura, Fin, Hoja, Impresion, Impresora, Pedido, Respuesta, Trabajador};
+pub use trabajador::{
+    Apertura, Fin, Hoja, Impresion, Impresora, Pedido, Respuesta, Salida, Trabajador,
+};

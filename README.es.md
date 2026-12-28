@@ -178,6 +178,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Ráfagas | Decenas de cambios seguidos de página y de documento: siempre queda el último | Pasa |
 | Fuentes | Con la lista de fuentes de Windows y sin ella, las páginas salen idénticas, píxel por píxel | Pasa en Wine |
 | Firmas | Dieciséis documentos: válidos, de largo plazo, alterados, falsificados, con agregados, vencidos, anulados y de una autoridad desconocida | Pasa en Windows Server |
+| Documentos hostiles | Páginas de medidas absurdas, cientos de miles de enlaces, miles de páginas con el mismo texto, un archivo que cambia antes de imprimirse: Pidi siempre responde, y abre el siguiente | Pasa |
 | Cambios disfrazados | Más de veinte maneras de cambiar un documento firmado y hacerlo pasar por un sello: ninguna sale en verde | Pasa |
 | Consulta en línea | Con un emisor de prueba en la misma computadora: vigente, anulado, lento y sin respuesta. A una autoridad desconocida no se le pide nada | Pasa en Windows Server. Falta comprobar que se actualice la lista de autoridades |
 | Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, busca, selecciona y copia, escribe contraseñas, se recupera de errores, cambia la presentación, arrastra y se usa solo con el teclado | Pasa |

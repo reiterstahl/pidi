@@ -12,6 +12,15 @@ const ESCALONES: [f32; 19] = [
     16.0, 32.0,
 ];
 
+/// El papel más grande, en puntos: más de 300 metros. Con el zoom al máximo, las cuentas en píxeles
+/// siguen entrando en sus enteros.
+const MEDIDA_MAXIMA: f32 = 1e6;
+
+/// El ancho o el alto de una hoja, según el PDF, que puede decir cualquier cosa.
+pub(crate) fn medida(v: f32) -> f32 {
+    if v.is_finite() { v.clamp(1.0, MEDIDA_MAXIMA) } else { 1.0 }
+}
+
 /// Lugar disponible para la página.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Area {
@@ -78,8 +87,7 @@ pub fn encuadrar(
     posicion: Posicion,
     area: Area,
 ) -> Encuadre {
-    // Un PDF defectuoso puede declarar páginas sin tamaño.
-    let (hw, hh) = (hoja_ancho.max(1.0), hoja_alto.max(1.0));
+    let (hw, hh) = (medida(hoja_ancho), medida(hoja_alto));
     let m = area.margen();
     let (w, h) = (area.ancho as f32, area.alto as f32);
     let a_lo_ancho = (w - 2.0 * m).max(1.0) / hw;
@@ -204,7 +212,7 @@ pub fn disponer(
         let a = hoja(f).unwrap_or(referencia);
         // A la última sin pareja se le deja el lugar: si no, saldría el doble de grande.
         let b = if f + 1 < paginas { hoja(f + 1).unwrap_or(a) } else { a };
-        [a, b].map(|(w, h)| (w.max(1.0), h.max(1.0)))
+        [a, b].map(|(w, h)| (medida(w), medida(h)))
     };
     let doble = p.doble && paginas > 1;
     let mut medir = |f: usize| {
@@ -387,7 +395,7 @@ pub fn en_papel((w, h): (f32, f32), p: Papel) -> ((i32, i32, i32, i32), i32) {
     let acostada = |a: f32, b: f32| a > b;
     let giro = (acostada(w, h) != acostada(p.ancho as f32, p.alto as f32) && w != h) as i32;
     let (w, h) = if giro == 1 { (h, w) } else { (w, h) };
-    let (w, h) = (w.max(1.0) * p.ppp.0 as f32 / 72.0, h.max(1.0) * p.ppp.1 as f32 / 72.0);
+    let (w, h) = (medida(w) * p.ppp.0 as f32 / 72.0, medida(h) * p.ppp.1 as f32 / 72.0);
     let (ux, uy, uw, uh) = p.util;
     let k = (uw as f32 / w).min(uh as f32 / h).min(1.0);
     let (w, h) = ((w * k).round() as i32, (h * k).round() as i32);

@@ -1115,8 +1115,8 @@ impl App {
     pub fn imprimir(&self, paginas: Vec<usize>, impresora: Box<dyn Impresora>) {
         match &self.doc {
             Some(d) => {
-                let documento = d.apertura.clone();
-                self.trabajador.imprimir(Impresion { documento, paginas, impresora })
+                let (documento, edicion) = (d.apertura.clone(), d.edicion);
+                self.trabajador.imprimir(Impresion { documento, edicion, paginas, impresora })
             }
             None => impresora.cerrar(false),
         }

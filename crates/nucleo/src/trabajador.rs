@@ -12,14 +12,21 @@ use crate::vista::{Ajuste, Area, Encuadre, Pieza, Posicion, Presentacion, dispon
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 /// De cuántas páginas para cada lado se informa el tamaño.
 const CERCA: usize = 24;
 /// Cuántas letras se recuerdan para que la búsqueda siguiente sea inmediata: unos 64 MB.
 const LETRAS_RECORDADAS: usize = 8 << 20;
+
+/// Cuánto se copia de una vez, en bytes. Miles de páginas pueden compartir el mismo texto: el archivo
+/// es chico y la copia, no.
+const COPIA_MAXIMA: usize = 32 << 20;
+/// Lo que se recuerda de una búsqueda.
+const HALLAZGOS_MAXIMOS: usize = 200_000;
 
 /// Un documento por abrir. La contraseña no se guarda ni se anota en ningún lado.
 #[derive(Clone)]
@@ -68,6 +75,8 @@ impl Pedido {
 pub struct Impresion {
     /// Se abre aparte: así se puede pasar a otro documento mientras sale.
     pub documento: Apertura,
+    /// La que se estaba leyendo. Si el archivo ya es otro, no se imprime.
+    pub edicion: Edicion,
     pub paginas: Vec<usize>,
     pub impresora: Box<dyn Impresora>,
 }
@@ -130,10 +139,10 @@ pub enum Respuesta {
         letras: Vec<Range<usize>>,
         fin: Option<Fin>,
     },
-    /// El texto elegido, listo para copiar.
+    /// El texto elegido, listo para copiar. `None` si es demasiado.
     Copia {
         turno: u64,
-        texto: String,
+        texto: Option<String>,
     },
     Fallo {
         turno: u64,
@@ -141,8 +150,17 @@ pub enum Respuesta {
     },
     /// Terminó una impresión.
     Impresa {
-        bien: bool,
+        como: Salida,
     },
+}
+
+/// Cómo terminó una impresión.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Salida {
+    Bien,
+    /// El archivo ya no es el que se estaba leyendo.
+    Cambio,
+    Mal,
 }
 
 /// Cómo terminó una búsqueda.
@@ -150,6 +168,8 @@ pub enum Respuesta {
 pub struct Fin {
     /// Un documento escaneado no tiene: no es que no se haya encontrado.
     pub hay_texto: bool,
+    /// Si se llegó a revisar todo el documento. Con una letra suelta puede haber demasiados.
+    pub entera: bool,
 }
 
 impl Respuesta {
@@ -227,7 +247,7 @@ impl Trabajador {
             .name("pdfium".into())
             // Los PDF pueden anidar formas muy adentro.
             .stack_size(8 << 20)
-            .spawn(move || trabajar(&suya, pdfium, avisar))
+            .spawn(move || insistir(&suya, &pdfium, &avisar))
             .expect("no se pudo crear el hilo de PDFium");
         Self { mesa, hilo: Some(hilo) }
     }
@@ -303,9 +323,28 @@ impl Drop for Trabajador {
     }
 }
 
-fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
+/// Un documento que haga caer a este hilo no puede dejar a la ventana esperando para siempre: se dice
+/// que no se pudo abrir y se empieza de nuevo.
+fn insistir(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
+    let intento = || trabajar(mesa, pdfium, avisar);
+    while std::panic::catch_unwind(AssertUnwindSafe(intento)).is_err() {
+        let turno = mesa.turno.load(Ordering::SeqCst);
+        let mut p = mesa.pendiente.lock().unwrap_or_else(PoisonError::into_inner);
+        // La impresión que estaba saliendo se perdió.
+        let perdida = p.impresiones > p.imprimir.len();
+        p.impresiones = p.imprimir.len();
+        drop(p);
+        mesa.hay.notify_all();
+        if perdida {
+            avisar(Respuesta::Impresa { como: Salida::Mal });
+        }
+        avisar(Respuesta::Fallo { turno, fallo: Fallo::Danado });
+    }
+}
+
+fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
     marcar("motor_inicio");
-    let motor = Motor::cargar(&pdfium);
+    let motor = Motor::cargar(pdfium);
     marcar("motor_listo");
     let mut abierto: Option<Documento> = None;
     // Lo entregado hace poco, y el último pedido que había en ese momento.
@@ -363,7 +402,7 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
             Tarea::Copiar => {
                 let c = copiando.as_mut().unwrap();
                 if abierto.as_mut().is_none_or(|d| c.otra(d)) {
-                    let texto = copiando.take().unwrap().texto;
+                    let texto = copiando.take().and_then(|c| c.entero());
                     avisar(Respuesta::Copia { turno, texto });
                 }
                 continue;
@@ -388,12 +427,12 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
                     imprimiendo = Some(Saliendo::nueva(motor.as_ref().ok(), i));
                 }
                 if let Some(s) = &mut imprimiendo
-                    && let Some(bien) = s.otra()
+                    && let Some(como) = s.otra()
                 {
-                    imprimiendo.take().unwrap().impresora.cerrar(bien);
+                    imprimiendo.take().unwrap().impresora.cerrar(como == Salida::Bien);
                     mesa.pendiente.lock().unwrap().impresiones -= 1;
                     mesa.hay.notify_all();
-                    avisar(Respuesta::Impresa { bien });
+                    avisar(Respuesta::Impresa { como });
                 }
                 continue;
             }
@@ -433,7 +472,7 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
             // Quien pidió esto todavía no sabía de lo que se entregó después.
             entregado.retain(|(t, _)| *t >= turno);
             p.tengo.extend(entregado.iter().map(|(_, z)| *z));
-            atender(mesa, d, &p, turno, &avisar, &mut entregado);
+            atender(mesa, d, &p, turno, avisar, &mut entregado);
         }
         if let Some(d) = abierto.as_ref().filter(|d| recien_abierto && d.firmado()) {
             let ((firmas, archivo), contrasena) = (d.firmas(), d.contrasena());
@@ -482,13 +521,14 @@ struct Buscando {
     que: Plegado,
     desde: usize,
     revisadas: usize,
+    hallazgos: usize,
     hay_texto: bool,
 }
 
 impl Buscando {
     fn nueva(b: Busqueda) -> Self {
         let que = Plegado::de(&b.que);
-        Self { numero: b.numero, que, desde: b.desde, revisadas: 0, hay_texto: false }
+        Self { numero: b.numero, que, desde: b.desde, revisadas: 0, hallazgos: 0, hay_texto: false }
     }
 
     /// Busca en una página más.
@@ -504,7 +544,10 @@ impl Buscando {
             if self.que.en_blanco() { vec![] } else { p.buscar(&self.que) }
         });
         self.revisadas += 1;
-        let fin = (self.revisadas == paginas).then_some(Fin { hay_texto: self.hay_texto });
+        self.hallazgos += letras.len();
+        let entera = self.revisadas == paginas;
+        let fin = (entera || self.hallazgos >= HALLAZGOS_MAXIMOS)
+            .then_some(Fin { hay_texto: self.hay_texto, entera });
         (n, letras, fin)
     }
 }
@@ -516,11 +559,16 @@ struct Copiando {
 }
 
 impl Copiando {
+    /// Un pedazo sin avisar sería peor que nada.
+    fn entero(self) -> Option<String> {
+        (self.texto.len() <= COPIA_MAXIMA).then_some(self.texto)
+    }
+
     /// Agrega una página. Devuelve si era la última.
     fn otra(&mut self, d: &mut Documento) -> bool {
         let (n, desde) = self.que.start;
         let ultima = self.que.end.0.min(d.paginas() - 1);
-        if n > ultima {
+        if n > ultima || self.texto.len() > COPIA_MAXIMA {
             return true;
         }
         if let Ok(t) = d.texto(n) {
@@ -537,6 +585,7 @@ impl Copiando {
 
 struct Saliendo {
     documento: Option<Documento>,
+    edicion: Edicion,
     paginas: std::vec::IntoIter<usize>,
     impresora: Box<dyn Impresora>,
 }
@@ -548,20 +597,25 @@ impl Saliendo {
         Self {
             documento: motor
                 .and_then(|m| m.abrir(&i.documento.ruta, i.documento.clave.as_deref()).ok()),
+            edicion: i.edicion,
             paginas: i.paginas.into_iter(),
             impresora: i.impresora,
         }
     }
 
     /// Manda una página más. Al terminar, dice si salió todo bien.
-    fn otra(&mut self) -> Option<bool> {
-        let Some(d) = &mut self.documento else { return Some(false) };
-        let Some(n) = self.paginas.next() else { return Some(true) };
+    fn otra(&mut self) -> Option<Salida> {
+        let Some(d) = &mut self.documento else { return Some(Salida::Mal) };
+        // Se mira en cada hoja, y también después de la última.
+        if d.edicion() != self.edicion || d.cambio() {
+            return Some(Salida::Cambio);
+        }
+        let Some(n) = self.paginas.next() else { return Some(Salida::Bien) };
         let bien = d.hoja(n).ok().and_then(|h| self.impresora.empezar(h)).is_some_and(|h| {
             // SAFETY: la impresora acaba de empezar esta hoja.
             unsafe { d.imprimir(n, h.dc, h.lugar, h.giro) }.is_ok()
         });
-        if bien && self.impresora.terminar() { None } else { Some(false) }
+        if bien && self.impresora.terminar() { None } else { Some(Salida::Mal) }
     }
 }
 

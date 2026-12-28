@@ -20,6 +20,8 @@ La DLL se carga por su ruta completa y sus dependencias solo desde System32.
 
 **Riesgo abierto:** PDFium interpreta archivos ajenos dentro del proceso de Pidi. Antes de publicar conviene evaluar un proceso aislado y cuánto cuesta al abrir.
 
+La [revisión de seguridad al abrir PDF](seguridad-pdf.md) propone cómo aislar el motor, limitar los recursos y medir el costo de apertura.
+
 ## Ventana Win32 directa
 
 Como en Zas: sin framework, para cuidar el arranque. Los botones y el campo son controles de Windows, así que funcionan con lectores de pantalla y teclado. En macOS se usará AppKit con el mismo núcleo.
@@ -145,6 +147,19 @@ Pendiente: copiar con formato. Hoy va solo el texto. Rolando lo notó al probar 
 - Se piden en la misma ventana, en el lugar de la página.
 - Quedan solo en memoria mientras el documento está abierto: PDFium las necesita otra vez si aparece una fuente poco común, y al imprimir, que abre el archivo aparte.
 - Copiar e imprimir respetan los permisos del autor. Quien entra con la contraseña del autor los tiene todos.
+
+## Documentos hechos para molestar
+
+Un PDF puede decir cualquier cosa: páginas de kilómetros, millones de enlaces, miles de páginas con el mismo texto. La regla es responder siempre y poder abrir otro después. Lo prueba `nucleo/tests/hostiles.rs`.
+
+- **Las medidas se revisan en un solo lugar** (`vista::medida`): lo que no es un número o pasa de 300 metros se recorta. Hasta la 1.1.0, una página absurda desbordaba las cuentas y dejaba a Pidi esperando para siempre.
+- **Si el hilo de PDFium se cae, se empieza de nuevo** y se dice que ese documento está dañado. Cubre los errores de Pidi. Uno de memoria dentro de PDFium todavía se lleva el programa entero: para eso hay que separarlo en otro proceso.
+- **Hay topes** para los enlaces y las letras de una página, las firmas y lo que pesan, los resultados de una búsqueda y lo que se copia de una vez. Ninguno se nota en un documento de verdad. Al pasarlos se dice: la búsqueda muestra «200000+», y una copia incompleta no reemplaza lo que había en el portapapeles.
+- **Los dibujos no necesitan un tope propio:** se dibuja solo lo que entra en la ventana y un poco alrededor, sin importar el zoom ni el tamaño de la página.
+- **Se imprime lo que se leyó.** Si el archivo cambió desde que se abrió, no sale nada y se explica. Para firmar ya era así.
+- **Una dirección tiene que decir a dónde va.** No se abren las que esconden el servidor detrás de un usuario (`https://mibanco.com@otro.com`), las que llevan letras invisibles o que dan vuelta el texto, ni un correo que pida adjuntar un archivo.
+- **No se pregunta antes de abrir un enlace.** Pidi ya muestra a dónde lleva, solo lo abre un clic, y preguntar siempre enseña a decir que sí sin leer.
+- **No se bloquea el archivo mientras se lee.** Impediría guardarlo a quien lo está editando en otro programa.
 
 ## Idioma
 

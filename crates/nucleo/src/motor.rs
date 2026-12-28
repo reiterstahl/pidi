@@ -7,7 +7,7 @@ use crate::fuentes;
 use crate::pdfium::*;
 use crate::texto::{Caja, Destino, Enlace, Letra, Texto, signo};
 use crate::tiempos::{marcar, marcar_en};
-use crate::vista::{Pieza, Puesto};
+use crate::vista::{Pieza, Puesto, medida};
 use std::collections::HashMap;
 use std::ffi::{CString, c_char, c_double, c_float, c_int, c_ulong, c_void};
 use std::path::Path;
@@ -86,10 +86,6 @@ impl Motor {
         archivo: std::fs::File,
         clave: Option<&str>,
     ) -> Result<Documento, Fallo> {
-        // En Unix una carpeta se abre como si fuera un archivo.
-        if archivo.metadata().is_ok_and(|m| m.is_dir()) {
-            return Err(Fallo::Danado);
-        }
         let lector = Box::new(Lector::nuevo(archivo).map_err(de_lectura)?);
         if lector.largo == 0 {
             return Err(Fallo::Vacio);
@@ -121,8 +117,30 @@ fn de_lectura(e: std::io::Error) -> Fallo {
     match e.kind() {
         std::io::ErrorKind::NotFound => Fallo::NoExiste,
         std::io::ErrorKind::PermissionDenied => Fallo::SinPermiso,
+        std::io::ErrorKind::InvalidData => Fallo::Danado,
         _ => Fallo::Lectura(e.to_string()),
     }
+}
+
+/// Ningún documento tiene tantas firmas, ni tan pesadas: esto es solo para que no se pueda pedir toda
+/// la memoria.
+const FIRMAS_MAXIMAS: usize = 200;
+const PESO_DE_FIRMA: usize = 16 << 20;
+/// En una sola página. Un libro entero no llega a esto.
+const LETRAS_MAXIMAS: c_int = 4_000_000;
+
+/// Lo que PDFium entrega en dos pasos: primero cuánto mide y después el contenido. Si no coinciden, o
+/// es demasiado, nada.
+fn en_dos_pasos<T: Clone + Default>(
+    maximo: usize,
+    leer: impl Fn(*mut T, c_ulong) -> c_ulong,
+) -> Vec<T> {
+    let largo = leer(std::ptr::null_mut(), 0);
+    if largo as usize > maximo {
+        return vec![];
+    }
+    let mut v = vec![T::default(); largo as usize];
+    if leer(v.as_mut_ptr(), largo) == largo { v } else { vec![] }
 }
 
 /// Cuántas páginas interpretadas se guardan: las que se ven juntas y alguna más.
@@ -236,24 +254,26 @@ impl Documento {
     /// Lo necesario para comprobar las firmas en otro hilo.
     pub fn firmas(&self) -> (Vec<Firma>, std::io::Result<std::fs::File>) {
         let api = &self.biblioteca.api;
-        let nulo = std::ptr::null_mut;
+        // SAFETY: PDFium escribe solo si lo que hay entra en el lugar que se le da.
         let leer = |f: Puntero| unsafe {
-            let mut contenido = vec![0u8; (api.FPDFSignatureObj_GetContents)(f, nulo(), 0) as _];
-            (api.FPDFSignatureObj_GetContents)(
-                f,
-                contenido.as_mut_ptr().cast(),
-                contenido.len() as _,
-            );
-            let mut rango =
-                vec![0; (api.FPDFSignatureObj_GetByteRange)(f, std::ptr::null_mut(), 0) as _];
-            (api.FPDFSignatureObj_GetByteRange)(f, rango.as_mut_ptr(), rango.len() as _);
-            let mut formato =
-                vec![0u8; (api.FPDFSignatureObj_GetSubFilter)(f, std::ptr::null_mut(), 0) as _];
-            (api.FPDFSignatureObj_GetSubFilter)(f, formato.as_mut_ptr().cast(), formato.len() as _);
+            // Si algo no se pudo leer queda vacío, y una firma así no se puede comprobar.
+            let contenido = en_dos_pasos(PESO_DE_FIRMA, |b: *mut u8, n| {
+                (api.FPDFSignatureObj_GetContents)(f, b.cast(), n)
+            });
+            let rango =
+                en_dos_pasos(64, |b: *mut c_int, n| (api.FPDFSignatureObj_GetByteRange)(f, b, n));
+            let mut formato = en_dos_pasos(256, |b: *mut u8, n| {
+                (api.FPDFSignatureObj_GetSubFilter)(f, b.cast(), n)
+            });
             formato.pop();
             Firma { contenido, rango, formato: String::from_utf8_lossy(&formato).into_owned() }
         };
-        let firmas = if self.firmado { self.campos_firmados().map(leer).collect() } else { vec![] };
+        let firmas = match self.campos_firmados().take(FIRMAS_MAXIMAS + 1).count() {
+            _ if !self.firmado => vec![],
+            // Con una de más ya no se sabe qué dice la última: no se comprueba ninguna.
+            n if n > FIRMAS_MAXIMAS => vec![],
+            _ => self.campos_firmados().map(leer).collect(),
+        };
         (firmas, self.lector.archivo.try_clone())
     }
 
@@ -269,6 +289,12 @@ impl Documento {
 
     pub fn paginas(&self) -> usize {
         self.paginas
+    }
+
+    /// Si alguien escribió en el archivo después de abrirlo. Lo que se lea de acá en más puede ser de
+    /// uno y de otro.
+    pub fn cambio(&self) -> bool {
+        Edicion::del_archivo(&self.lector.archivo).map_or(true, |e| e != self.lector.edicion)
     }
 
     fn permite(&self, que: c_ulong) -> bool {
@@ -548,7 +574,8 @@ unsafe fn leer_texto(api: &Api, doc: Puntero, pagina: Puntero, con_enlaces: bool
             return Texto::nuevo(hoja, vec![]).con_enlaces(enlaces);
         }
         if con_enlaces {
-            enlaces.extend(enlaces_escritos(api, texto, &caja));
+            let quedan = ENLACES_MAXIMOS - enlaces.len();
+            enlaces.extend(enlaces_escritos(api, texto, &caja).into_iter().take(quedan));
         }
         let letra = |i: c_int| {
             let mut r = Rectangulo::default();
@@ -569,7 +596,8 @@ unsafe fn leer_texto(api: &Api, doc: Puntero, pagina: Puntero, con_enlaces: bool
                 caja: if hay { caja(&r) } else { Caja::default() },
             }
         };
-        let letras = (0..(api.FPDFText_CountChars)(texto)).map(letra).collect();
+        let cuantas = (api.FPDFText_CountChars)(texto).min(LETRAS_MAXIMAS);
+        let letras = (0..cuantas).map(letra).collect();
         (api.FPDFText_ClosePage)(texto);
         Texto::nuevo(hoja, letras).con_enlaces(enlaces)
     }
@@ -595,9 +623,12 @@ unsafe fn enlaces_puestos(
     let (mut lista, mut sigue) = (vec![], 0);
     unsafe {
         let mut enlace = std::ptr::null_mut();
-        while lista.len() < ENLACES_MAXIMOS
+        let mut vistos = 0;
+        // También cuentan los que no llevan a ningún lado.
+        while vistos < ENLACES_MAXIMOS
             && (api.FPDFLink_Enumerate)(pagina, &mut sigue, &mut enlace) != 0
         {
+            vistos += 1;
             let mut r = Rectangulo::default();
             if (api.FPDFLink_GetAnnotRect)(enlace, &mut r) != 0
                 && let Some(destino) = destino_de(api, doc, enlace)
@@ -653,9 +684,11 @@ unsafe fn destino_de(api: &Api, doc: Puntero, enlace: Puntero) -> Option<Destino
             &mut y,
             &mut zoom,
         );
+        let (ancho, alto) = (medida(t.ancho), medida(t.alto));
         // Lo dice desde abajo. En una hoja girada no es exacto, pero la hoja es esa.
-        let arriba = (hay != 0 && hay_y != 0).then(|| (t.alto - y).clamp(0.0, t.alto));
-        Some(Destino::Pagina { numero, hoja: (t.ancho, t.alto), arriba })
+        let dice = hay != 0 && hay_y != 0 && y.is_finite();
+        let arriba = dice.then(|| (alto - y).clamp(0.0, alto));
+        Some(Destino::Pagina { numero, hoja: (ancho, alto), arriba })
     }
 }
 
@@ -681,7 +714,8 @@ unsafe fn enlaces_escritos(
                 continue;
             };
             // Una para cada renglón que ocupa.
-            for j in 0..(api.FPDFLink_CountRects)(web, i) {
+            let quedan = ENLACES_MAXIMOS.saturating_sub(lista.len());
+            for j in 0..(api.FPDFLink_CountRects)(web, i).min(quedan as c_int) {
                 let (mut x0, mut y0, mut x1, mut y1) = (0.0, 0.0, 0.0, 0.0);
                 if (api.FPDFLink_GetRect)(web, i, j, &mut x0, &mut y0, &mut x1, &mut y1) != 0 {
                     let r = Rectangulo {

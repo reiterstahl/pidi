@@ -64,7 +64,12 @@ impl Destino {
     pub fn web(direccion: &str) -> Option<Self> {
         const LARGO: usize = 2048;
         let d = direccion.trim();
-        if d.len() > LARGO || d.chars().any(char::is_control) {
+        // Las que no se ven o dan vuelta el texto harían que se lea una dirección que no es.
+        let engana = |c: char| {
+            matches!(c, '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}'..='\u{200F}'
+                | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}')
+        };
+        if d.len() > LARGO || d.chars().any(|c| c.is_control() || engana(c)) {
             return None;
         }
         let empieza = |con: &str| d.get(..con.len()).is_some_and(|i| i.eq_ignore_ascii_case(con));
@@ -84,8 +89,26 @@ impl Destino {
                 c => limpia.push(c),
             }
         }
-        Some(Self::Web(limpia))
+        se_entiende(&limpia).then_some(Self::Web(limpia))
     }
+}
+
+/// Si está claro a dónde va una dirección que ya empieza como corresponde.
+fn se_entiende(d: &str) -> bool {
+    let Some((esquema, resto)) = d.split_once(':') else { return false };
+    if esquema.eq_ignore_ascii_case("mailto") {
+        // Algunos programas de correo aceptan `attach`, que adjunta un archivo de quien escribe.
+        let conocido = |c: &str| {
+            let nombre = c.split('=').next().unwrap_or_default();
+            ["to", "cc", "subject", "body"].iter().any(|n| nombre.eq_ignore_ascii_case(n))
+        };
+        return resto
+            .split_once('?')
+            .is_none_or(|(_, campos)| campos.split('&').filter(|c| !c.is_empty()).all(conocido));
+    }
+    let servidor = resto.trim_start_matches('/').split(['/', '?', '#']).next().unwrap_or_default();
+    // «https://mibanco.com@otro.com» lleva a otro.com.
+    !servidor.is_empty() && !servidor.starts_with(':') && !servidor.contains('@')
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -385,6 +408,18 @@ mod pruebas {
             ("ms-settings:", None),
             ("https://a.com/\0b", None),
             ("ejemplo.com", None),
+            ("https://mibanco.com@otro.com/entrar", None),
+            ("https://a.com/usuario@casa?x=@", Some("https://a.com/usuario@casa?x=@")),
+            ("https:///a", Some("https:///a")),
+            ("https:///", None),
+            ("http://?a", None),
+            ("http://:80/", None),
+            ("https://a.com/\u{202E}fdp.exe", None),
+            ("https://a\u{200B}.com", None),
+            ("mailto:ana@a.com", Some("mailto:ana@a.com")),
+            ("MAILTO:ana@a.com?Subject=Hola&body=x", Some("MAILTO:ana@a.com?Subject=Hola&body=x")),
+            ("mailto:ana@a.com?attach=C:/x.txt", None),
+            ("mailto:ana@a.com?subject=a&%61ttach=x", None),
             ("", None),
         ] {
             assert_eq!(Destino::web(trae), abre.map(|a| Destino::Web(a.into())), "{trae}");
