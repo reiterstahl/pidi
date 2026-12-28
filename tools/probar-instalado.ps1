@@ -54,6 +54,9 @@ Exige (Test-Path $firma) 'y suma la firma si se la pide'
 Abre "$muestras\factura.pdf"; Foto 21-con-firma; Cierra
 Start-Process "$Carpeta\Instalar-Pidi-$Version.exe" -ArgumentList '/S' -Wait
 Exige (Test-Path $firma) 'la siguiente actualización la conserva'
+$anotado = "HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings\$([W]::SidDe('Pidi.Motor'))"
+Anota "el encierro quedó anotado en Windows: $(Test-Path $anotado)"
 Start-Process "$env:LOCALAPPDATA\Programs\Pidi\Desinstalar.exe" -ArgumentList '/S' -Wait; Start-Sleep 3
 Exige (-not (Test-Path $pidi) -and -not (Test-Path $firma)) 'se desinstala'
 Exige (-not ([Asociados]::De('.pdf') -contains 'Pidi')) 'y ya no sale en «Abrir con»'
+Exige (-not (Test-Path $anotado) -and -not (Test-Path "$env:LOCALAPPDATA\Packages\Pidi.Motor")) 'ni queda rastro del encierro'

@@ -29,6 +29,21 @@ public static class W {
   [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] static extern bool Lee(uint a, uint b, ref int v, uint f);
   [DllImport("user32.dll", EntryPoint="SystemParametersInfoW")] static extern bool Pone(uint a, uint b, IntPtr v, uint f);
   public static bool Animaciones { get { int v = 0; Lee(0x1042, 0, ref v, 0); return v != 0; } set { Pone(0x1043, 0, (IntPtr)(value ? 1 : 0), 2); } }
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint q, bool h, int id);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr p, uint q, out IntPtr t);
+  [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr t, int c, IntPtr b, int n, out int l);
+  [DllImport("userenv.dll", CharSet=CharSet.Unicode)] static extern int DeriveAppContainerSidFromAppContainerName(string n, out IntPtr s);
+  static string Sid(IntPtr s) { return new System.Security.Principal.SecurityIdentifier(s).Value; }
+  // Con qué nombre está encerrado un proceso y cuántos permisos tiene. Vacío si anda suelto.
+  public static string Encierro(int id) { IntPtr p = OpenProcess(0x1000, false, id), t; int l; string r = "";
+    if (p == IntPtr.Zero || !OpenProcessToken(p, 8, out t)) return "no se pudo mirar";
+    var b = Marshal.AllocHGlobal(4096);
+    if (GetTokenInformation(t, 29, b, 4, out l) && Marshal.ReadInt32(b) != 0) {
+      GetTokenInformation(t, 31, b, 4096, out l); r = Sid(Marshal.ReadIntPtr(b));
+      GetTokenInformation(t, 30, b, 4096, out l); r += ", permisos: " + Marshal.ReadInt32(b); }
+    Marshal.FreeHGlobal(b); CloseHandle(t); CloseHandle(p); return r; }
+  public static string SidDe(string nombre) { IntPtr s; DeriveAppContainerSidFromAppContainerName(nombre, out s); return Sid(s); }
   [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   public static string Titulo(IntPtr h) { var s = new StringBuilder(400); GetWindowText(h, s, 400); return s.ToString(); }
@@ -110,12 +125,20 @@ try {
   Exige ([W]::Titulo($h) -eq 'Factura №1 año 2026.pdf - Pidi') 'ruta con espacios y Unicode'
   Anota "ppp de la ventana: $([W]::GetDpiForWindow($h))"
   Exige ((Magenta) -gt 50) 'la página se ve'
+  $motor = @(Get-CimInstance Win32_Process -Filter "Name='pidi.exe' AND ParentProcessId=$($p.Id)")
+  Exige ($motor.Count -eq 1) 'el motor es otro proceso'
+  $esperado = "$([W]::SidDe('Pidi.Motor')), permisos: 0"; $encierro = [W]::Encierro($motor[0].ProcessId)
+  Exige ($encierro -eq $esperado) "está encerrado ($encierro)"
   # En una pantalla chica abre a todo el ancho.
   Tecla 0x30; $entera = Magenta
   Tecla 0x32; $ancho = Magenta; Foto 2-ancho; Exige ($ancho -gt $entera) "a todo el ancho ($ancho)"
   Tecla 0x30; Exige ([Math]::Abs((Magenta) - $entera) -lt 8) 'vuelve a la página entera'
   [void][W]::ShowWindow($h, 3); Start-Sleep -Milliseconds 500; Foto 3-maximizada; Exige ((Magenta) -gt 20) 'maximizada'
   Cierra
+  Abre "$muestras\factura.pdf"; $motor = Get-CimInstance Win32_Process -Filter "Name='pidi.exe' AND ParentProcessId=$($p.Id)"
+  Stop-Process -Id $motor.ProcessId -Force; Start-Sleep -Milliseconds 500; Foto 3-sin-motor
+  Exige (-not $p.HasExited -and (Magenta) -eq 0) 'si el motor se cae, Pidi lo dice y sigue'; Cierra
+  Exige (-not (Get-Process pidi -ErrorAction SilentlyContinue)) 'al cerrar no queda ningún motor'
   Abre "$muestras\largo.pdf"; Tecla 0x27; Exige ((Magenta) -eq 0) 'página siguiente'
   Tecla 0x47 -Ctrl
   foreach ($k in 0x38, 0x30, 0x30) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0) }
