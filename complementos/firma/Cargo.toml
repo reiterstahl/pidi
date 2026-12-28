@@ -11,7 +11,7 @@ publish.workspace = true
 pruebas = []
 
 [dependencies]
-esign-motor = { git = "https://github.com/reiterstahl/esign", rev = "c75b207ddfe6b3ca171e59dc64e8792130edbb93" }
+esign-motor = { git = "https://github.com/reiterstahl/esign", rev = "e4aee7e8fb15650bd9dded4faf524ec97695b986" }
 lopdf = { version = "0.48", default-features = false }
 pidi-nucleo = { path = "../../crates/nucleo" }
 sha2 = "0.10"

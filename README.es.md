@@ -142,7 +142,8 @@ Es un complemento optativo, para quien tiene la firma digital de Costa Rica. Se 
 - **El PIN** va directo a la tarjeta. No se guarda, y Pidi no lo repite por su cuenta.
 - **Qué se comparte:** con la tarjeta, se piden por Internet el sello de tiempo y el estado del certificado, pero el documento no sale de tu computadora. Con el teléfono, la copia se le entrega al Agente GAUDI, que es quien hace la firma.
 - **Qué recuerda:** tu identificación, tu nombre y el último diseño, solo en tu usuario de Windows. Se borra al quitar el complemento.
-- **Lo que todavía no puede:** firmar documentos con contraseña, ni agregar con el teléfono una firma a un documento que ya tiene otra.
+- **Documentos con contraseña:** Pidi no la vuelve a pedir, y la copia firmada la conserva. Si quien protegió el documento no permite cambios, no se puede firmar.
+- **Lo que todavía no puede:** firmar con el teléfono un documento que tiene contraseña o que ya está firmado. Con la tarjeta, sí.
 
 ## Cómo está hecho para ser rápido
 
@@ -184,7 +185,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Impresión | Imprime de verdad a un PDF y lo compara con el original: factura, formulario lleno, documento con contraseña, y hojas de distinto tamaño y giradas | Pasa en Windows Server. También probada en papel |
 | Parpadeos | Graba cada cuadro de la pantalla al abrir: ninguno a medio dibujar | Pasa en 54 aperturas en Windows 11. En Windows Server sin tarjeta gráfica, unas 6 de cada 100 muestran uno, igual que la 0.3.1 |
 | Movimiento suave | Mide cada cuánto sale un cuadro al girar la rueda, a 4K y 240 Hz | Mediana de 4,2 ms, uno por cada cuadro de la pantalla |
-| Firmar | Con una tarjeta y un GAUDI de mentira: los doce diseños, PIN equivocado, cancelar y firmar dos veces. Otro programa, pyHanko, valida lo firmado | Pasa en Linux, en Wine y en Windows Server. También probado con una tarjeta y un teléfono de verdad |
+| Firmar | Con una tarjeta y un GAUDI de mentira: los doce diseños, PIN equivocado, cancelar, firmar dos veces y documentos con contraseña. Otro programa, pyHanko, valida lo firmado | Pasa en Linux, en Wine y en Windows Server. También probado con una tarjeta y un teléfono de verdad |
 | Instalador | Instala, abre un PDF por su tipo, agrega y quita la firma, actualiza con Pidi abierto y desinstala sin dejar rastro ni tocar a otros lectores | Pasa en Wine y en Windows Server |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
 | Windows real | Abre, navega, amplía, maximiza y cierra en Windows 11, a 4K y con escala de 150 % | Pasa |
@@ -245,7 +246,7 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 - [x] Lector predeterminado
 - [x] Seguir enlaces
 - [x] Firmar con la firma digital de Costa Rica, como complemento
-- [ ] Firmar los PDF con contraseña
+- [x] Firmar los PDF con contraseña
 - [ ] Tu propio diseño de firma
 - [ ] Copiar el texto con su formato
 - [ ] Versión para macOS

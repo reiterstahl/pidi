@@ -122,8 +122,16 @@ pub fn fallo(f: &Fallo) -> String {
             "The file changed since you opened it. Open it again before signing.",
         ),
         Fallo::Protegido => segun(
-            "Este PDF está protegido, y Pidi todavía no puede firmarlo.",
-            "This PDF is protected, and Pidi cannot sign it yet.",
+            "Este PDF está protegido de una forma que Pidi no puede firmar.",
+            "This PDF is protected in a way that Pidi cannot sign.",
+        ),
+        Fallo::NoPermite => segun(
+            "Quien protegió este PDF no permite firmarlo. Pedile una copia que sí lo permita.",
+            "Whoever protected this PDF does not allow signing it. Ask them for a copy that does.",
+        ),
+        Fallo::ConClave => segun(
+            "Este PDF tiene contraseña, y con el teléfono no se puede firmar. Usá la tarjeta.",
+            "This PDF has a password, and it cannot be signed with the phone. Use the card.",
         ),
         Fallo::NoAdmite => segun(
             "Quien certificó este PDF no permite agregarle otra firma.",

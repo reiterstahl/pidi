@@ -3,6 +3,7 @@
 
 mod anexos;
 mod archivo;
+mod cifrado;
 pub mod complemento;
 pub mod firmas;
 mod fuentes;

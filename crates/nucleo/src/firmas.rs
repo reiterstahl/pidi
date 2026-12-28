@@ -141,6 +141,7 @@ impl Firma {
 pub fn dictaminar(
     firmas: &[Firma],
     archivo: &File,
+    contrasena: &str,
     mut comprobar: impl FnMut(&Firma) -> Comprobada,
 ) -> Dictamen {
     let largo = archivo.metadata().map_or(0, |m| m.len());
@@ -158,7 +159,7 @@ pub fn dictaminar(
     };
     let peor = hechas.iter().map(|h| h.1.estado).max().unwrap();
     let vigencia = hechas.iter().map(|h| h.1.vigencia).max().unwrap();
-    let entero = || *fin == largo || anexos::solo_sellos(archivo, *fin);
+    let entero = || *fin == largo || anexos::solo_sellos(archivo, *fin, contrasena);
     let estado = if peor == Estado::Valida && !entero() { Estado::Agregados } else { peor };
     let mut quienes: Vec<String> = vec![];
     for (_, c) in hechas {
@@ -198,7 +199,7 @@ mod pruebas {
     #[test]
     fn el_hueco_tiene_que_ser_solo_la_firma() {
         let a = archivo(b"hola<ab01>chau");
-        let estado = |f: Firma| dictaminar(&[f], &a, |_| dice(Estado::Valida, "Ana")).estado;
+        let estado = |f: Firma| dictaminar(&[f], &a, "", |_| dice(Estado::Valida, "Ana")).estado;
         assert_eq!(estado(firma(&[0, 4, 10, 4])), Estado::Valida);
         assert_eq!(estado(firma(&[0, 4, 10, 2])), Estado::Agregados);
         for malo in [
@@ -226,7 +227,7 @@ mod pruebas {
         let (f1, f2) = (firma(&[0, 3, 9, 3]), firma(&[0, 12, 18, 4]));
         let junta = |e1, e2| {
             // En el PDF pueden venir en cualquier orden.
-            dictaminar(&[f2.clone(), f1.clone()], &a, |f| {
+            dictaminar(&[f2.clone(), f1.clone()], &a, "", |f| {
                 if *f == f1 { dice(e1, "Ana") } else { dice(e2, "Luis") }
             })
         };
@@ -242,10 +243,11 @@ mod pruebas {
     fn un_sello_de_tiempo_no_responde_por_los_cambios() {
         let a = archivo(b"uno<ab01>dos<ab01>tres");
         let sello = Firma { formato: "ETSI.RFC3161".into(), ..firma(&[0, 12, 18, 4]) };
-        let d =
-            dictaminar(&[firma(&[0, 3, 9, 3]), sello.clone()], &a, |_| dice(Estado::Valida, "Ana"));
+        let d = dictaminar(&[firma(&[0, 3, 9, 3]), sello.clone()], &a, "", |_| {
+            dice(Estado::Valida, "Ana")
+        });
         assert_eq!(d.estado, Estado::Agregados);
-        let d = dictaminar(&[sello], &a, |_| unreachable!());
+        let d = dictaminar(&[sello], &a, "", |_| unreachable!());
         assert_eq!(d.estado, Estado::NoComprobable);
     }
 

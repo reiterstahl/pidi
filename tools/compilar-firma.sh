@@ -18,7 +18,7 @@ en cargo build --locked --release --target $W -p pidi-firma
 if grep -aq PIDI_PRUEBA_ $hecho/pidi-firma.exe; then echo "Es el de las pruebas"; exit 1; fi
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 mkdir -p dist/firma; cp $hecho/pidi-firma.exe dist/firma/
-tools/en-docker.sh python3 tools/licencias-firma.py dist/firma/LICENCIAS.txt
+tools/en-docker.sh python3 tools/licencias.py dist/firma/LICENCIAS.txt
 python3 - "$version" <<'P'
 import sys, zipfile
 from pathlib import Path

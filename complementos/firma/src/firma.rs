@@ -16,6 +16,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 /// El controlador de la tarjeta no admite dos usos a la vez.
 static LECTOR: Mutex<()> = Mutex::new(());
@@ -26,7 +27,12 @@ pub enum Fallo {
     NoSeLee,
     /// El archivo ya no es el que Pidi abrió.
     Cambio,
+    /// Con un cifrado que el motor no sabe continuar.
     Protegido,
+    /// Quien le puso la contraseña no deja firmarlo.
+    NoPermite,
+    /// Con el teléfono no se puede si tiene contraseña.
+    ConClave,
     /// Quien lo certificó no permite otra firma.
     NoAdmite,
     PdfRaro(String),
@@ -110,7 +116,12 @@ impl Fallo {
         }
         if dice("PIN de la tarjeta está bloqueado") {
             Self::PinBloqueado
-        } else if dice("protegido o cifrado") {
+        } else if dice("Quien protegió") {
+            Self::NoPermite
+        } else if dice("protegido o cifrado")
+            || dice("contraseña del PDF")
+            || dice("del PDF cifrado")
+        {
             Self::Protegido
         } else if dice("quien lo certificó") {
             Self::NoAdmite
@@ -138,6 +149,8 @@ impl Fallo {
             self,
             Self::Cambio
                 | Self::Protegido
+                | Self::NoPermite
+                | Self::ConClave
                 | Self::NoAdmite
                 | Self::PdfRaro(_)
                 | Self::NoSeLee
@@ -155,12 +168,14 @@ pub(crate) fn a_salvo<T>(f: impl FnOnce() -> Result<T, Fallo>) -> Result<T, Fall
 pub struct Documento {
     pub ruta: PathBuf,
     pub(crate) contenido: Vec<u8>,
+    /// Vacía si no hizo falta para abrirlo.
+    clave: Zeroizing<String>,
 }
 
 impl Documento {
     /// Lo lee una sola vez: se firma exactamente eso, aunque el archivo cambie después. Tiene que ser
-    /// lo mismo que Pidi está mostrando.
-    pub fn leer(ruta: &Path, edicion: Option<Edicion>) -> Result<Self, Fallo> {
+    /// lo mismo que Pidi está mostrando. La copia firmada queda con la misma contraseña.
+    pub fn leer(ruta: &Path, edicion: Option<Edicion>, clave: &str) -> Result<Self, Fallo> {
         let mut contenido = Vec::new();
         let mut leer = || -> std::io::Result<Edicion> {
             let mut f = File::open(ruta)?;
@@ -172,14 +187,19 @@ impl Documento {
         if contenido.len() as u64 != leida.largo() || edicion.is_some_and(|e| e != leida) {
             return Err(Fallo::Cambio);
         }
+        let d = Self { ruta: ruta.into(), contenido, clave: Zeroizing::new(clave.into()) };
         a_salvo(|| {
-            let pdf = Pdf::abrir(contenido.clone()).map_err(|e| match Fallo::de(&*e) {
+            let pdf = d.pdf().map_err(|e| match Fallo::de(&*e) {
                 Fallo::Otro(s) => Fallo::PdfRaro(s),
                 f => f,
             })?;
             admite_firmas(&pdf).map_err(|e| Fallo::de(&*e))
         })?;
-        Ok(Self { ruta: ruta.into(), contenido })
+        Ok(d)
+    }
+
+    pub(crate) fn pdf(&self) -> R<Pdf> {
+        Pdf::abrir_con(self.contenido.clone(), Some(&self.clave))
     }
 }
 
@@ -297,7 +317,7 @@ fn con_tarjeta(
     if tarjeta.certificado.der != leida.certificado {
         return Err(Problema::otra_tarjeta());
     }
-    let medidas = Pagina::leer(&Pdf::abrir(d.contenido.clone())?, s.pagina)?.medidas();
+    let medidas = Pagina::leer(&d.pdf()?, s.pagina)?.medidas();
     let (x, y, escala) = (s.x.into(), s.y.into(), s.escala.into());
     let recuadro = Recuadro::ubicar(diseno.formato, x, y, escala, medidas);
     let (red, raices, tsa) = (mundo::red(), mundo::raices()?, mundo::tsa());
@@ -305,6 +325,7 @@ fn con_tarjeta(
         red: &red,
         raices: &raices,
         tsa: &tsa,
+        clave: Some(&d.clave),
         razon: None,
         aviso: Some(AvisoEnPagina { diseno, pagina: s.pagina, recuadro, mostrar_razon: false }),
         avance: Some(avance),
@@ -348,19 +369,26 @@ mod pruebas {
         let muestras = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../muestras"));
         let ruta = muestras.join("factura.pdf");
         let edicion = Edicion::del_archivo(&File::open(&ruta).unwrap()).unwrap();
-        assert!(Documento::leer(&ruta, Some(edicion)).is_ok());
+        assert!(Documento::leer(&ruta, Some(edicion), "").is_ok());
         let otra = "7:7".parse().unwrap();
-        assert_eq!(Documento::leer(&ruta, Some(otra)).err(), Some(Fallo::Cambio));
-        assert_eq!(Documento::leer(&muestras.join("nada.pdf"), None).err(), Some(Fallo::NoSeLee));
-        for protegido in ["protegido.pdf", "sin-permisos.pdf"] {
-            let e = Documento::leer(&muestras.join(protegido), None).err();
-            assert_eq!(e, Some(Fallo::Protegido), "{protegido}");
+        assert_eq!(Documento::leer(&ruta, Some(otra), "").err(), Some(Fallo::Cambio));
+        let leer = |n: &str, clave| Documento::leer(&muestras.join(n), None, clave);
+        assert_eq!(leer("nada.pdf", "").err(), Some(Fallo::NoSeLee));
+        // Con contraseña, si es la que corresponde y quien se la puso deja firmarlo.
+        assert_eq!(leer("protegido.pdf", "").err(), Some(Fallo::Protegido));
+        assert_eq!(leer("protegido.pdf", "otra").err(), Some(Fallo::Protegido));
+        assert_eq!(leer("sin-permisos.pdf", "").err(), Some(Fallo::NoPermite));
+        for (nombre, clave) in
+            [("protegido.pdf", "pidi"), ("protegido.pdf", "dueno"), ("sin-permisos.pdf", "dueno")]
+        {
+            let d = leer(nombre, clave).unwrap();
+            assert_eq!(crate::telefono::admite(&d), Err(Fallo::ConClave), "{nombre}");
         }
-        let e = Documento::leer(&muestras.join("danado.pdf"), None).err();
+        let e = leer("danado.pdf", "").err();
         assert!(matches!(e, Some(Fallo::PdfRaro(_))), "{e:?}");
         // Ya firmados: se puede agregar otra.
         for firmado in ["valida", "dos-firmas", "largo-plazo"] {
-            assert!(Documento::leer(&muestras.join(format!("firmas/{firmado}.pdf")), None).is_ok());
+            assert!(leer(&format!("firmas/{firmado}.pdf"), "").is_ok());
         }
     }
 }

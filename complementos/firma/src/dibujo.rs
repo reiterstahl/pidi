@@ -23,15 +23,24 @@ const DE_MUESTRA: f32 = 1.5;
 fn pagina_suelta(diseno: &Diseno, datos: &Datos) -> R<Vec<u8>> {
     let (ancho, alto) = diseno.formato.medidas();
     let mut objetos = dibujar(diseno, datos, 0).objetos(5)?;
-    let pagina = format!(
-        "<</Type /Page /Parent 2 0 R /MediaBox [0 0 {ancho} {alto}] /Contents 4 0 R \
-         /Resources <</XObject <</Aviso 5 0 R>>>>>>"
-    );
+    let nombre = |n: &str| Object::Name(n.as_bytes().to_vec());
+    let objeto = |n: u32| Object::Reference((n, 0));
+    let catalogo = [("Type", nombre("Catalog")), ("Pages", objeto(2))];
+    let paginas =
+        [("Type", nombre("Pages")), ("Kids", vec![objeto(3)].into()), ("Count", 1.into())];
+    let aviso = Dictionary::from_iter([("Aviso", objeto(5))]);
+    let pagina = [
+        ("Type", nombre("Page")),
+        ("Parent", objeto(2)),
+        ("MediaBox", [0.0, 0.0, ancho, alto].map(Object::Real).to_vec().into()),
+        ("Contents", objeto(4)),
+        ("Resources", Dictionary::from_iter([("XObject", Object::Dictionary(aviso))]).into()),
+    ];
     for (numero, cuerpo) in [
-        (1, b"<</Type /Catalog /Pages 2 0 R>>".to_vec()),
-        (2, b"<</Type /Pages /Kids [3 0 R] /Count 1>>".to_vec()),
-        (3, pagina.into_bytes()),
-        (4, flujo(Dictionary::new(), b"/Aviso Do")),
+        (1, Dictionary::from_iter(catalogo).into()),
+        (2, Dictionary::from_iter(paginas).into()),
+        (3, Dictionary::from_iter(pagina).into()),
+        (4, flujo(Dictionary::new(), "/Aviso Do")),
     ] {
         objetos.push(Cambio { numero, generacion: 0, cuerpo });
     }

@@ -123,25 +123,27 @@ pub struct Firmante {
 pub fn revisar(
     firmas: &[Firma],
     archivo: io::Result<File>,
+    contrasena: &str,
     avisar: impl FnMut(Dictamen, bool, Vec<Firmante>),
 ) {
-    revisar_con(firmas, archivo, HCERTCHAINENGINE::default(), avisar);
+    revisar_con(firmas, archivo, contrasena, HCERTCHAINENGINE::default(), avisar);
 }
 
 fn revisar_con(
     firmas: &[Firma],
     archivo: io::Result<File>,
+    contrasena: &str,
     autoridades: HCERTCHAINENGINE,
     mut avisar: impl FnMut(Dictamen, bool, Vec<Firmante>),
 ) {
     let (Ok(archivo), Ok(cripto)) = (archivo, Cripto::cargar()) else {
         return avisar(Dictamen::imposible(), false, vec![]);
     };
-    let otros = certificados(&archivo);
+    let otros = certificados(&archivo, contrasena);
     let pasada = |consultar| {
         let medios = Medios { autoridades, otros: &otros, consultar };
         let mut firmantes = vec![];
-        let d = dictaminar(firmas, &archivo, |f| {
+        let d = dictaminar(firmas, &archivo, contrasena, |f| {
             let mut quien = Firmante::default();
             let c = unsafe { cripto.comprobar(f, &archivo, medios, &mut quien) };
             let nuevo = |f: &Firmante| f.certificado != quien.certificado;
@@ -709,7 +711,7 @@ mod pruebas {
             assert!(d.firmado(), "{n}");
             let (firmas, archivo) = d.firmas();
             let (mut avisos, mut firmantes) = (vec![], vec![]);
-            revisar_con(&firmas, archivo, a, |d, falta, f| {
+            revisar_con(&firmas, archivo, &d.contrasena(), a, |d, falta, f| {
                 let nombres: Vec<_> = f.iter().map(|f| f.quien.clone()).collect();
                 assert!(d.quienes.iter().all(|q| nombres.contains(q)), "{n}: {nombres:?}");
                 avisos.push((d, falta));
@@ -794,7 +796,7 @@ mod pruebas {
         let motor = Motor::cargar(&ver("PIDI_DLL")).unwrap();
         let (firmas, archivo) = motor.abrir(&ver("PIDI_PDF"), None).unwrap().firmas();
         println!("firmas: {}", firmas.len());
-        super::revisar(&firmas, archivo, |d, falta, f| {
+        super::revisar(&firmas, archivo, "", |d, falta, f| {
             println!("{:?} {:?} consultando={falta} firmantes={}", d.estado, d.vigencia, f.len());
         });
     }

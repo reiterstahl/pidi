@@ -5,9 +5,11 @@
 //! es que sí cambió: alguien podría disfrazar un cambio de sello.
 //!
 //! Las referencias pueden venir en una tabla clásica, comprimidas en un flujo o de las dos formas a la
-//! vez, y los objetos pueden ir sueltos o guardados dentro de otro.
+//! vez, y los objetos pueden ir sueltos o guardados dentro de otro. Con contraseña, se compara lo que
+//! dicen y no cómo están cifrados: el mismo texto se cifra distinto cada vez.
 
 use crate::archivo::leer_en;
+use crate::cifrado::{self, Datos, Metodo};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
@@ -105,8 +107,9 @@ fn sin_adornos(p: &[u8]) -> Vec<u8> {
 
 struct Objeto<'a> {
     numero: u32,
+    generacion: u32,
     valor: Valor,
-    flujo: Option<&'a [u8]>,
+    flujo: Option<Cow<'a, [u8]>>,
 }
 
 impl Objeto<'_> {
@@ -121,7 +124,7 @@ impl Objeto<'_> {
 
     /// El flujo sin comprimir. Solo conoce la compresión que usan todos para esto.
     fn datos(&self) -> Option<Cow<'_, [u8]>> {
-        let (d, f) = (self.dic()?, self.flujo?);
+        let (d, f) = (self.dic()?, self.flujo.as_deref()?);
         let solo = |v: &'_ Valor| match v {
             Valor::Lista(l) => (l.len() == 1).then(|| l[0].clone()),
             v => Some(v.clone()),
@@ -352,35 +355,77 @@ impl<'a> Texto<'a> {
         Some(n)
     }
 
-    /// Un texto entre paréntesis, sin interpretar: solo se compara.
+    /// Un texto entre paréntesis.
     fn literal(&mut self) -> Option<Vec<u8>> {
-        let desde = self.i;
-        let mut abiertos = 0;
+        self.tomar(b"(")?;
+        let (mut abiertos, mut t) = (1, vec![]);
+        // Un fin de línea vale lo mismo escrito de cualquier forma.
+        let linea = |s: &mut Self, c: u8| {
+            if c == b'\r' {
+                _ = s.tomar(b"\n");
+            }
+        };
         loop {
             let c = self.ver()?;
             self.i += 1;
-            match c {
-                b'\\' => self.i += 1,
-                b'(' => abiertos += 1,
-                b')' => abiertos -= 1,
-                _ => {}
-            }
-            if abiertos == 0 {
-                return Some(self.d[desde..self.i].to_vec());
-            }
+            t.push(match c {
+                b'\\' => {
+                    let c = self.ver()?;
+                    self.i += 1;
+                    match c {
+                        b'n' => b'\n',
+                        b'r' => b'\r',
+                        b't' => b'\t',
+                        b'b' => 8,
+                        b'f' => 12,
+                        b'0'..=b'7' => {
+                            let mut n = u32::from(c - b'0');
+                            for _ in 0..2 {
+                                let Some(c @ b'0'..=b'7') = self.ver() else { break };
+                                self.i += 1;
+                                n = n * 8 + u32::from(c - b'0');
+                            }
+                            n as u8
+                        }
+                        // El renglón sigue en el siguiente.
+                        b'\r' | b'\n' => {
+                            linea(self, c);
+                            continue;
+                        }
+                        c => c,
+                    }
+                }
+                b'\r' | b'\n' => {
+                    linea(self, c);
+                    b'\n'
+                }
+                b'(' => {
+                    abiertos += 1;
+                    c
+                }
+                b')' => {
+                    abiertos -= 1;
+                    if abiertos == 0 {
+                        return Some(t);
+                    }
+                    c
+                }
+                c => c,
+            });
         }
     }
 
-    /// El número y lo que vale. Se detiene antes de `stream` o `endobj`.
-    fn encabezado(&mut self) -> Option<(u32, Valor)> {
+    /// El número, la generación y lo que vale. Se detiene antes de `stream` o `endobj`.
+    fn encabezado(&mut self) -> Option<(u32, u32, Valor)> {
         let numero = self.entero()?.try_into().ok()?;
-        self.entero()?;
+        let generacion = self.entero()?.try_into().ok()?;
         (self.palabra() == b"obj").then_some(())?;
-        Some((numero, self.valor(0)?))
+        Some((numero, generacion, self.valor(0)?))
     }
 
+    /// Tal como está: si el PDF tiene contraseña, cifrado.
     fn objeto(&mut self) -> Option<Objeto<'a>> {
-        let (numero, valor) = self.encabezado()?;
+        let (numero, generacion, valor) = self.encabezado()?;
         let mut fin = self.palabra();
         let mut flujo = None;
         if fin == b"stream" {
@@ -390,9 +435,9 @@ impl<'a> Texto<'a> {
             self.i += largo;
             (self.palabra() == b"endstream").then_some(())?;
             fin = self.palabra();
-            flujo = Some(datos);
+            flujo = Some(datos.into());
         }
-        (fin == b"endobj").then_some(Objeto { numero, valor, flujo })
+        (fin == b"endobj").then_some(Objeto { numero, generacion, valor, flujo })
     }
 
     /// Una tabla de referencias y su `trailer`.
@@ -423,16 +468,98 @@ impl<'a> Texto<'a> {
     }
 }
 
+/// Con qué se lee un PDF que tiene contraseña.
+struct Cifrado {
+    clave: Vec<u8>,
+    textos: Metodo,
+    flujos: Metodo,
+    metadatos: bool,
+    /// El que dice cómo está cifrado lo demás, si no está en el mismo `trailer`.
+    propio: Option<u32>,
+}
+
+impl Cifrado {
+    fn leer(dic: &Dic, propio: Option<u32>, id: &[u8], contrasena: &str) -> Option<Self> {
+        let ver = |k: &str| dic.get(k.as_bytes());
+        let texto = |k| if let Some(Valor::Texto(t)) = ver(k) { &t[..] } else { &[] };
+        ver("Filter")?.es("Standard").then_some(())?;
+        let (v, r) = (ver("V")?.entero()?, ver("R")?.entero()?);
+        let metadatos = !matches!(ver("EncryptMetadata"), Some(Valor::Simple(s)) if s == b"false");
+        let metodo = |cual: &str| {
+            let Some(Valor::Nombre(n)) = ver(cual) else { return Some(Metodo::Nada) };
+            if n == b"Identity" {
+                return Some(Metodo::Nada);
+            }
+            let filtro = ver("CF")?.dic()?.get(n)?.dic()?.get(&b"CFM"[..])?;
+            let conocidos =
+                [("V2", Metodo::Rc4), ("AESV2", Metodo::Aes), ("AESV3", Metodo::Aes256)];
+            conocidos.into_iter().find(|(n, _)| filtro.es(n)).map(|c| c.1)
+        };
+        let (textos, flujos, largo) = match v {
+            1 => (Metodo::Rc4, Metodo::Rc4, 5),
+            2 => (Metodo::Rc4, Metodo::Rc4, ver("Length").map_or(Some(40), Valor::entero)? / 8),
+            4 | 5 => (metodo("StrF")?, metodo("StmF")?, 16),
+            _ => return None,
+        };
+        // El número puede venir con signo o sin él.
+        let p = if let Valor::Simple(p) = ver("P")? { std::str::from_utf8(p).ok()? } else { "" };
+        let p = p.parse::<i64>().ok()? as u32;
+        let (o, u, oe, ue) = (texto("O"), texto("U"), texto("OE"), texto("UE"));
+        let clave = Datos { r, largo, o, u, oe, ue, p, id, metadatos }.clave(contrasena)?;
+        Some(Self { clave, textos, flujos, metadatos, propio })
+    }
+
+    fn abrir<'a>(&self, mut o: Objeto<'a>) -> Option<Objeto<'a>> {
+        let sin_cifrar =
+            Some(o.numero) == self.propio || o.es("XRef") || o.es("Metadata") && !self.metadatos;
+        if !sin_cifrar {
+            let quien = (o.numero, o.generacion);
+            self.valor(quien, &mut o.valor)?;
+            if let Some(f) = o.flujo {
+                o.flujo = Some(cifrado::abrir(self.flujos, &self.clave, quien, &f)?.into());
+            }
+        }
+        Some(o)
+    }
+
+    fn valor(&self, quien: (u32, u32), v: &mut Valor) -> Option<()> {
+        match v {
+            Valor::Texto(t) => *t = cifrado::abrir(self.textos, &self.clave, quien, t)?,
+            Valor::Lista(l) => l.iter_mut().try_for_each(|v| self.valor(quien, v))?,
+            Valor::Dic(d) => {
+                // Lo único que va siempre a la vista es la firma misma.
+                let tipo = d.get(&b"Type"[..]);
+                let firma = tipo.is_some_and(|t| t.es("Sig") || t.es("DocTimeStamp"))
+                    || d.contains_key(&b"ByteRange"[..]);
+                d.iter_mut()
+                    .filter(|(k, _)| !(firma && *k == b"Contents"))
+                    .try_for_each(|(_, v)| self.valor(quien, v))?;
+            }
+            _ => {}
+        }
+        Some(())
+    }
+}
+
+/// El primero de los dos identificadores: es parte de la clave, y no cambia nunca.
+fn identificador(trailer: &Dic) -> &[u8] {
+    match trailer.get(&b"ID"[..]).and_then(Valor::lista) {
+        Some([Valor::Texto(t), ..]) => t,
+        _ => &[],
+    }
+}
+
 /// El documento como estaba al terminar en `d`.
 struct Revision<'a> {
     d: &'a [u8],
     inicio: u64,
     donde: HashMap<u32, Option<Lugar>>,
     trailer: Dic,
+    cifrado: Option<Cifrado>,
 }
 
 impl<'a> Revision<'a> {
-    fn leer(d: &'a [u8]) -> Option<Self> {
+    fn leer(d: &'a [u8], contrasena: &str) -> Option<Self> {
         d.starts_with(b"%PDF-").then_some(())?;
         let i = d.windows(9).rposition(|v| v == b"startxref")?;
         let mut t = Texto { d, i: i + 9 };
@@ -472,20 +599,32 @@ impl<'a> Revision<'a> {
             };
             trailer.get_or_insert(t);
         }
-        Some(Self { d, inicio, donde, trailer: trailer? })
+        let mut r = Self { d, inicio, donde, trailer: trailer?, cifrado: None };
+        if let Some(e) = r.trailer.get(&b"Encrypt"[..]) {
+            let propio = if let Valor::Ref(n) = e { Some(*n) } else { None };
+            let (e, id) = (r.seguir(e)?, identificador(&r.trailer));
+            r.cifrado = Some(Cifrado::leer(e.dic()?, propio, id, contrasena)?);
+        }
+        Some(r)
+    }
+
+    /// Lo que dice, aunque esté cifrado.
+    fn abrir<'b>(&self, o: Objeto<'b>) -> Option<Objeto<'b>> {
+        if let Some(c) = &self.cifrado { c.abrir(o) } else { Some(o) }
     }
 
     fn objeto(&self, numero: u32) -> Option<Objeto<'a>> {
         match (*self.donde.get(&numero)?)? {
             Lugar::En(i) => {
                 let i = usize::try_from(i).ok()?;
-                Texto { d: self.d, i }.objeto().filter(|o| o.numero == numero)
+                let o = Texto { d: self.d, i }.objeto().filter(|o| o.numero == numero)?;
+                self.abrir(o)
             }
             Lugar::Dentro(o, i) => {
                 // El que guarda a otros nunca está guardado.
                 matches!(self.donde.get(&o)?, Some(Lugar::En(_))).then_some(())?;
                 let (n, valor) = self.objeto(o)?.contenido()?.into_iter().nth(i)?;
-                (n == numero).then_some(Objeto { numero, valor, flujo: None })
+                (n == numero).then_some(Objeto { numero, generacion: 0, valor, flujo: None })
             }
         }
     }
@@ -499,8 +638,11 @@ impl<'a> Revision<'a> {
                 None => continue,
                 Some(Lugar::En(i)) => {
                     let mut t = Texto { d: self.d, i: usize::try_from(*i).ok()? };
-                    let (numero, v) = t.encabezado()?;
-                    (numero, (v, t.palabra() == b"stream"))
+                    let (numero, generacion, valor) = t.encabezado()?;
+                    // Acá solo interesa si lleva un flujo, y no lo que trae.
+                    let flujo = (t.palabra() == b"stream").then(|| Cow::Borrowed(&[][..]));
+                    let o = self.abrir(Objeto { numero, generacion, valor, flujo })?;
+                    (numero, (o.valor, o.flujo.is_some()))
                 }
                 Some(Lugar::Dentro(o, i)) => {
                     if !guardados.contains_key(o) {
@@ -532,9 +674,9 @@ fn todo(archivo: &File) -> Option<Vec<u8>> {
 
 /// Los certificados que el documento guarda para que su firma se pueda comprobar más adelante.
 /// Nada de esto está comprobado.
-pub fn certificados(archivo: &File) -> Vec<Vec<u8>> {
-    fn buscar(d: &[u8]) -> Option<Vec<Vec<u8>>> {
-        let r = Revision::leer(d)?;
+pub fn certificados(archivo: &File, contrasena: &str) -> Vec<Vec<u8>> {
+    fn buscar(d: &[u8], contrasena: &str) -> Option<Vec<Vec<u8>>> {
+        let r = Revision::leer(d, contrasena)?;
         let raiz = r.seguir(r.trailer.get(&b"Root"[..])?)?;
         let dss = r.seguir(raiz.dic()?.get(&b"DSS"[..])?)?;
         let lista = r.seguir(dss.dic()?.get(&b"Certs"[..])?)?;
@@ -545,16 +687,16 @@ pub fn certificados(archivo: &File) -> Vec<Vec<u8>> {
         };
         Some(lista.lista()?.iter().take(64).filter_map(uno).collect())
     }
-    todo(archivo).and_then(|d| buscar(&d)).unwrap_or_default()
+    todo(archivo).and_then(|d| buscar(&d, contrasena)).unwrap_or_default()
 }
 
 /// Si desde `fin` solo hay datos para comprobar la firma y sellos de tiempo.
-pub(crate) fn solo_sellos(archivo: &File, fin: u64) -> bool {
-    todo(archivo).is_some_and(|d| revisar(&d, fin as usize).is_some())
+pub(crate) fn solo_sellos(archivo: &File, fin: u64, contrasena: &str) -> bool {
+    todo(archivo).is_some_and(|d| revisar(&d, fin as usize, contrasena).is_some())
 }
 
-fn revisar(d: &[u8], fin: usize) -> Option<()> {
-    let firmado = Revision::leer(d.get(..fin)?)?;
+fn revisar(d: &[u8], fin: usize, contrasena: &str) -> Option<()> {
+    let firmado = Revision::leer(d.get(..fin)?, contrasena)?;
     let Some(&Valor::Ref(raiz)) = firmado.trailer.get(&b"Root"[..]) else { return None };
 
     // Todo lo agregado tiene que leerse de corrido, y cada tabla apuntar solo a lo que ya se leyó.
@@ -572,7 +714,7 @@ fn revisar(d: &[u8], fin: usize) -> Option<()> {
         let clasica = d[t.i..].starts_with(b"xref");
         cerrado = clasica || d[t.i..].starts_with(b"startxref");
         if !cerrado {
-            let o = t.objeto()?;
+            let o = firmado.abrir(t.objeto()?)?;
             sueltos += 1;
             posiciones.insert(desde, o.numero);
             if o.es("XRef") {
@@ -584,7 +726,8 @@ fn revisar(d: &[u8], fin: usize) -> Option<()> {
                 // Con dos del mismo número no se sabría a cuál apunta la tabla.
                 guardados.insert(o.numero, numeros).is_none().then_some(())?;
                 for (numero, valor) in dentro {
-                    nuevos.entry(numero).or_default().push(Objeto { numero, valor, flujo: None });
+                    let o = Objeto { numero, generacion: 0, valor, flujo: None };
+                    nuevos.entry(numero).or_default().push(o);
                 }
             }
             nuevos.entry(o.numero).or_default().push(o);
@@ -598,7 +741,7 @@ fn revisar(d: &[u8], fin: usize) -> Option<()> {
             })
         };
         let claves = |d: &Dic, mas: &[&str]| {
-            let conocidas = ["Size", "Root", "Info", "ID", "Prev"];
+            let conocidas = ["Size", "Root", "Info", "ID", "Prev", "Encrypt"];
             let conocida = |k: &[u8]| conocidas.iter().chain(mas).any(|c| c.as_bytes() == k);
             d.keys().all(|k| conocida(k))
         };
@@ -623,6 +766,11 @@ fn revisar(d: &[u8], fin: usize) -> Option<()> {
             }
         };
         (trailer.get(&b"Root"[..])? == &Valor::Ref(raiz)).then_some(())?;
+        // Ni ponerle contraseña, ni sacársela, ni cambiársela.
+        let cifrado = |t: &Dic| t.get(&b"Encrypt"[..]).cloned();
+        let misma =
+            firmado.cifrado.is_none() || identificador(&trailer) == identificador(&firmado.trailer);
+        (cifrado(&trailer) == cifrado(&firmado.trailer) && misma).then_some(())?;
         (trailer.get(&b"Prev"[..])?.entero()? as u64 == anterior).then_some(())?;
         anterior = inicio;
     }
@@ -896,7 +1044,7 @@ mod pruebas {
 
     /// Agrega objetos y su tabla, como cualquier programa que guarda cambios al final.
     fn agregar(d: &mut Vec<u8>, objetos: &[(u32, &str)], extra: &str) {
-        let previo = Revision::leer(d).map(|r| r.inicio);
+        let previo = Revision::leer(d, "").map(|r| r.inicio);
         let mut tabla = String::from("xref\n0 1\n0000000000 65535 f \n");
         for (n, t) in objetos {
             tabla += &format!("{n} 1\n{:010} 00000 n \n", d.len());
@@ -925,7 +1073,7 @@ mod pruebas {
         if modo == Clasico {
             return agregar(d, objetos, "");
         }
-        let previo = Revision::leer(d).unwrap();
+        let previo = Revision::leer(d, "").unwrap();
         // Un número que ya se usó sería un cambio.
         let n = if previo.donde.contains_key(&90) { 92 } else { 90 };
         let previo = previo.inicio;
@@ -1037,10 +1185,10 @@ mod pruebas {
         let fin = d.len();
         agregar_en(&mut d, &objetos, modo);
         // La segunda vuelta comprueba que lo comprimido también se lee como parte de lo firmado.
-        revisar(&d, fin).is_some() && {
+        revisar(&d, fin, "").is_some() && {
             let fin = d.len();
             agregar_en(&mut d, &[(5, "<</Title(Otra vez)>>")], modo);
-            revisar(&d, fin).is_some()
+            revisar(&d, fin, "").is_some()
         }
     }
 
@@ -1054,7 +1202,7 @@ mod pruebas {
         let catalogo = CATALOGO.replace("/Pages", "/DSS<</Certs[]>>/Pages");
         agregar(&mut d, &[(1, &catalogo)], "");
         agregar(&mut d, &[(5, "<</Title(Contrato)>>")], "");
-        assert!(revisar(&d, fin).is_some());
+        assert!(revisar(&d, fin, "").is_some());
     }
 
     #[test]
@@ -1143,7 +1291,7 @@ mod pruebas {
             d
         };
         let fin = firmado().len();
-        assert!(revisar(&bueno, fin).is_some());
+        assert!(revisar(&bueno, fin, "").is_some());
         let cambiar = |a: &str, b: &str| {
             let t = String::from_utf8(bueno[fin..].to_vec()).unwrap();
             assert!(t.contains(a), "{a}");
@@ -1162,7 +1310,7 @@ mod pruebas {
             ("%%EOF\n", "%%EOF\nalgo"),
             ("0000000000 65535 f", "0000000000 65535 f \n4 1\n0000000000 00001 f"),
         ] {
-            assert!(revisar(&cambiar(a, b), fin).is_none(), "{a} -> {b}");
+            assert!(revisar(&cambiar(a, b), fin, "").is_none(), "{a} -> {b}");
         }
     }
 
@@ -1172,7 +1320,7 @@ mod pruebas {
         let probar = |guardado: &str, filas: &[[u8; 4]], indice: &str, extra: &str| {
             let mut d = firmado();
             let fin = d.len();
-            let previo = Revision::leer(&d).unwrap().inicio;
+            let previo = Revision::leer(&d, "").unwrap().inicio;
             d.extend(
                 format!("90 0 obj\n<</Type/ObjStm/N 1/First 4/Length {}>>stream\n{guardado}\nendstream\nendobj\n", guardado.len())
                     .bytes(),
@@ -1188,7 +1336,7 @@ mod pruebas {
             );
             d.extend([&datos[..], b"\nendstream\nendobj\n"].concat());
             d.extend(format!("startxref\n{i}\n%%EOF\n").bytes());
-            revisar(&d, fin).is_some()
+            revisar(&d, fin, "").is_some()
         };
         let (guardado, indice) = ("5 0 <</Title(A)>>", "5 1 90 2");
         let filas = [[2, 0, 90, 0], [1, 90, 0, 0], [1, 91, 0, 0]];
@@ -1206,6 +1354,99 @@ mod pruebas {
         assert!(!probar("5 9 <</Title(A)>>", &filas, indice, ""));
     }
 
+    fn cifrada(nombre: &str) -> (Vec<u8>, usize) {
+        let carpeta = concat!(env!("CARGO_MANIFEST_DIR"), "/../../muestras/cifradas");
+        let d = std::fs::read(format!("{carpeta}/{nombre}.pdf")).unwrap();
+        // Después de la firma van los datos para comprobarla y el sello.
+        let finales =
+            d.windows(6).enumerate().filter(|(_, v)| *v == b"%%EOF\n").map(|(i, _)| i + 6);
+        let finales: Vec<usize> = finales.collect();
+        let fin = finales[finales.len() - 3];
+        (d, fin)
+    }
+
+    #[test]
+    fn con_contrasena_se_revisa_igual() {
+        for (nombre, claves) in [
+            ("rc4-40", ["abre", "permisos"]),
+            ("rc4-128", ["abre", "permisos"]),
+            ("aes-128", ["abre", "permisos"]),
+            ("aes-256-comprimido", ["abre", "permisos"]),
+            ("acentos", ["Ñandú 東京 1", "permisos"]),
+        ] {
+            let (d, fin) = cifrada(nombre);
+            for clave in claves {
+                assert!(revisar(&d, fin, clave).is_some(), "{nombre} con «{clave}»");
+                let ruta =
+                    std::env::temp_dir().join(format!("pidi-{nombre}-{}", std::process::id()));
+                std::fs::write(&ruta, &d).unwrap();
+                let certificados = certificados(&File::open(&ruta).unwrap(), clave);
+                std::fs::remove_file(ruta).unwrap();
+                // Un certificado es una secuencia de DER.
+                assert!(certificados.len() > 1, "{nombre}");
+                assert!(certificados.iter().all(|c| c.starts_with(&[0x30, 0x82])), "{nombre}");
+            }
+            assert!(revisar(&d, fin, "otra").is_none() && revisar(&d, fin, "").is_none());
+        }
+    }
+
+    #[test]
+    fn con_contrasena_un_cambio_tambien_se_nota() {
+        for nombre in ["rc4-128", "aes-128", "aes-256-comprimido"] {
+            let (d, fin) = cifrada(nombre);
+            let r = Revision::leer(&d, "abre").unwrap();
+            let Some(&Valor::Ref(raiz)) = r.trailer.get(&b"Root"[..]) else { panic!() };
+            let Some(&Valor::Ref(cifrado)) = r.trailer.get(&b"Encrypt"[..]) else { panic!() };
+            let id: String = identificador(&r.trailer).iter().map(|b| format!("{b:02x}")).collect();
+            let con = |objeto: &str, pie: &str| {
+                let mut d = d.clone();
+                let (n, i) = (objeto.split(' ').next().unwrap(), d.len());
+                d.extend(format!("{objeto}\nendobj\n").bytes());
+                let tabla = d.len();
+                let pie = format!("<</Size 999/Root {raiz} 0 R/Prev {}{pie}>>", r.inicio);
+                d.extend(format!("xref\n{n} 1\n{i:010} 00000 n \ntrailer\n{pie}\n").bytes());
+                d.extend(format!("startxref\n{tabla}\n%%EOF\n").bytes());
+                revisar(&d, fin, "abre").is_some()
+            };
+            let pie = format!("/Encrypt {cifrado} 0 R/ID[<{id}><00>]");
+            let suelto = "900 0 obj\n<</A 1>>";
+            assert!(con(suelto, &pie), "{nombre}: algo que nadie usa");
+            // Sin contraseña, con otra, o con otra clave.
+            assert!(!con(suelto, &format!("/ID[<{id}><00>]")), "{nombre}");
+            assert!(!con(suelto, &format!("/Encrypt 900 0 R/ID[<{id}><00>]")), "{nombre}");
+            assert!(!con(suelto, &format!("/Encrypt {cifrado} 0 R/ID[<00><00>]")), "{nombre}");
+            assert!(!con(suelto, &format!("/Encrypt {cifrado} 0 R")), "{nombre}");
+            // Lo que ya estaba, con otra cosa, o un texto que no se puede leer.
+            let catalogo =
+                format!("{raiz} 0 obj\n<</Type/Catalog/OpenAction<</S/Named/N/Print>>>>");
+            assert!(!con(&catalogo, &pie), "{nombre}: el catálogo");
+            if nombre != "rc4-128" {
+                assert!(!con("900 0 obj\n<</A(corto)>>", &pie), "{nombre}: sin cifrar");
+            }
+        }
+    }
+
+    #[test]
+    fn un_texto_vale_lo_mismo_escrito_de_otra_forma() {
+        let leer = |t: &str| Texto { d: t.as_bytes(), i: 0 }.valor(0);
+        let abc = Some(Valor::Texto(b"a(b)c\n".to_vec()));
+        for t in [
+            "(a(b)c\n)",
+            r"(a\(b\)c\n)",
+            r"(\141\50b\51c\12)",
+            "(a(b)\\\r\nc\r\n)",
+            "(a(b)c\r)",
+            "<612862 29 63 0A>",
+            "<612862296 30a>",
+        ] {
+            assert_eq!(leer(t), abc, "{t:?}");
+        }
+        assert_eq!(leer(r"(\0053\q\\)"), Some(Valor::Texto(b"\x053q\\".to_vec())));
+        for malo in ["(a", "(a\\", "(a(b)", "(\\1"] {
+            assert_eq!(leer(malo), None, "{malo:?}");
+        }
+    }
+
     #[test]
     fn un_archivo_roto_no_hace_caer_a_pidi() {
         for modo in [Clasico, Comprimido, Mixto] {
@@ -1219,11 +1460,11 @@ mod pruebas {
         let objetos = [(8, SELLO), (9, HORA), (7, "<</Length 3>>\nstream\nabc\nendstream")];
         agregar_en(&mut d, &objetos, modo);
         for i in 0..d.len() {
-            _ = revisar(&d[..i], fin);
+            _ = revisar(&d[..i], fin, "");
             for b in [0, b'<', b'(', b'9', b'\\', 0xFF] {
                 let mut otro = d.clone();
                 otro[i] = b;
-                _ = revisar(&otro, fin);
+                _ = revisar(&otro, fin, "");
             }
         }
     }

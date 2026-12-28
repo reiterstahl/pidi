@@ -114,6 +114,7 @@ pub enum Respuesta {
         turno: u64,
         firmas: Vec<Firma>,
         archivo: std::io::Result<std::fs::File>,
+        contrasena: String,
     },
     /// El texto de una página que se ve.
     Texto {
@@ -435,8 +436,8 @@ fn trabajar(mesa: &Mesa, pdfium: PathBuf, avisar: impl Fn(Respuesta)) {
             atender(mesa, d, &p, turno, &avisar, &mut entregado);
         }
         if let Some(d) = abierto.as_ref().filter(|d| recien_abierto && d.firmado()) {
-            let (firmas, archivo) = d.firmas();
-            avisar(Respuesta::Firmas { turno, firmas, archivo });
+            let ((firmas, archivo), contrasena) = (d.firmas(), d.contrasena());
+            avisar(Respuesta::Firmas { turno, firmas, archivo, contrasena });
         }
     }
 }
