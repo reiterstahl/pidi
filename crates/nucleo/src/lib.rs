@@ -6,6 +6,7 @@ mod archivo;
 pub mod complemento;
 pub mod firmas;
 mod fuentes;
+pub mod marca;
 mod motor;
 mod pdfium;
 pub mod texto;

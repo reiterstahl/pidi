@@ -55,6 +55,19 @@ zoom() {
   cierra
 }
 
+# Sin documento: el logo llega, y con un clic, Enter o soltándolo se elige qué abrir.
+bienvenida() {
+  local i; abre; espera_titulo 'Pidi'; for i in 1 2 3 4 5 6; do foto bienvenida-$i 0.05; done
+  sleep 1; foto bienvenida; hay_color 'el punto del logo' '255 79 46' 300
+  raton 960 700; xdotool click 1; sleep 1.5; foto bienvenida-dialogo; xdotool type 'Z:\tmp\pidi\muestras\factura.pdf'; tecla Return
+  espera_titulo 'factura.pdf - Pidi'; espera_magenta 'desde la bienvenida' 8000 14000; foto bienvenida-abierto
+  # Con el documento ya no quedan ni el logo ni su clic.
+  raton 700 700; xdotool click 1; sleep 1; foto bienvenida-despues; espera_magenta 'sigue el documento' 8000 14000; cierra
+  abre; espera_titulo 'Pidi'; sleep 0.8; tecla Return; sleep 1.5; foto bienvenida-enter; tecla Escape; sleep 0.5; cierra
+  wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
+  abre; espera_titulo 'Pidi'; foto bienvenida-oscura 1.2; hay_color 'el punto sobre oscuro' '255 79 46' 300; cierra
+}
+
 errores() {
   abre; espera_titulo 'Pidi'; foto errores-bienvenida 1.5; cierra
   abre 'muestras\danado.pdf'; espera_titulo 'danado.pdf - Pidi'; foto errores-danado 1.5

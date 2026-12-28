@@ -1065,9 +1065,10 @@ extern "system" fn procedimiento_boton(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     r
 }
 
-/// Mensaje en el centro: la bienvenida o un problema. Sin nada, lo quita.
+/// Mensaje en el centro: la bienvenida o un problema. Sin nada, lo quita. En la bienvenida no hay título: va el logo.
 pub fn avisar(padre: HWND, aviso: Option<(&str, &str)>) {
-    for (id, texto) in [(AVISO_TITULO, aviso.map(|a| a.0)), (AVISO_DETALLE, aviso.map(|a| a.1))] {
+    let titulo = aviso.map(|a| a.0).filter(|t| !t.is_empty());
+    for (id, texto) in [(AVISO_TITULO, titulo), (AVISO_DETALLE, aviso.map(|a| a.1))] {
         let c = control(padre, id);
         match texto {
             None if c.is_invalid() => {}
@@ -1081,14 +1082,16 @@ pub fn avisar(padre: HWND, aviso: Option<(&str, &str)>) {
     }
 }
 
-pub fn colocar_aviso(padre: HWND, ancho: i32, alto: i32, ppp: u32) {
+/// `bajo_el_logo` es dónde va el texto en la bienvenida.
+pub fn colocar_aviso(padre: HWND, ancho: i32, alto: i32, bajo_el_logo: Option<i32>, ppp: u32) {
     letras(padre, ppp);
     let k = |v: i32| v * ppp as i32 / 96;
     let (left, right) = (k(24), (ancho - k(24)).max(k(24) + 1));
     let y = (alto - k(ALTO)) * 2 / 5 + k(ALTO) - k(40);
     // Con un campo debajo, el detalle es una sola línea.
     let alto_detalle = k(if control(padre, CLAVE).is_invalid() { 110 } else { 30 });
-    for (id, top, h) in [(AVISO_TITULO, y, k(36)), (AVISO_DETALLE, y + k(44), alto_detalle)] {
+    let detalle = bajo_el_logo.unwrap_or(y + k(44));
+    for (id, top, h) in [(AVISO_TITULO, y, k(36)), (AVISO_DETALLE, detalle, alto_detalle)] {
         colocar_en(control(padre, id), &RECT { left, top, right, bottom: top + h });
     }
     // El campo y su botón, centrados debajo.

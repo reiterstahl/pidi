@@ -93,6 +93,8 @@ thread_local! {
     static ELIGIENDO: Cell<bool> = const { Cell::new(false) };
     /// Dónde se apretó un enlace. Recién se lo sigue al soltarlo ahí mismo.
     static ENLACE: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
+    /// Se apretó el botón en la bienvenida: al soltarlo se elige qué abrir.
+    static INVITADO: Cell<bool> = const { Cell::new(false) };
     /// El último clic y cuántos van seguidos en el mismo lugar.
     static CLICS: Cell<(u32, i32, i32, u32)> = const { Cell::new((0, 0, 0, 0)) };
     /// Se pidió cerrar, pero falta que llegue lo que se mandó a copiar.
@@ -224,6 +226,7 @@ pub fn ejecutar() {
     if sin_documento {
         con_app(App::dar_bienvenida);
         aparecer(hwnd);
+        con_app(App::empezar_logo);
     }
     recibir(hwnd);
 
@@ -766,6 +769,7 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
     }
     let accion = match (ctrl, tecla) {
         (true, VK_O) => Accion::Abrir,
+        (false, VK_RETURN) if con_app(|a| a.en_bienvenida()) == Some(true) => Accion::Abrir,
         (true, VK_W | VK_Q) => Accion::Cerrar,
         (true, VK_G) => Accion::IrAPagina,
         (true, VK_F) => Accion::Buscar,
@@ -1212,6 +1216,8 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             unsafe { _ = SetFocus(Some(h)) };
             let (x, y) = punto(lp);
             disenos::cerrar(h);
+            // El clic tiene que empezar acá: si Pidi se abrió con doble clic, el botón todavía puede estar apretado.
+            INVITADO.set(msg == WM_LBUTTONDOWN && con_app(|a| a.en_bienvenida()) == Some(true));
             apretar(h, x, y, msg == WM_MBUTTONDOWN);
         }
         // Quien espera una contraseña es el campo, y no la página vacía.
@@ -1288,6 +1294,9 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             if msg == WM_LBUTTONUP {
                 let (x, y) = punto(lp);
                 seguir_enlace(h, x, y);
+                if INVITADO.take() {
+                    hacer(h, Accion::Abrir);
+                }
             }
         }
         WM_CAPTURECHANGED => {

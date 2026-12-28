@@ -161,6 +161,14 @@ Windows no deja que un programa se elija a sí mismo, ni que borre la elección 
 
 La página entera, salvo que quede por debajo del 70 %: entonces, todo el ancho.
 
+## El logo de la bienvenida
+
+Si Pidi se abre sin un documento, llega el logo animado, con las medidas y la frase de Zas: es la identidad de la casa. Con un documento no aparece nunca, ni se calcula nada: nada puede demorar la primera página.
+
+- **Lo dibuja `nucleo/src/marca.rs`,** con las mismas piezas y tiempos que `arte/pidi-animado.svg`. Zas usa la tarjeta gráfica; Pidi no la necesita para leer y no la va a cargar para esto. Comparado con el SVG en Chromium en catorce instantes, solo cambia el suavizado de los bordes. Cada cuadro tarda unos 2 ms en la computadora de desarrollo.
+- **Empieza cuando la ventana ya se ve,** dura menos de un segundo y queda quieto. Si Windows tiene apagados los efectos de animación, sale quieto desde el principio.
+- **Un clic en cualquier lado, o Enter, abre el diálogo.** El clic tiene que empezar y terminar en Pidi, para que no cuente el que lo abrió.
+
 ## Pidi x eSign: firmar es un complemento aparte
 
 Está en `complementos/` y sale con la 1.1.0. Pidi sigue siendo un lector: si `firma\pidi-firma.exe` no está a su lado, no hay botón en la barra, ni renglón en el menú, ni nada nuevo que se ejecute al abrir.

@@ -245,6 +245,8 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 - [x] Lector predeterminado
 - [x] Seguir enlaces
 - [x] Firmar con la firma digital de Costa Rica, como complemento
+- [ ] Firmar los PDF con contraseña
+- [ ] Tu propio diseño de firma
 - [ ] Copiar el texto con su formato
 - [ ] Versión para macOS
 
