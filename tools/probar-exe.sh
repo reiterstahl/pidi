@@ -17,7 +17,12 @@ timeout -k 5 100 docker run --rm --init --network none --memory=2g "${CUIDADO[@]
   -e HOME=/tmp/casa -e LC_ALL=C.UTF-8 -e WINEDEBUG=-all -v "$PWD:/src:ro" \
   -v "$PWD/.cache/raiz.pem:/etc/ssl/certs/ca-certificates.crt:ro" pidi-probar bash -c '
     mkdir -p $HOME; (Xvfb :9 -screen 0 1920x1080x24 >/dev/null 2>&1 &); export DISPLAY=:9; sleep 1
-    wineboot -i >/dev/null 2>&1; cd /src/crates/nucleo; fallo=0
-    for e in /src/.cache/pruebas-windows/*.exe; do echo "== $(basename "$e")"; timeout 60 wine "$e" --nocapture 2>&1 | tr -d "\r" | grep -v "^$" || fallo=1; done; exit $fallo' |
+    wineboot -i >/dev/null 2>&1; cd /src/crates/nucleo
+    # En Wine, un enlace a un lugar absurdo se queda sin respuesta. En Linux y en Windows no.
+    probar() { timeout 75 wine "$1" --nocapture --skip enlaces_a_lugares 2>&1 | tr -d "\r" | grep -v "^$" >"/tmp/$(basename "$1")"; }
+    for e in /src/.cache/pruebas-windows/*.exe; do probar "$e" & [[ $e != *documentos* ]] || wait; done; wait
+    for e in /src/.cache/pruebas-windows/*.exe; do n=$(basename "$e"); echo "== $n"; cat "/tmp/$n"; done' |
   tee .cache/registro/exe-salida
-! grep -qE 'FAILED|panicked' .cache/registro/exe-salida && grep -q 'test result: ok' .cache/registro/exe-salida
+# Cada uno tiene que decir que terminó bien: uno que se quedó a mitad de camino también es una falla.
+! grep -q FAILED .cache/registro/exe-salida &&
+  [[ $(grep -c '^test result: ok' .cache/registro/exe-salida) == $(ls .cache/pruebas-windows/*.exe | wc -l) ]]

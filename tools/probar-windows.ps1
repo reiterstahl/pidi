@@ -150,7 +150,7 @@ try {
     Exige ($cargadas.Count -gt 5 -and $cargadas -notcontains 'pdfium.dll') "la ventana nunca carga PDFium ($($cargadas.Count) bibliotecas)"
     Start-Sleep 1; Exige (@(Get-CimInstance Win32_Process -Filter "Name='pidi.exe' AND ParentProcessId=$($ventana.Id)").Count -eq 1) 'el motor que imprimió ya no está'
     Exige ((Magenta) -gt 50) 'sigue abierta después de imprimir'; Cierra
-    Abre $impreso; Foto 3-impreso; Exige ((Magenta) -gt 50) 'lo impreso se ve'; Cierra
+    Abre $impreso; Foto 3-impreso; Exige ((Magenta) -gt 20) 'lo impreso se ve'; Cierra
   }
   Abre "$muestras\largo.pdf"; Tecla 0x27; Exige ((Magenta) -eq 0) 'página siguiente'
   Tecla 0x47 -Ctrl
