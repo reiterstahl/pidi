@@ -4,7 +4,8 @@ fn main() {
     println!("cargo:rerun-if-changed=../../Cargo.toml");
     if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
         // Se entrega con Pidi: lleva su mismo número.
-        let pidi = std::fs::read_to_string("../../Cargo.toml").expect("falta el Cargo.toml de Pidi");
+        let pidi =
+            std::fs::read_to_string("../../Cargo.toml").expect("falta el Cargo.toml de Pidi");
         let version = pidi.lines().find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"'));
         let version = version.expect("Pidi no dice su versión");
         let macros = [

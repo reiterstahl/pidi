@@ -4,9 +4,13 @@
 #   <carpeta>     con los de esa carpeta, ya firmados.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. tools/turnos.sh
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 rm -f dist/Instalar-Pidi-*.exe # solo queda la versión actual
-instalador() { tools/en-docker.sh makensis -V2 -WX -DVERSION="$version" "$@" instalador/pidi.nsi; }
+instalador() {
+  touch -d "@$SOURCE_DATE_EPOCH" dist/firma/*
+  tools/en-docker.sh makensis -V2 -WX -DVERSION="$version" "$@" instalador/pidi.nsi
+}
 if (($#)); then
   firmados=$(realpath --relative-to=. "$1")
   for a in pidi medidor pidi-firma Desinstalar; do [[ -s $firmados/$a.exe ]] || { echo "Falta $a.exe"; exit 1; }; done
