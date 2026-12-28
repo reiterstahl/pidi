@@ -353,7 +353,7 @@ fn copia_de_varias_paginas() {
     let t = Trabajador::nuevo(pdfium(), move |r| _ = tx.send(r));
     let copia = || loop {
         if let Respuesta::Copia { texto, .. } = rx.recv_timeout(ESPERA).unwrap() {
-            return texto;
+            return texto.unwrap();
         }
     };
     t.abrir(Apertura::from(muestra("largo.pdf")), pedido(0));

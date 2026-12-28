@@ -20,11 +20,19 @@ pub struct Lector {
 
 impl Lector {
     pub fn nuevo(archivo: File) -> io::Result<Self> {
-        let edicion = Edicion::del_archivo(&archivo)?;
+        let datos = archivo.metadata()?;
+        // En Unix una carpeta se abre como si fuera un archivo, y un dispositivo no tiene final.
+        if !datos.is_file() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let edicion = Edicion::de(&datos);
         Ok(Self { archivo, largo: edicion.largo(), edicion, guardados: VecDeque::new() })
     }
 
     pub fn leer(&mut self, desde: u64, destino: &mut [u8]) -> io::Result<()> {
+        if desde.checked_add(destino.len() as u64).is_none_or(|fin| fin > self.largo) {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
         // Una imagen grande va directo a su lugar.
         if destino.len() >= BLOQUE {
             return leer_en(&self.archivo, desde, destino);
@@ -89,6 +97,9 @@ pub fn leer_en(f: &File, desde: u64, destino: &mut [u8]) -> io::Result<()> {
 
 /// Lo que PDFium llama. `quien` es el `Lector` que se le dio al abrir.
 pub extern "C" fn pedir(quien: *mut c_void, desde: c_ulong, destino: *mut u8, n: c_ulong) -> c_int {
+    if destino.is_null() {
+        return 0;
+    }
     // SAFETY: PDFium devuelve el puntero que recibió, que vive más que el documento, y solo desde
     // el hilo que lo usa. `destino` tiene lugar para `n` bytes.
     let (lector, destino) = unsafe {
@@ -118,6 +129,8 @@ mod pruebas {
         }
         assert!(l.guardados.len() <= BLOQUES);
         assert!(l.leer(4_999_990, &mut [0; 20]).is_err());
+        assert!(l.leer(u64::MAX, &mut [0; 20]).is_err());
+        assert_eq!(pedir((&raw mut l).cast(), 0, std::ptr::null_mut(), 9), 0);
         std::fs::remove_file(ruta).unwrap();
     }
 }

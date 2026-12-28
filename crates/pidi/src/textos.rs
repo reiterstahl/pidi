@@ -53,8 +53,12 @@ frases! {
         "The author of this document does not allow printing.";
     no_se_imprimio: "No se pudo imprimir. Revisá que la impresora esté encendida y volvé a intentarlo.",
         "Printing failed. Check that the printer is on and try again.";
+    cambio_al_imprimir: "El archivo cambió desde que lo abriste, así que no se imprimió. Volvé a abrirlo para ver cómo quedó.",
+        "The file changed since you opened it, so it was not printed. Open it again to see how it looks now.";
     no_copiable: "Quien hizo este documento no permite copiar su texto.",
         "The author of this document does not allow copying its text.";
+    demasiado_para_copiar: "Es demasiado texto para copiarlo de una vez. Elegí una parte.",
+        "That is too much text to copy at once. Select a part of it.";
     no_se_copio: "No se pudo copiar: otro programa está usando el portapapeles.",
         "Copying failed: another program is using the clipboard.";
 
@@ -107,9 +111,10 @@ pub fn de_cuantas(paginas: usize) -> String {
     format!("{} {paginas}", segun("de", "of"))
 }
 
-/// Por cuál va una búsqueda, contando desde uno.
-pub fn hallazgo(cual: usize, total: usize) -> String {
-    format!("{cual} {} {total}", segun("de", "of"))
+/// Por cuál va una búsqueda, contando desde uno. Si se dejó de contar, hay más.
+pub fn hallazgo(cual: usize, total: usize, mas: bool) -> String {
+    let mas = if mas { "+" } else { "" };
+    format!("{cual} {} {total}{mas}", segun("de", "of"))
 }
 
 /// A dónde lleva un enlace de adentro del documento.
