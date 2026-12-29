@@ -3,9 +3,10 @@
 # Uso: tools/pdfium.sh [win-x64] [linux-x64] [mac-univ]   (sin nada: las dos primeras)
 #
 # Son los binarios sin V8 ni XFA: el JavaScript de un PDF no tiene con qué ejecutarse.
-# También corre en macOS, que trae un bash viejo y no tiene sha256sum.
+# También corre en macOS, que trae un bash viejo y no siempre sha256sum, y en Windows, que no tiene shasum.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+sumas() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 VERSION=8230
 (($#)) || set -- win-x64 linux-x64
 for p in "$@"; do
@@ -20,7 +21,7 @@ for p in "$@"; do
   tgz=$(mktemp)
   curl -sfL -m 300 -o "$tgz" \
     "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F$VERSION/pdfium-$p.tgz"
-  echo "$huella  $tgz" | shasum -a 256 -c - >/dev/null || { echo "la huella de PDFium para $p no coincide" >&2; exit 1; }
+  echo "$huella  $tgz" | sumas -c - >/dev/null || { echo "la huella de PDFium para $p no coincide" >&2; exit 1; }
   rm -rf "$destino"; mkdir -p "$destino"
   tar xzf "$tgz" -C "$destino"; rm -f "$tgz"
   echo "$huella" >"$destino/.huella"
