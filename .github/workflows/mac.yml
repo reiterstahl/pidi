@@ -32,14 +32,15 @@ jobs:
       - run: tools/pdfium.sh mac-univ
       - run: cargo test --locked --release -p pidi-nucleo -p pidi-mac
       - name: El núcleo para Intel, con Rosetta
-        if: matrix.mac == 'macos-15'
+        if: matrix.mac == 'macos-26'
         run: |
           arch -x86_64 true || softwareupdate --install-rosetta --agree-to-license
           rustup target add x86_64-apple-darwin
           cargo test --locked --release --target x86_64-apple-darwin -p pidi-nucleo
-  # Un solo dmg: el que se prueba en cada macOS es el mismo que se reparte.
+  # Un solo dmg: el que se prueba en cada macOS es el mismo que se reparte. Se arma en macOS 26, que además
+  # es el que GitHub suele tener libre.
   armar:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,7 +51,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: macos-15-repartir-${{ hashFiles('Cargo.lock') }}
+          key: macos-26-repartir-${{ hashFiles('Cargo.lock') }}
       - run: tools/mac/empaquetar.sh --repartir
       - name: Lo que hace falta para probarlo
         run: |
@@ -78,7 +79,7 @@ jobs:
         include:
           - { mac: macos-26, arq: "" }
           - { mac: macos-15, arq: "" }
-          - { mac: macos-15, arq: x86_64 }
+          - { mac: macos-26, arq: x86_64 }
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 25
     steps:
