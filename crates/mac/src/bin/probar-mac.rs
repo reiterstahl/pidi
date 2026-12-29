@@ -287,6 +287,20 @@ mod mac {
                     self.ver(&que, |b| b.ancho > entera.ancho + 5.0 || !b.hay())?;
                     self.tecla(INICIO);
                 }
+                // Pero si se vuelve a buscar enseguida, lo que se escribe va al campo: en la página, el 1 cambiaría
+                // el tamaño.
+                let antes = self.ver(&format!("{ancho}: a lo ancho"), |b| b.hay())?;
+                self.tecla(B);
+                self.escribir("total");
+                self.tecla(ESC);
+                self.tecla(B);
+                self.tecla(UNO);
+                std::thread::sleep(Duration::from_millis(700));
+                self.capturar(&format!("{ancho}: busca enseguida"));
+                self.tecla(ESC);
+                std::thread::sleep(Duration::from_millis(400));
+                self.tecla(INICIO);
+                self.ver(&format!("{ancho}: busca otra vez enseguida"), |b| *b == antes)?;
                 self.matar();
             }
             Ok(())

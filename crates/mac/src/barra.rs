@@ -95,11 +95,6 @@ fn es(a: Option<&AnyObject>, b: &AnyObject) -> bool {
     a.is_some_and(|a| std::ptr::eq(a, b))
 }
 
-/// Devuelve el teclado a la página.
-fn volver(id: Id) {
-    app::partes(id, |p| p.ventana.makeFirstResponder(Some(&p.hoja)));
-}
-
 fn rotulo(hilo: MainThreadMarker, alineado: NSTextAlignment) -> Retained<NSTextField> {
     let r = NSTextField::labelWithString(&NSString::new(), hilo);
     // Con las cifras del mismo ancho, lo de al lado no baila.
@@ -290,7 +285,7 @@ impl Barra {
                 con(self.ivars().id, |l| l.saltar(n));
             }
             self.escribir_numero();
-            volver(self.ivars().id);
+            app::al_teclado(self.ivars().id);
         } else if entrar {
             let mayus = NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Shift);
             con(self.ivars().id, |l| l.otro_hallazgo(!mayus));
@@ -304,6 +299,7 @@ impl Barra {
 
     pub fn escribir_pagina(&self) {
         let v = self.ivars();
+        app::partes(v.id, |p| p.hoja.retener_teclado(false));
         if let Some(ventana) = v.numero.window() {
             ventana.makeFirstResponder(Some(&v.numero));
         }
@@ -312,6 +308,7 @@ impl Barra {
     /// Lleva el teclado al campo, con lo elegido o lo último que se buscó.
     pub fn empezar_a_buscar(&self) {
         let campo = self.ivars().campo.searchField();
+        app::partes(self.ivars().id, |p| p.hoja.retener_teclado(false));
         let que = ver(self.ivars().id, |l| l.para_buscar()).unwrap_or_default();
         self.ivars().campo.beginSearchInteraction();
         if !que.is_empty() {
@@ -327,13 +324,14 @@ impl Barra {
     }
 
     fn dejar_de_buscar(&self) {
-        // Antes de tocar la barra: al reacomodarla, macOS 15 le devuelve el teclado a quien lo tenía.
-        volver(self.ivars().id);
         let campo = self.ivars().campo.clone();
         campo.searchField().setStringValue(&NSString::new());
         campo.endSearchInteraction();
         con(self.ivars().id, |l| l.dejar_de_buscar());
-        volver(self.ivars().id);
+        app::al_teclado(self.ivars().id);
+        // En una ventana angosta, macOS 15 termina de abrir el campo recién cuando se lo cierra, y vuelve a poner ahí
+        // el cursor (`_postProcessForBeginningSearchInteraction`). No hay cómo cancelarlo.
+        app::partes(self.ivars().id, |p| p.hoja.retener_teclado(true));
     }
 
     pub fn contar(&self, cuenta: &str) {

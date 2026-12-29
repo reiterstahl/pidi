@@ -2,6 +2,7 @@
 
 use crate::app::{self, Id, con, ver};
 use crate::{imagen, menu, tema};
+use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -13,11 +14,15 @@ use pidi_nucleo::texto::Destino;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Cuánto hay que moverse, en puntos, para que deje de ser un clic.
 const TOLERANCIA: f64 = 4.0;
 /// Lo que recorre un paso de una rueda común, en puntos.
 const PASO_RUEDA: f64 = 32.0;
+/// Hasta cuándo macOS 15 puede quitarle el teclado a la página por su cuenta. Se lo vio hacer a las 200 milésimas.
+const RETENER: Duration = Duration::from_secs(1);
+const TABULADOR: u16 = 48;
 
 #[derive(Clone, PartialEq)]
 enum Arrastre {
@@ -46,6 +51,18 @@ pub struct Partes {
     resto: Cell<(f64, f64)>,
     /// Último punto del ratón, en píxeles, mientras elige texto fuera de la página.
     afuera: Cell<Option<(i32, i32)>>,
+    /// Desde cuándo no debería perder el teclado.
+    retiene: Cell<Option<Instant>>,
+}
+
+/// Si lo último que hizo la persona fue pasar a otro control.
+fn a_pedido(hilo: MainThreadMarker) -> bool {
+    let ultimo = NSApplication::sharedApplication(hilo).currentEvent();
+    ultimo.is_some_and(|e| match e.r#type() {
+        NSEventType::LeftMouseDown => true,
+        NSEventType::KeyDown => e.keyCode() == TABULADOR,
+        _ => false,
+    })
 }
 
 define_class!(
@@ -57,6 +74,18 @@ define_class!(
     impl Hoja {
         #[unsafe(method(acceptsFirstResponder))]
         fn recibe_teclas(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        fn perder_el_teclado(&self) -> bool {
+            let v = self.ivars();
+            let hace_poco = v.retiene.get().is_some_and(|t| t.elapsed() < RETENER);
+            if hace_poco && !a_pedido(self.mtm()) {
+                let id = v.id;
+                // Recién cuando macOS termine: ahora está en medio de dárselo a otro.
+                DispatchQueue::main().exec_async(move || app::al_teclado(id));
+            }
             true
         }
 
@@ -202,6 +231,11 @@ define_class!(
 );
 
 impl Hoja {
+    /// Por un momento, si macOS le quita el teclado sin que nadie lo pida, lo recupera.
+    pub fn retener_teclado(&self, si: bool) {
+        self.ivars().retiene.set(si.then(Instant::now));
+    }
+
     pub fn nueva(id: Id, hilo: MainThreadMarker) -> Retained<Self> {
         let raiz = CALayer::layer();
         raiz.setMasksToBounds(true);
@@ -215,6 +249,7 @@ impl Hoja {
             enlace: RefCell::default(),
             resto: Cell::default(),
             afuera: Cell::default(),
+            retiene: Cell::default(),
         });
         let este: Retained<Self> = unsafe { msg_send![super(este), init] };
         // En este orden, la capa es nuestra y macOS no la dibuja por su cuenta.

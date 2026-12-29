@@ -88,6 +88,11 @@ pub fn partes<R>(id: Id, f: impl FnOnce(&Partes) -> R) -> Option<R> {
     juego(id).map(|j| f(&j.partes))
 }
 
+/// Le da el teclado a la página.
+pub fn al_teclado(id: Id) {
+    partes(id, |p| p.ventana.makeFirstResponder(Some(&p.hoja)));
+}
+
 /// Solo para mirar.
 pub fn ver<R>(id: Id, f: impl FnOnce(&Lector) -> R) -> Option<R> {
     let j = juego(id)?;
