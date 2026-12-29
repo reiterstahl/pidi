@@ -31,7 +31,8 @@
     <string name="pagina_mala">This page could not be shown</string>
     <string name="firmado">This document has a digital signature</string>
     <string name="acerca">About Pidi</string>
-    <string name="acerca_detalle">Version %1$s, a prototype.\n\nIt asks for no permissions, not even Internet: your documents stay on your phone.</string>
+    <string name="licencias">Licencias</string>
+    <string name="acerca_detalle">Version %1$s, a prototype.\n\nIt asks for no permissions, not even Internet: Pidi does not send your documents anywhere. Only when you sign one, it hands it to GAUDI Móvil.</string>
     <string name="la_web">Website</string>
     <string name="pagina_web">https://pidi.centeran.com/</string>
     <string name="firmar">Sign</string>
@@ -74,7 +75,7 @@
     <string name="comprobando">Checking it…</string>
     <string name="firmado_por">Signed by %1$s</string>
     <string name="firmado_por_dos">Signed by %1$s and %2$s</string>
-    <string name="firmado_por_varios">Signed by %1$s and %2$d more</string>
+    <string name="firmado_por_varios">Signed by %1$s and %2$s more</string>
     <string name="sin_cambios">Nothing changed after it was signed.</string>
     <string name="vale">The signature is valid</string>
     <string name="valen">The signatures are valid</string>
@@ -116,8 +117,6 @@
     <string name="fallo_grande">It is too large to sign on a phone.</string>
     <string name="fallo_raro">It has an internal problem.</string>
     <string name="fallo_otro">Something went wrong. Nothing was saved.</string>
-    <string name="mover_sena">Signature stamp</string>
-    <string name="ver">See the signature</string>
     <string name="dimex" translatable="false">DIMEX</string>
     <string name="didi" translatable="false">DIDI</string>
     <string name="alterada">The document is not the one that was signed: something changed.</string>

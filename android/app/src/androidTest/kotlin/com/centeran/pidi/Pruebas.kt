@@ -51,6 +51,7 @@ class Pruebas : Instrumentation() {
             "lo que vuelve de GAUDI" to ::vuelve,
             "lo que no se puede firmar" to ::noSeFirma,
             "buscar" to ::buscar,
+            "licencias" to ::licencias,
         ).filter { cual in it.first }) {
             decir("== $nombre")
             try {
@@ -491,6 +492,13 @@ class Pruebas : Instrumentation() {
         abrir("archivo/factura.pdf")
         alla { p.firmar.empezar() }
         hasta("sin GAUDI, dice dónde está") { dicePanel(R.string.sin_gaudi) }
+    }
+
+    /** El texto lo arma `licencias.py` al compilar: que esté, y que diga lo principal. */
+    private fun licencias() {
+        val t = targetContext.assets.open("LICENCIAS.txt").bufferedReader().use { it.readText() }
+        ver("están todas (${t.length} letras)", listOf("Pidi", "PDFium", "esign-motor", "lopdf", "OFL").all { it in t })
+        ver("sin marcas de página web", "</p>" !in t && "&#6" !in t)
     }
 
     private fun rechazar() {

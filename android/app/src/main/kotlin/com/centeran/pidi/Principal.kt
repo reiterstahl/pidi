@@ -17,13 +17,16 @@ import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -326,7 +329,22 @@ class Principal : Activity() {
             .setMessage(getString(R.string.acerca_detalle, BuildConfig.VERSION_NAME))
             .setPositiveButton(R.string.entendido, null)
             .setNeutralButton(R.string.la_web) { _, _ -> navegar(getString(R.string.pagina_web)) }
+            .setNegativeButton(R.string.licencias) { _, _ -> licencias() }
             .show()
+    }
+
+    /** Es largo: se arma un párrafo por renglón de una lista, que solo dibuja los que se ven. */
+    private fun licencias() {
+        val partes = assets.open("LICENCIAS.txt").bufferedReader().use { it.readText() }.split("\n\n")
+        val lista = object : ArrayAdapter<String>(this, 0, partes) {
+            override fun isEnabled(n: Int) = false
+            override fun getView(n: Int, v: View?, en: ViewGroup) = (v as? TextView ?: texto(
+                this@Principal, "", 13f, R.color.detalle,
+            ).apply { setPadding(resources.dp(24), resources.dp(6), resources.dp(24), resources.dp(6)) })
+                .apply { text = partes[n] }
+        }
+        AlertDialog.Builder(this).setTitle(R.string.licencias).setAdapter(lista, null)
+            .setPositiveButton(R.string.entendido, null).show()
     }
 
     // --- Enlaces ---------------------------------------------------------------------------------

@@ -95,7 +95,7 @@ class Panel(contexto: Context) : Dialog(contexto, R.style.Panel) {
 
     fun titulo(dice: Int, icono: Int = 0): Panel {
         val t = texto(context, context.getString(dice), 21f, R.color.texto, true)
-        if (Build.VERSION.SDK_INT >= 28) t.isAccessibilityHeading = true
+        t.isAccessibilityHeading = true
         if (icono == 0) return poner(t)
         return poner(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL

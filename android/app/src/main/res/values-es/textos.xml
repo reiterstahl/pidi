@@ -30,7 +30,8 @@
     <string name="pagina_mala">Esta página no se pudo mostrar</string>
     <string name="firmado">Este documento tiene una firma digital</string>
     <string name="acerca">Acerca de Pidi</string>
-    <string name="acerca_detalle">Versión %1$s, un prototipo.\n\nNo pide ningún permiso, ni siquiera el de Internet: tus documentos no salen de tu teléfono.</string>
+    <string name="licencias">Licencias</string>
+    <string name="acerca_detalle">Versión %1$s, un prototipo.\n\nNo pide ningún permiso, ni siquiera el de Internet: Pidi no manda tus documentos a ninguna parte. Solo cuando firmás uno, se lo entrega a GAUDI Móvil.</string>
     <string name="la_web">Página web</string>
     <string name="pagina_web">https://pidi.centeran.com/es/</string>
     <string name="firmar">Firmar</string>
@@ -73,7 +74,7 @@
     <string name="comprobando">Comprobándola…</string>
     <string name="firmado_por">Firmado por %1$s</string>
     <string name="firmado_por_dos">Firmado por %1$s y %2$s</string>
-    <string name="firmado_por_varios">Firmado por %1$s y %2$d más</string>
+    <string name="firmado_por_varios">Firmado por %1$s y %2$s más</string>
     <string name="sin_cambios">No cambió nada después de firmarse.</string>
     <string name="vale">La firma vale</string>
     <string name="valen">Las firmas valen</string>
@@ -115,8 +116,6 @@
     <string name="fallo_grande">Es demasiado grande para firmarlo en un teléfono.</string>
     <string name="fallo_raro">Tiene un problema interno.</string>
     <string name="fallo_otro">Algo salió mal. No se guardó nada.</string>
-    <string name="mover_sena">Seña de la firma</string>
-    <string name="ver">Ver la firma</string>
     <string name="alterada">El documento no es el que se firmó: algo cambió.</string>
     <string name="alterada_titulo">La firma no vale</string>
 </resources>

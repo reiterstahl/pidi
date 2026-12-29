@@ -1,9 +1,10 @@
 """Junta las licencias de las bibliotecas de Rust que van dentro de un programa.
 
-La usa empaquetar.py. Para el complemento: licencias.py destino.txt, en la imagen pidi-compilar. Es la receta de eSign
-(rust/licencias.py). Falla si aparece una licencia que no se revisó.
+La usa empaquetar.py. Para el complemento: licencias.py destino.txt, en la imagen pidi-compilar. Para la app de
+Android: licencias.py destino.txt android. Es la receta de eSign (rust/licencias.py). Falla si aparece una licencia que no se revisó.
 """
 
+import html
 import json
 import re
 import subprocess
@@ -64,7 +65,44 @@ def reunir(espacio, programas, objetivo="x86_64-pc-windows-gnu"):
     return "\n".join(titulos) + "\n\n" + "\n\n".join(bloques) + "\n"
 
 
+def sin_marcas(pagina):
+    """Una página de licencias como texto. Cada licencia va entera una vez; donde se repite, se dice."""
+    vistas = {}
+
+    def una(m):
+        texto = html.unescape(m[1]).strip()
+        clave = re.sub(r"\s+", " ", texto)
+        if clave in vistas:
+            return f"\n\n[Igual a la licencia {vistas[clave]}]\n\n"
+        vistas[clave] = len(vistas) + 1
+        return html.escape(f"\n\n[Licencia {vistas[clave]}]\n\n{texto}\n\n")
+
+    cuerpo = re.sub(r"<pre>(.*?)</pre>", una, pagina.split("<body>")[1], flags=re.S)
+    renglones = [r.strip() if "<" in r else r.rstrip() for r in cuerpo.split("\n")]
+    texto = html.unescape(re.sub(r"<[^>]*>", "", "\n".join(renglones)))
+    return re.sub(r"\n\s*\n", "\n\n", texto).strip()
+
+
+def para_android(destino):
+    """Todo lo de la app en un solo texto: PDFium, lo de Pidi y lo de la firma."""
+    pdfium = Path("terceros/pdfium/android-arm64")
+    raya = "=" * 60
+    sueltas = [("Pidi", Path("LICENSE")), ("PDFium", pdfium / "LICENSE")]
+    sueltas += [(f"PDFium: {a.stem}", a) for a in sorted((pdfium / "licenses").iterdir())]
+    partes = ["Pidi se distribuye con la licencia GNU GPL 3.0 e incluye el trabajo de estos proyectos. Su código está en "
+              "https://github.com/reiterstahl/pidi y el del motor de firma, en https://github.com/reiterstahl/esign."]
+    for quien, a in sueltas:
+        texto = a.read_text("utf-8", "replace").strip()
+        partes.append(f"{raya}\n{quien}\n{raya}\n\n{sin_marcas(texto) if a.suffix == '.html' else texto}")
+    partes += [reunir(".", ["pidi-android"], "aarch64-linux-android"),
+               reunir("complementos", ["pidi-firma-movil"], "aarch64-linux-android")]
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text("\n\n".join(partes).replace("=" * 100, raya), "utf-8", newline="\n")
+
+
 if __name__ == "__main__":
+    if sys.argv[2:] == ["android"]:
+        sys.exit(para_android(Path(sys.argv[1])))
     cabeza = ("Pidi x eSign se distribuye con la licencia GNU GPL 3.0 e incluye el trabajo de estos proyectos. Su código "
               "está en https://github.com/reiterstahl/pidi y el del motor, en https://github.com/reiterstahl/esign.\n\n")
     Path(sys.argv[1]).write_text(cabeza + reunir("complementos", ["pidi-firma"]), "utf-8-sig", newline="\r\n")

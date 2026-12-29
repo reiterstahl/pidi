@@ -26,6 +26,8 @@ for a in "${abis[@]}"; do
   [[ $sufijo ]] || ! grep -aq PIDI_PRUEBA_ "$f" || { echo "La firma es la de las pruebas" >&2; exit 1; }
   cp "$f" "target/${RUST[$a]}/release/libpidi.so" "terceros/pdfium/${MOTOR[$a]}/lib/libpdfium.so" "android/build/nativo/$a/"
 done
+tools/pdfium.sh "${MOTOR[arm64-v8a]}"
+tools/en-docker.sh python3 tools/licencias.py android/build/activos/LICENCIAS.txt android
 lista=$(IFS=,; echo "${abis[*]}")
 en_docker -w /src/android pidi-android ./gradlew --console=plain -q -Pabis="$lista" ${LINT:+lintRelease} assembleRelease
 version=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' android/app/build.gradle.kts)

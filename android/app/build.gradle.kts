@@ -11,8 +11,8 @@ android {
         applicationId = "com.centeran.pidi"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "com.centeran.pidi.Pruebas"
         ndk { abiFilters += abis }
     }
@@ -31,6 +31,7 @@ android {
     }
     buildFeatures { buildConfig = true }
     sourceSets["main"].jniLibs.directories.add("../build/nativo")
+    sourceSets["main"].assets.directories.add("../build/activos")
     // Los mismos documentos con los que se prueba en los otros sistemas.
     sourceSets["androidTest"].assets.directories.add("../../muestras")
     lint {

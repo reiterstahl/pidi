@@ -112,7 +112,7 @@ class Firmar(
         return when (n.size) {
             1 -> a.getString(R.string.firmado_por, n[0])
             2 -> a.getString(R.string.firmado_por_dos, n[0], n[1])
-            else -> a.getString(R.string.firmado_por_varios, n[0], n.size - 1)
+            else -> a.getString(R.string.firmado_por_varios, n[0], (n.size - 1).toString())
         }
     }
 
