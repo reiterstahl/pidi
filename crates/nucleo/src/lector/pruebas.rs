@@ -184,6 +184,25 @@ fn el_indice_le_quita_lugar_y_se_sigue() {
 }
 
 #[test]
+fn sin_el_indice_y_otra_vez_con_el_queda_igual() {
+    for continua in [false, true] {
+        let mut m = Mesa::nueva(continua);
+        m.abrir("marcadores.pdf");
+        m.quieto(1);
+        m.hasta("el índice", |l| l.cambios.indice.is_some());
+        m.l.hacer(Paso::Ancho);
+        m.quieto(1);
+        let lugar = |m: &Mesa| m.l.doc.as_ref().unwrap().lugar.as_ref().unwrap().encuadre;
+        let antes = lugar(&m);
+        m.l.alternar_indice();
+        let sin = lugar(&m);
+        assert!(sin.ancho > antes.ancho && sin.y == antes.y, "{antes:?} {sin:?}");
+        m.l.alternar_indice();
+        assert_eq!(lugar(&m), antes);
+    }
+}
+
+#[test]
 fn pide_la_contrasena_y_explica_lo_que_falla() {
     let mut m = Mesa::nueva(false);
     m.abrir("protegido.pdf");

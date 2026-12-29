@@ -317,13 +317,10 @@ mod mac {
                 let bien = if quieto { cuadros.len() <= 3 } else { cuadros.len() > 5 };
                 let detalle = format!("{} cuadros, reducir movimiento: {quieto}", cuadros.len());
                 self.anotar(&format!("bienvenida {vez}: el logo"), bien, &detalle);
-                let antes = self.cuantas()?;
+                let antes = self.grandes()?;
                 self.clic((v.origin.x + v.size.width / 2.0, v.origin.y + v.size.height * 0.55));
                 let inicio = Instant::now();
-                while self.cuantas()? <= antes && inicio.elapsed() < Duration::from_secs(12) {
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                let bien = self.cuantas()? > antes;
+                let bien = self.aparece_otra(&antes)?;
                 std::thread::sleep(Duration::from_millis(700));
                 let detalle = format!("a los {} ms", inicio.elapsed().as_millis());
                 self.anotar(&format!("clic {vez}: elegir un documento"), bien, &detalle);
@@ -398,16 +395,21 @@ mod mac {
                 }
             }
             self.sin_menu()?;
-            let antes = self.cuantas()?;
+            let antes = self.grandes()?;
             self.tecla(P);
             let inicio = Instant::now();
-            while self.cuantas()? <= antes && inicio.elapsed() < Duration::from_secs(12) {
-                std::thread::sleep(Duration::from_millis(100));
-            }
+            let bien = self.aparece_otra(&antes)?;
             let detalle = format!("a los {} ms", inicio.elapsed().as_millis());
-            let bien = self.cuantas()? > antes;
             std::thread::sleep(Duration::from_millis(2500));
             self.anotar("P: imprimir", bien, &detalle);
+            // Desde macOS 26, la primera vez pregunta por la red local, encima de todo.
+            if let Some(v) = self.de("UserNotificationCenter")?.first() {
+                let no =
+                    (v.1.origin.x + v.1.size.width * 0.27, v.1.origin.y + v.1.size.height * 0.88);
+                self.clic(no);
+                std::thread::sleep(Duration::from_millis(1200));
+                self.capturar("sin permiso para la red, sigue el diálogo");
+            }
             self.tecla(ESC);
             std::thread::sleep(Duration::from_millis(800));
             self.ver("Esc: vuelve a la página", |v| *v == b)?;
@@ -607,6 +609,12 @@ mod mac {
 
         /// Lo que Pidi tiene en la pantalla y en qué capa. No hace falta permiso para saberlo.
         fn capas(&self) -> Result<Vec<(i64, CGRect)>, String> {
+            Ok(self.de("Pidi")?.into_iter().map(|v| (v.2, v.1)).collect())
+        }
+
+        /// Las ventanas de un programa, o las de todos con el nombre vacío: número, lugar y capa.
+        fn de(&self, programa: &str) -> Result<Vec<(i64, CGRect, i64)>, String> {
+            let numero = CFString::from_static_str("kCGWindowNumber");
             let capa = CFString::from_static_str("kCGWindowLayer");
             let quien = CFString::from_static_str("kCGWindowOwnerName");
             let donde = CFString::from_static_str("kCGWindowBounds");
@@ -617,14 +625,17 @@ mod mac {
             let mut ventanas = vec![];
             for v in lista.iter() {
                 let nombre = v.get(&quien).and_then(|n| n.downcast::<CFString>().ok());
-                if nombre.is_none_or(|n| n.to_string() != "Pidi") {
+                if !programa.is_empty() && nombre.is_none_or(|n| n.to_string() != programa) {
                     continue;
                 }
                 let marco = v.get(&donde).and_then(|m| m.downcast::<CFDictionary>().ok());
                 let mut r = CGRect::default();
                 if unsafe { CGRectMakeWithDictionaryRepresentation(marco.as_deref(), &mut r) } {
-                    let c = v.get(&capa).and_then(|c| c.downcast::<CFNumber>().ok());
-                    ventanas.push((c.and_then(|c| c.as_i64()).unwrap_or(0), r));
+                    let entero = |que: &CFString| {
+                        let n = v.get(que).and_then(|n| n.downcast::<CFNumber>().ok());
+                        n.and_then(|n| n.as_i64()).unwrap_or(0)
+                    };
+                    ventanas.push((entero(&numero), r, entero(&capa)));
                 }
             }
             Ok(ventanas)
@@ -685,10 +696,22 @@ mod mac {
             }
         }
 
-        /// Cuántas ventanas hay en total: los diálogos de macOS son de otro programa.
-        fn cuantas(&self) -> Result<usize, String> {
-            let l = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, 0);
-            Ok(l.ok_or("macOS no dice qué ventanas hay")?.count() as usize)
+        /// Las ventanas grandes de todos los programas: los diálogos de macOS son de otro que Pidi.
+        fn grandes(&self) -> Result<HashSet<i64>, String> {
+            let todas = self.de("")?.into_iter().filter(|v| v.1.size.height > 150.0);
+            Ok(todas.map(|v| v.0).collect())
+        }
+
+        /// Espera a que haya alguna que no estaba.
+        fn aparece_otra(&self, antes: &HashSet<i64>) -> Result<bool, String> {
+            let inicio = Instant::now();
+            while inicio.elapsed() < Duration::from_secs(12) {
+                if !self.grandes()?.is_subset(antes) {
+                    return Ok(true);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Ok(false)
         }
 
         #[allow(deprecated)] // ScreenCaptureKit avisa por cuadros; para esto alcanza con mirar.

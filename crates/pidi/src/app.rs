@@ -611,6 +611,7 @@ impl App {
     /// Cambió lo que queda para la página.
     fn hacer_lugar(&mut self) {
         self.frenar();
+        let area_vieja = self.area;
         self.area = self.area_libre();
         let area = self.area;
         let Some(d) = &self.doc else { return self.repintar() };
@@ -620,7 +621,7 @@ impl App {
                 let e = antes.encuadre;
                 let ahora = self.disponer(d, d.ajuste, Posicion::Inicio, area);
                 let k = ahora.map_or(1.0, |l| l.encuadre.escala / e.escala);
-                Posicion::En(e.x as f32 * k, e.y as f32 * k)
+                e.seguir(k, area_vieja, area)
             }
             _ => Posicion::Inicio,
         };

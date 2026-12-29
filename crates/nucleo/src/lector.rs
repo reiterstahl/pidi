@@ -381,6 +381,7 @@ impl Lector {
     /// Cambió lo que queda para la página.
     fn hacer_lugar(&mut self) {
         self.frenar();
+        let area = self.area;
         self.hacer_area();
         let Some(d) = &self.doc else { return self.cambios.aviso = true };
         // Se conserva la parte de la página que se estaba leyendo.
@@ -389,7 +390,7 @@ impl Lector {
                 let e = antes.encuadre;
                 let ahora = self.disponer(d, d.ajuste, Posicion::Inicio);
                 let k = ahora.map_or(1.0, |l| l.encuadre.escala / e.escala);
-                Posicion::En(e.x as f32 * k, e.y as f32 * k)
+                e.seguir(k, area, self.area)
             }
             None => Posicion::Inicio,
         };

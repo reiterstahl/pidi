@@ -148,6 +148,15 @@ impl Encuadre {
         Posicion::En(px - (px - self.x as f32) * k, py - (py - self.y as f32) * k)
     }
 
+    /// Posición para seguir en la misma parte cuando la ventana pasa de `antes` a `ahora` y la hoja
+    /// queda `k` veces más grande.
+    pub fn seguir(&self, k: f32, antes: Area, ahora: Area) -> Posicion {
+        // El margen no crece con la hoja: arriba del todo se sigue arriba del todo.
+        let arriba = self.y == antes.entre_filas();
+        let y = if arriba { ahora.entre_filas() as f32 } else { self.y as f32 * k };
+        Posicion::En(self.x as f32 * k, y)
+    }
+
     pub fn mover(&self, dx: i32, dy: i32) -> Posicion {
         Posicion::En((self.x + dx) as f32, (self.y + dy) as f32)
     }
