@@ -3,7 +3,7 @@
 # Con --repartir la hace universal (Apple Silicon e Intel) y arma además dist/Pidi-VERSION-mac.dmg.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export MACOSX_DEPLOYMENT_TARGET=12.0
+export MACOSX_DEPLOYMENT_TARGET=13.0
 tools/pdfium.sh mac-univ
 pdfium=terceros/pdfium/mac-univ
 if [[ "${1:-}" == --repartir ]]; then

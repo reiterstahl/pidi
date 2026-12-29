@@ -8,7 +8,7 @@ Esta beta tiene firma local. Apple no verificó al desarrollador ni notarizó la
 Seguí estos pasos solo si confiás en el origen de la descarga. Si macOS indica
 que la app está dañada o contiene software malicioso, no la abras.
 
-macOS 12, 13 y 14
+macOS 13 y 14
 En el Finder, entrá a Aplicaciones. Mantené pulsada la tecla Control, hacé clic
 en Pidi, elegí «Abrir» y volvé a pulsar «Abrir» en el aviso.
 
@@ -38,7 +38,7 @@ y después «Cambiar todo...».
 LO QUE FALTA EN LA BETA
 Avisa que un documento tiene firma digital, pero todavía no la comprueba. Tampoco firma.
 
-Funciona en macOS 12 o más nuevo, con Apple Silicon o Intel. No se conecta a Internet.
+Funciona en macOS 13 o más nuevo, con Apple Silicon o Intel. No se conecta a Internet.
 Si algo falla: https://github.com/reiterstahl/pidi/issues
 
 --------------------------------------------------------------------
@@ -53,7 +53,7 @@ This beta is signed locally. It has no Developer ID signature or Apple notarizat
 Only continue if you trust the download source. If macOS says the app is damaged
 or contains malware, do not open it.
 
-macOS 12, 13 and 14
+macOS 13 and 14
 In Finder, go to Applications. Control-click Pidi, choose Open from the menu,
 then click Open again in the dialog.
 
@@ -82,5 +82,5 @@ In Finder: click a PDF, File > Get Info, "Open with": Pidi, then "Change All..."
 NOT IN THE BETA YET
 It tells you when a document has a digital signature, but does not check it. It does not sign.
 
-Runs on macOS 12 or later, on Apple silicon or Intel. It never connects to the Internet.
+Runs on macOS 13 or later, on Apple silicon or Intel. It never connects to the Internet.
 If something goes wrong: https://github.com/reiterstahl/pidi/issues

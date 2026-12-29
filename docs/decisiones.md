@@ -274,7 +274,7 @@ El agente es un programa del Banco Central que firma archivos. No tiene una mane
 - **Imprimir lo hace PDFKit,** que es parte de macOS y se carga recién al pedirlo. Antes se revisa que el archivo no haya cambiado.
 - **Las firmas no se comprueban todavía.** La franja avisa que el documento tiene una firma y que Pidi para Mac aún no puede comprobarla. No usa ni verde ni rojo: sería decir algo que no se sabe.
 - **La firma de la app es local.** El modo reforzado queda encendido, con una excepción (`disable-library-validation`) para poder cargar PDFium. Con una firma de Apple, esa excepción se quita. Hasta entonces macOS bloquea la primera apertura, y el LEEME del dmg dice qué hacer.
-- **Sirve desde macOS 12, en Apple Silicon y en Intel.** `probar-mac` la usa con teclado y ratón en los equipos de GitHub, a partir del mismo dmg que se reparte.
+- **Sirve desde macOS 13, en Apple Silicon y en Intel:** es lo que pide PDFium. `probar-mac` la usa con teclado y ratón en los equipos de GitHub, a partir del mismo dmg que se reparte.
 
 ## Las versiones se compilan en GitHub
 
