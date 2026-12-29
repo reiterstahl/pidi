@@ -152,7 +152,7 @@ En memoria hay un documento, hasta seis páginas interpretadas y los pedazos dib
 ## Marcadores
 
 - **Solo aparecen si el documento los trae.** En los demás no hay botón, ni renglón en el menú, ni la tecla M hace nada.
-- **No demoran la primera página.** Al abrir se mira solo si hay un primer marcador, porque el panel le quita ancho a la página y hay que saberlo antes de dibujarla. El índice se lee después, de a tramos de 4 ms, con las páginas y el texto primero.
+- **No demoran la primera página.** Al abrir se mira solo si hay un primer marcador, porque el panel le quita ancho a la página y hay que saberlo antes de dibujarla. El índice se lee después, de a tramos de 4 ms, con las páginas y el texto primero. Uno común llega antes de que la ventana se destape, y ahí se pinta junto con la página; uno enorme puede llenarse un instante después.
 - **Aparece solo,** porque quien no sabe que el documento trae un índice no lo iba a buscar. Si se lo cierra, Pidi lo recuerda. La página sale desde el primer cuadro en su lugar definitivo, con el panel al lado.
 - **No se confía en el índice.** Puede volver sobre sí mismo, no terminar nunca o apuntar a cualquier lado: se leen 10 000 marcadores como mucho, cada uno una sola vez, y a los títulos se les quitan los signos que no se ven.
 - **Un marcador solo lleva a una página del mismo documento.** Los que abrirían una dirección, un archivo o un programa se ven más suaves y no hacen nada.

@@ -785,7 +785,8 @@ impl App {
                 indice::poner(self.hwnd, marcadores);
                 self.seguir_indice();
                 if self.se_ve_el_indice() && self.barra.is_none() {
-                    self.repintar();
+                    let r = self.lugar_del_indice();
+                    unsafe { _ = InvalidateRect(Some(self.hwnd), Some(&r), false) };
                 }
             }
             Respuesta::Texto { turno, pagina, texto } if turno >= self.apertura => {

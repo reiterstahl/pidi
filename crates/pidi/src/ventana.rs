@@ -470,6 +470,7 @@ fn aparecer(hwnd: HWND) {
             // El título ya sale con el color de la ventana activa.
             DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(0));
         }
+        ponerse_al_dia();
         let normal = tapada && !minimizada && !IsZoomed(hwnd).as_bool();
         let vuelo = EFECTO.take().filter(|_| normal).and_then(|desde| volar(hwnd, desde));
         if vuelo.is_none() {
@@ -483,6 +484,10 @@ fn aparecer(hwnd: HWND) {
         if let Some(recogido) = RECOGIDO.take() {
             // Con un límite, por si el compositor no responde.
             _ = recogido.recv_timeout(Duration::from_millis(50));
+        }
+        if ponerse_al_dia() && vuelo.is_none() {
+            _ = UpdateWindow(hwnd);
+            _ = GdiFlush();
         }
         atributo(hwnd, DWMWA_CLOAK, false);
         marcar("ventana_destapada");
@@ -523,11 +528,25 @@ fn volar(hwnd: HWND, desde: POINT) -> Option<apertura::Vuelo> {
     }
 }
 
+fn otro_aviso() -> Option<Aviso> {
+    RECIBIDOS.with_borrow(|r| r.as_ref()?.try_recv().ok())
+}
+
+/// Lo que ya llegó, sin esperar nada: el índice viene justo después de la página, y así sale en el
+/// mismo cuadro que ella. Devuelve si había algo.
+fn ponerse_al_dia() -> bool {
+    let mut hubo = false;
+    while let Some(a) = otro_aviso() {
+        atender(a);
+        hubo = true;
+    }
+    hubo
+}
+
 /// Atiende las respuestas del hilo de PDFium.
 fn recibir(hwnd: HWND) {
-    let nuevas: Vec<Aviso> =
-        RECIBIDOS.with_borrow(|r| r.as_ref().map(|r| r.try_iter().collect()).unwrap_or_default());
-    for a in nuevas {
+    // De a uno: `aparecer` también los mira, y tienen que atenderse en orden.
+    while let Some(a) = otro_aviso() {
         if atender(a) {
             aparecer(hwnd);
             anotar(hwnd);
