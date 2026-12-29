@@ -171,9 +171,10 @@ mod mac {
             fallas: 0,
         };
         type Escena = (&'static str, fn(&mut Prueba) -> Nada);
-        let escenas: [Escena; 11] = [
+        let escenas: [Escena; 12] = [
             ("leer", Prueba::leer),
             ("texto", Prueba::texto),
+            ("ventana angosta", Prueba::angosta),
             ("marcadores", Prueba::marcadores),
             ("avisos", Prueba::avisos),
             ("bienvenida", Prueba::bienvenida),
@@ -256,6 +257,38 @@ mod mac {
             self.tecla(INICIO);
             self.tecla(UNO);
             self.ver("Esc: el teclado vuelve a la página", |b| b.mide(200.0))?;
+            Ok(())
+        }
+
+        /// Con la barra apretada, el campo de buscar se achica al salir y macOS la reacomoda.
+        fn angosta(&mut self) -> Nada {
+            for ancho in [922, 760] {
+                let CGSize { width: w, height: h } = self.tamano;
+                let lugar = format!("40 {} {ancho} 600 0 0 {w} {h} ", h - 660.0);
+                let orden = ["write", IDENTIDAD, "NSWindow Frame Pidi", &lugar];
+                _ = Command::new("defaults").args(orden).status();
+                self.abrir("factura.pdf")?;
+                let v = self.ventana()?;
+                let bien = (v.size.width - ancho as f64).abs() < 2.0;
+                self.anotar(&format!("se abre de {ancho}"), bien, &format!("{:.0}", v.size.width));
+                self.ver(&format!("{ancho}: abre"), |b| b.hay())?;
+                for vez in 1..=2 {
+                    self.tecla(B);
+                    self.escribir("total");
+                    std::thread::sleep(Duration::from_millis(700));
+                    self.capturar(&format!("{ancho}: busca {vez}"));
+                    self.tecla(ESC);
+                    std::thread::sleep(Duration::from_millis(400));
+                    self.tecla(CERO);
+                    let que = format!("{ancho}: Esc {vez}, las teclas van a la página");
+                    let entera = self.ver(&que, |b| b.hay() && b.ancho < 140.0)?;
+                    self.tecla(DOS);
+                    let que = format!("{ancho}: y siguen yendo {vez}");
+                    self.ver(&que, |b| b.ancho > entera.ancho + 5.0 || !b.hay())?;
+                    self.tecla(INICIO);
+                }
+                self.matar();
+            }
             Ok(())
         }
 
