@@ -32,8 +32,12 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod mac {
     use crate::origen;
+    use objc2_app_kit::NSWorkspace;
     use objc2_core_foundation::*;
     use objc2_core_graphics::*;
+    use std::collections::HashSet;
+    use std::ffi::{CStr, c_char, c_int, c_void};
+    use std::hash::{DefaultHasher, Hash, Hasher};
     use std::path::PathBuf;
     use std::process::Command;
     use std::time::{Duration, Instant};
@@ -56,6 +60,8 @@ mod mac {
     const FIN: u16 = 119;
     const DERECHA: u16 = 124;
     const ABAJO: u16 = 125;
+    /// La capa en que macOS pone los menús.
+    const MENU: i64 = 101;
     const IDENTIDAD: &str = "com.centeran.pidi";
 
     /// El bloque magenta, en puntos de pantalla desde arriba a la izquierda.
@@ -74,6 +80,61 @@ mod mac {
         fn mide(&self, ancho: f64) -> bool {
             (self.ancho - ancho).abs() <= 2.5
         }
+    }
+
+    /// La pantalla en un momento.
+    struct Foto {
+        datos: CFRetained<CFData>,
+        ancho: usize,
+        por_fila: usize,
+        /// Píxeles por punto.
+        k: f64,
+    }
+
+    impl Foto {
+        /// Los píxeles de una zona, dada en puntos: columna, fila y color.
+        fn zona(&self, r: CGRect) -> impl Iterator<Item = (usize, usize, [u8; 4])> {
+            let entre = |v: f64, largo: f64, tope: usize| {
+                let p = |v: f64| ((v * self.k).max(0.0) as usize).min(tope);
+                p(v)..p(v + largo)
+            };
+            let datos = unsafe { self.datos.as_bytes_unchecked() };
+            let en_x = entre(r.origin.x, r.size.width, self.ancho);
+            let en_y = entre(r.origin.y, r.size.height, datos.len() / self.por_fila);
+            en_y.flat_map(move |y| {
+                let fila = &datos[y * self.por_fila..][..self.ancho * 4];
+                let fila = &fila.as_chunks::<4>().0[en_x.clone()];
+                fila.iter().enumerate().map({
+                    let x0 = en_x.start;
+                    move |(x, p)| (x0 + x, y, *p)
+                })
+            })
+        }
+
+        fn huella(&self, r: CGRect) -> u64 {
+            let mut h = DefaultHasher::new();
+            self.zona(r).for_each(|(_, _, p)| p.hash(&mut h));
+            h.finish()
+        }
+    }
+
+    unsafe extern "C" {
+        fn dlopen(que: *const c_char, como: c_int) -> *mut c_void;
+        fn dlsym(donde: *mut c_void, que: *const c_char) -> *mut c_void;
+    }
+
+    /// Pone macOS claro u oscuro, como desde Ajustes. Escribir la preferencia no alcanza: lo que ya
+    /// está andando no se entera.
+    fn oscurecer(si: bool) -> Nada {
+        const DONDE: &CStr = c"/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight";
+        let f =
+            unsafe { dlsym(dlopen(DONDE.as_ptr(), 1), c"SLSSetAppearanceThemeLegacy".as_ptr()) };
+        if f.is_null() {
+            return Err("macOS no deja cambiar entre claro y oscuro".into());
+        }
+        let f: extern "C" fn(bool) = unsafe { std::mem::transmute(f) };
+        f(si);
+        Ok(())
     }
 
     struct Prueba {
@@ -245,10 +306,17 @@ mod mac {
             for vez in 1..=2 {
                 self.lanzar(None)?;
                 let v = self.ventana()?;
-                std::thread::sleep(Duration::from_millis(500));
-                self.capturar(&format!("bienvenida {vez}: el logo se mueve"));
-                std::thread::sleep(Duration::from_millis(2500));
-                self.capturar(&format!("bienvenida {vez}: quieta"));
+                let inicio = Instant::now();
+                let mut cuadros = HashSet::new();
+                while inicio.elapsed() < Duration::from_secs(3) {
+                    cuadros.insert(self.foto()?.huella(v));
+                }
+                // Con «Reducir movimiento», el logo aparece ya en su lugar.
+                let quieto =
+                    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
+                let bien = if quieto { cuadros.len() <= 3 } else { cuadros.len() > 5 };
+                let detalle = format!("{} cuadros, reducir movimiento: {quieto}", cuadros.len());
+                self.anotar(&format!("bienvenida {vez}: el logo"), bien, &detalle);
                 let antes = self.cuantas()?;
                 self.clic((v.origin.x + v.size.width / 2.0, v.origin.y + v.size.height * 0.55));
                 let inicio = Instant::now();
@@ -296,15 +364,19 @@ mod mac {
             self.abrir("enlaces.pdf")?;
             let v = self.ventana()?;
             std::thread::sleep(Duration::from_millis(1200));
+            self.tecla(DOS);
+            std::thread::sleep(Duration::from_millis(600));
             // «A la página 3», con la hoja a todo el ancho.
             let k = (v.size.width - 20.0) / 595.0;
             let enlace = (v.origin.x + 10.0 + 90.0 * k, v.origin.y + 62.0 + 186.0 * k);
             self.mouse(CGEventType::MouseMoved, enlace, 0);
             std::thread::sleep(Duration::from_millis(400));
             self.capturar("el ratón sobre un enlace");
+            let antes = self.foto()?.huella(v);
             self.clic(enlace);
             std::thread::sleep(Duration::from_millis(900));
-            self.capturar("clic en el enlace: a la página 3");
+            let bien = self.foto()?.huella(v) != antes;
+            self.anotar("clic en el enlace: a la página 3", bien, "cambia lo que se ve");
             Ok(())
         }
 
@@ -312,19 +384,20 @@ mod mac {
             self.abrir("factura.pdf")?;
             let b = self.ver("abre", |b| b.hay())?;
             let centro = (self.tamano.width / 2.0, self.tamano.height / 2.0);
-            self.menu(centro);
-            self.capturar("menú del clic derecho");
-            self.tecla(ESC);
+            self.clic_derecho(centro);
+            self.menu("menú del clic derecho")?;
             // Cada menú de arriba, para mirarlo.
             self.clic((85.0, 12.0));
-            std::thread::sleep(Duration::from_millis(500));
             for que in ["Pidi", "Archivo", "Edición", "Ver", "Ir", "Ventana", "Ayuda"] {
-                self.capturar(&format!("menú {que}"));
-                self.tecla(DERECHA);
-                std::thread::sleep(Duration::from_millis(250));
+                let antes = self.menu_abierto()?;
+                if que == "Pidi" {
+                    self.esperar_menu("menú Pidi", None)?;
+                } else {
+                    self.tecla(DERECHA);
+                    self.esperar_menu(&format!("menú {que}"), antes)?;
+                }
             }
-            self.tecla(ESC);
-            self.tecla(ESC);
+            self.sin_menu()?;
             let antes = self.cuantas()?;
             self.tecla(P);
             let inicio = Instant::now();
@@ -343,13 +416,16 @@ mod mac {
 
         fn en_ingles(&mut self) -> Nada {
             self.preparar("en");
-            let marcadores = self.muestras.join("marcadores.pdf");
-            let mut orden = Command::new("open");
-            orden.arg("-a").arg(&self.app).arg(marcadores);
-            let aspecto = ["write", "-g", "AppleInterfaceStyle", "Dark"];
-            _ = Command::new("defaults").args(aspecto).status();
-            _ = orden.status();
+            oscurecer(true)?;
+            let r = self.en_ingles_y_oscuro();
+            oscurecer(false)?;
+            r
+        }
+
+        fn en_ingles_y_oscuro(&mut self) -> Nada {
+            self.abrir("marcadores.pdf")?;
             let con = self.ver("en inglés y oscuro", |b| b.hay())?;
+            self.fondo("se abre oscuro", true)?;
             self.tecla(B);
             self.ver("B: sin los marcadores", |b| b.hay() && b.x < con.x - 20.0)?;
             self.tecla(F);
@@ -357,11 +433,33 @@ mod mac {
             std::thread::sleep(Duration::from_millis(900));
             self.capturar("F: buscar en inglés");
             self.tecla(ESC);
-            self.menu((self.tamano.width / 2.0, self.tamano.height / 2.0));
-            self.capturar("menú en inglés");
-            self.tecla(ESC);
-            _ = Command::new("defaults").args(["delete", "-g", "AppleInterfaceStyle"]).status();
-            Ok(())
+            self.clic_derecho((self.tamano.width / 2.0, self.tamano.height / 2.0));
+            self.menu("menú en inglés")?;
+            oscurecer(false)?;
+            self.fondo("pasa a claro sin cerrarse", false)?;
+            oscurecer(true)?;
+            self.fondo("y otra vez a oscuro", true)
+        }
+
+        /// Espera a que el fondo de la ventana sea claro u oscuro.
+        fn fondo(&mut self, que: &str, oscuro: bool) -> Nada {
+            let v = self.ventana()?;
+            // Abajo a la izquierda: el índice o el fondo, nunca una hoja.
+            let origen = CGPoint { x: v.origin.x + 4.0, y: v.origin.y + v.size.height - 60.0 };
+            let zona = CGRect { origin: origen, size: CGSize { width: 4.0, height: 30.0 } };
+            let inicio = Instant::now();
+            loop {
+                let foto = self.foto()?;
+                let claros = foto.zona(zona).map(|(_, _, p)| p[1] as usize);
+                let luz = claros.sum::<usize>() / foto.zona(zona).count().max(1);
+                let bien = if oscuro { luz < 90 } else { luz > 200 };
+                if bien || inicio.elapsed() > Duration::from_secs(8) {
+                    std::thread::sleep(Duration::from_millis(500));
+                    self.anotar(que, bien, &format!("luz {luz} de 255"));
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(80));
+            }
         }
 
         /// Un documento largo, y otro más con el primero abierto.
@@ -502,8 +600,14 @@ mod mac {
 
         // --- La pantalla -----------------------------------------------------------------------
 
-        /// Las ventanas de Pidi que se ven. No hace falta permiso para saber dónde están.
+        /// Las ventanas de Pidi que se ven, sin sus menús.
         fn ventanas(&self) -> Result<Vec<CGRect>, String> {
+            Ok(self.capas()?.into_iter().filter(|c| c.0 != MENU).map(|c| c.1).collect())
+        }
+
+        /// Lo que Pidi tiene en la pantalla y en qué capa. No hace falta permiso para saberlo.
+        fn capas(&self) -> Result<Vec<(i64, CGRect)>, String> {
+            let capa = CFString::from_static_str("kCGWindowLayer");
             let quien = CFString::from_static_str("kCGWindowOwnerName");
             let donde = CFString::from_static_str("kCGWindowBounds");
             let lista = CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, 0)
@@ -519,10 +623,51 @@ mod mac {
                 let marco = v.get(&donde).and_then(|m| m.downcast::<CFDictionary>().ok());
                 let mut r = CGRect::default();
                 if unsafe { CGRectMakeWithDictionaryRepresentation(marco.as_deref(), &mut r) } {
-                    ventanas.push(r);
+                    let c = v.get(&capa).and_then(|c| c.downcast::<CFNumber>().ok());
+                    ventanas.push((c.and_then(|c| c.as_i64()).unwrap_or(0), r));
                 }
             }
             Ok(ventanas)
+        }
+
+        fn menu_abierto(&self) -> Result<Option<CGRect>, String> {
+            Ok(self.capas()?.into_iter().find(|c| c.0 == MENU).map(|c| c.1))
+        }
+
+        /// Espera a que se abra un menú que no sea `antes`.
+        fn esperar_menu(&mut self, que: &str, antes: Option<CGRect>) -> Nada {
+            let inicio = Instant::now();
+            loop {
+                let hay = self.menu_abierto()?;
+                let bien = hay.is_some() && hay != antes;
+                if bien || inicio.elapsed() > Duration::from_secs(10) {
+                    let detalle = format!("a los {} ms", inicio.elapsed().as_millis());
+                    // Aparece de a poco.
+                    std::thread::sleep(Duration::from_millis(500));
+                    self.anotar(que, bien, &detalle);
+                    return if bien { Ok(()) } else { Err(format!("no se abrió: {que}")) };
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        }
+
+        /// Espera un menú, lo mira y lo cierra.
+        fn menu(&mut self, que: &str) -> Nada {
+            self.esperar_menu(que, None)?;
+            self.sin_menu()
+        }
+
+        fn sin_menu(&self) -> Nada {
+            self.tecla(ESC);
+            let inicio = Instant::now();
+            while self.menu_abierto()?.is_some() {
+                if inicio.elapsed() > Duration::from_secs(5) {
+                    return Err("el menú no se cerró".into());
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            Ok(())
         }
 
         /// Espera a que Pidi tenga una ventana, y dice dónde.
@@ -547,7 +692,7 @@ mod mac {
         }
 
         #[allow(deprecated)] // ScreenCaptureKit avisa por cuadros; para esto alcanza con mirar.
-        fn bloque(&self) -> Result<Bloque, String> {
+        fn foto(&self) -> Result<Foto, String> {
             let todo = CGDisplayBounds(CGMainDisplayID());
             let imagen = CGDisplayCreateImageForRect(CGMainDisplayID(), todo)
                 .ok_or("macOS no deja mirar la pantalla")?;
@@ -555,24 +700,19 @@ mod mac {
                 (CGImage::width(Some(&imagen)), CGImage::bytes_per_row(Some(&imagen)));
             let datos = CGDataProvider::data(CGImage::data_provider(Some(&imagen)).as_deref())
                 .ok_or("la captura vino vacía")?;
-            let datos = unsafe { datos.as_bytes_unchecked() };
-            // Solo en la ventana de Pidi: en el Dock hay iconos con ese color.
-            let k = ancho as f64 / todo.size.width;
+            Ok(Foto { datos, ancho, por_fila, k: ancho as f64 / todo.size.width })
+        }
+
+        /// Solo en la ventana de Pidi: en el Dock hay iconos con ese color.
+        fn bloque(&self) -> Result<Bloque, String> {
+            let foto = self.foto()?;
             let ventana = self.ventanas()?.into_iter().find(|v| v.size.height > 200.0);
             let Some(v) = ventana else { return Ok(Bloque::default()) };
-            let entre = |v: f64, largo: f64| {
-                ((v * k).max(0.0) as usize)..(((v + largo) * k).max(0.0) as usize)
-            };
-            let (en_x, en_y) = (entre(v.origin.x, v.size.width), entre(v.origin.y, v.size.height));
+            let k = foto.k;
             let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
-            for (y, fila) in datos.chunks_exact(por_fila).enumerate() {
-                if !en_y.contains(&y) {
-                    continue;
-                }
-                for (x, p) in fila[..ancho * 4].as_chunks::<4>().0.iter().enumerate() {
-                    if en_x.contains(&x) && p[0] > 190 && p[1] < 90 && p[2] > 190 {
-                        (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
-                    }
+            for (x, y, p) in foto.zona(v) {
+                if p[0] > 190 && p[1] < 90 && p[2] > 190 {
+                    (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
                 }
             }
             if x0 > x1 {
@@ -682,14 +822,13 @@ mod mac {
             mandar(e);
         }
 
-        fn menu(&self, p: (f64, f64)) {
+        fn clic_derecho(&self, p: (f64, f64)) {
             let punto = CGPoint { x: p.0, y: p.1 };
             self.mouse(CGEventType::MouseMoved, p, 0);
             std::thread::sleep(Duration::from_millis(100));
             for tipo in [CGEventType::RightMouseDown, CGEventType::RightMouseUp] {
                 mandar(CGEvent::new_mouse_event(None, tipo, punto, CGMouseButton::Right));
             }
-            std::thread::sleep(Duration::from_millis(700));
         }
     }
 
