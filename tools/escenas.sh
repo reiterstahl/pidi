@@ -280,9 +280,12 @@ contrasena() {
 }
 
 idiomas() {
+  local letra
   for i in es en; do
+    # Buscar es B en español y F en inglés: cada idioma, su inicial.
+    letra=b; [ $i = en ] && letra=f
     abre --idioma $i 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_magenta "$i" 8000 14000; sleep 0.5
-    tecla ctrl+f; xdotool type capitulo; foto idiomas-$i 0.8; raton 900 500; xdotool click 3; foto idiomas-$i-menu 0.5; tecla Escape; cierra
+    tecla $letra; xdotool type capitulo; foto idiomas-$i 0.8; hay_color "la $letra busca" "$ACTUAL" 100; raton 900 500; xdotool click 3; foto idiomas-$i-menu 0.5; tecla Escape; cierra
     abre --idioma $i 'Z:\firmas\valida.pdf'; espera_titulo 'valida.pdf - Pidi'; franja $i '225 243 232'; foto idiomas-$i-firma 0.2; cierra
     abre --idioma $i; foto idiomas-$i-bienvenida 1.5; cierra
   done
@@ -345,9 +348,12 @@ marcadores() {
   # La próxima vez sigue igual, y al pasar a uno sin índice se va.
   cierra; wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
   abre --idioma en 'muestras\marcadores.pdf'; espera_titulo 'marcadores.pdf - Pidi'; foto marcadores-oscuro 1.5
+  # En inglés son de la B, sola o con Ctrl, y la M no hace nada.
+  tecla m; valor 'HKCU\Software\Pidi' Marcadores 0x1; tecla b; valor 'HKCU\Software\Pidi' Marcadores 0x0
+  tecla ctrl+b; valor 'HKCU\Software\Pidi' Marcadores 0x1
   tecla ctrl+o; sleep 1.5; xdotool type 'Z:\tmp\pidi\muestras\factura.pdf'; tecla Return
-  espera_titulo 'factura.pdf - Pidi'; espera_magenta 'sin índice' 8000 14000; foto marcadores-sin; tecla m; foto marcadores-sin-m; cierra
-  cmp -s /salida/marcadores-sin.png /salida/marcadores-sin-m.png || falla 'M hace algo en un documento sin índice'
+  espera_titulo 'factura.pdf - Pidi'; espera_magenta 'sin índice' 8000 14000; foto marcadores-sin; tecla b; foto marcadores-sin-b; cierra
+  cmp -s /salida/marcadores-sin.png /salida/marcadores-sin-b.png || falla 'B hace algo en un documento sin índice'
 }
 
 # Uno enorme, de tres niveles: la lista se desplaza y sigue a la lectura. Y una ventana angosta.

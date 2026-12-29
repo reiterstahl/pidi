@@ -64,7 +64,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 - **Your way:** right-click to see one page or two, one screen at a time or continuously. Pidi remembers it.
 - **Smooth movement:** the wheel and the arrow keys glide through pages instead of jumping. Right-click to turn it off.
 - **Opening effect, if you want it:** the page grows from where you double-clicked. It's off by default, because reading comes first.
-- **Find** with <kbd>Ctrl</kbd>+<kbd>F</kbd>, across the whole document and as you type. Accents and capitals don't matter, and it also finds words split between two lines.
+- **Find** with <kbd>F</kbd>, across the whole document and as you type. Accents and capitals don't matter, and it also finds words split between two lines.
 - **Bookmarks:** if the document has a table of contents, it shows up beside the page. Close it and Pidi remembers. Click a section to go there; the one you are reading stays highlighted as you move.
 - **Follow links** with a click, also web addresses that are only written in the text. The corner of the window says where each one goes.
 - **Select and copy** with the mouse, even from one page to the next. Double-click picks a word; triple-click, a line. Pasting into Word or an email keeps the font, size, bold, colors and links.
@@ -99,8 +99,8 @@ The installer is not code-signed, so SmartScreen may show a warning: "More info"
 | Next / previous page | <kbd>→</kbd> / <kbd>←</kbd> | <kbd>›</kbd> <kbd>‹</kbd> buttons |
 | First / last page | <kbd>Home</kbd> / <kbd>End</kbd> | |
 | Go to a page | <kbd>Ctrl</kbd>+<kbd>G</kbd>, number, <kbd>Enter</kbd> | Click the page number |
-| Find / next result / previous | <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> / <kbd>Shift</kbd>+<kbd>F3</kbd> | Find button |
-| Show or hide bookmarks, if there are any | <kbd>M</kbd> | Bookmarks button |
+| Find / next result / previous | <kbd>F</kbd> or <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> / <kbd>Shift</kbd>+<kbd>F3</kbd> | Find button |
+| Show or hide bookmarks, if there are any | <kbd>B</kbd> or <kbd>Ctrl</kbd>+<kbd>B</kbd> | Bookmarks button |
 | Move through the bookmarks / open or close a section / go there | <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>→</kbd> <kbd>←</kbd> / <kbd>Enter</kbd> | Click the title or its arrow |
 | Copy | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Drag over the text and right-click |
 | Select all | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Right-click |
@@ -108,10 +108,13 @@ The installer is not code-signed, so SmartScreen may show a warning: "More info"
 | Whole page / actual size / full width | <kbd>0</kbd> / <kbd>1</kbd> / <kbd>2</kbd> | Page and Width buttons |
 | Move around a page larger than the window | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Drag with the hand where there is no text, or with the middle button anywhere |
 | Choose how pages are shown, smooth movement and the opening effect | <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
-| Print | <kbd>P</kbd> | Right-click |
+| Print | <kbd>P</kbd> or <kbd>Ctrl</kbd>+<kbd>P</kbd> | Right-click |
+| Sign, if you installed it | <kbd>S</kbd> | Sign button |
 | Open another document | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
 | Move through the toolbar | <kbd>Tab</kbd> | |
 | Close | <kbd>Ctrl</kbd>+<kbd>W</kbd> | |
+
+These are the keys when Pidi is in English. In Spanish the letters follow the words: **B** finds (*buscar*), **M** shows the bookmarks (*marcadores*) and **F** signs (*firmar*). The ones with <kbd>Ctrl</kbd> that every program shares work in both.
 
 ## Digital signatures
 

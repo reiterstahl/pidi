@@ -113,7 +113,7 @@ firmar_ingles() {
   wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
   wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 144 /f >/dev/null 2>&1; wineserver -w
   documento muestras/informe.pdf report en; raton 900 500; xdotool click 3; foto firmar_ingles-menu; tecla Escape
-  tecla f; espera_aviso; foto firmar_ingles-colocando; tecla Return; espera_pin ingles; foto firmar_ingles-pin
+  tecla s; espera_aviso; foto firmar_ingles-colocando; tecla Return; espera_pin ingles; foto firmar_ingles-pin
   echo 'sin sello' >/autoridad/modo; xdotool type 123456; tecla Return; foto firmar_ingles-sin-sello 4; rm /autoridad/modo
   xdotool type 123456; tecla Return; firmado report-firmado; foto firmar_ingles-listo 1.5; cp /tmp/docs/*-firmado*.pdf /salida/firmados/; cierra
 }
@@ -157,7 +157,7 @@ recordado() { wine reg query 'HKCU\Software\Pidi\Firma' /v "$1" 2>/dev/null | tr
 telefono_problemas() {
   recordar Medio telefono; recordar Nombre "$(printf 'Andrea Mu\u00f1oz Vega')"; recordar Tipo "$(printf 'C\u00e9dula')"; recordar Identificacion 1-0123-0456; wineserver -w
   # Lo que ya se escribió no se vuelve a pedir.
-  documento muestras/factura.pdf report en; tecla f; espera_aviso; foto problemas-colocando
+  documento muestras/factura.pdf report en; tecla s; espera_aviso; foto problemas-colocando
   touch /autoridad/gaudi/cerrado; tecla Return; espera_pin cerrado; foto problemas-sin-agente 2
   # La aprueba otra persona, y no se guarda.
   rm /autoridad/gaudi/cerrado; echo 'gaudi vecina' >/autoridad/modo; foto problemas-otra-persona 5; ls /tmp/docs | grep firmado && falla 'guardó la firma de otra persona'
@@ -247,7 +247,7 @@ firmar_mia() {
 mia_ingles() {
   wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
   wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 144 /f >/dev/null 2>&1; wineserver -w
-  documento muestras/factura.pdf mine en; tecla f; espera_aviso; raton 700 700
+  documento muestras/factura.pdf mine en; tecla s; espera_aviso; raton 700 700
   for _ in $(seq 10); do tecla Tab; done; tecla space; tecla shift+Tab; foto mia_ingles-panel 1
   for _ in $(seq 14); do tecla Tab; done; foto mia_ingles-foco 0; tecla space; espera_mia ingles; foto mia_ingles-vacia
   tecla Tab Tab Tab; tecla space; foto mia_ingles-escrita 1.5; tecla Tab; tecla ctrl+a; xdotool type --delay 20 'Andrea M.'; foto mia_ingles-corta 1.5

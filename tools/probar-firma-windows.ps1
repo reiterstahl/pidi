@@ -8,7 +8,7 @@ function EnPin($teclas) {
   foreach ($k in $teclas) { if ([W]::GetForegroundWindow() -ne $script:pin) { throw 'la ventana del PIN no tiene el foco' }
     [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 60 } }
 function PideFirmar($n) {
-  Tecla 0x46; Exige (Espera 80 { (Pixeles 242 247 245) -gt 300 }) "$n`: lee la tarjeta y muestra el aviso"; Foto "$n-colocando" }
+  Tecla $letras.Firmar; Exige (Espera 80 { (Pixeles 242 247 245) -gt 300 }) "$n`: lee la tarjeta y muestra el aviso"; Foto "$n-colocando" }
 function AbrePin($n) {
   Tecla 0x0D; $hay = Espera 50 { (VentanaPin) -ne 0 }; Start-Sleep -Milliseconds 300; $script:pin = VentanaPin
   Exige ($hay -and [W]::GetForegroundWindow() -eq $script:pin) "$n`: la ventana del PIN queda adelante"
@@ -97,7 +97,7 @@ if ($Entero) {
   Exige (Espera 50 { (VentanaMia) -eq 0 }) 'la guarda'; Start-Sleep 1; Foto 39-mia-elegida
   Exige ((Test-Path $guardada) -and (Get-ItemProperty 'HKCU:\Software\Pidi\Firma').Diseno -eq 'mifirma') 'y queda elegida'
   Tecla 0x1B; AbrePin 39-mia; EnPin (0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x0D); Firmada 39-mia 'de puño y letra-firmado'; Cierra
-  Abre $propio; Tecla 0x46; Exige (Espera 80 { [W]::GetDlgItem([W]::GetDlgItem($h, 23), 27) -ne 0 }) 'la próxima vez la recuerda'; Start-Sleep 3
+  Abre $propio; Tecla $letras.Firmar; Exige (Espera 80 { [W]::GetDlgItem([W]::GetDlgItem($h, 23), 27) -ne 0 }) 'la próxima vez la recuerda'; Start-Sleep 3
   AbreMia 40-quitar; ClicMia 21; Exige (Espera 50 { (VentanaMia) -eq 0 -and -not (Test-Path $guardada) }) 'se puede quitar'
   Exige (Espera 50 { (Pixeles 242 247 245) -gt 300 }) 'y vuelve el primer diseño'; Foto 40-quitada; Cierra
 }
@@ -109,7 +109,7 @@ if ($Entero -and $env:PIDI_PRUEBA_GAUDI) {
   $suyo = Import-Certificate "$env:PIDI_PRUEBA_TARJETA\firma.crt" -CertStoreLocation Cert:\CurrentUser\My
   $modo = Join-Path (Split-Path $env:PIDI_PRUEBA_GAUDI) 'modo'; Set-Content $modo 'gaudi espera' -NoNewline
   $propio = "$salida\acta teléfono.pdf"; Copy-Item "$muestras\factura.pdf" $propio; $antes = (Get-FileHash $propio).Hash
-  Abre $propio; Tecla 0x46; Exige (Espera 80 { (VentanaPin) -ne 0 }) 'pregunta quién firma'; Start-Sleep -Milliseconds 300; $pin = VentanaPin
+  Abre $propio; Tecla $letras.Firmar; Exige (Espera 80 { (VentanaPin) -ne 0 }) 'pregunta quién firma'; Start-Sleep -Milliseconds 300; $pin = VentanaPin
   EnPin (0x31, 0x30, 0x31, 0x32, 0x33, 0x30, 0x34, 0x35, 0x36)
   $b = [W]::Captura($pin); $b.Save("$salida\35-telefono-cedula.png"); $b.Dispose(); EnPin 0x0D
   Exige (Espera 80 { (Pixeles 242 247 245) -gt 300 }) 'con la cédula alcanza para mostrar el aviso'; Foto 35-telefono-colocando

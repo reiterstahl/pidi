@@ -16,7 +16,7 @@ TECLAS
   Izquierda / Derecha    página anterior / siguiente
   Inicio / Fin           primera / última página
   Ctrl+G                 ir a una página
-  Ctrl+F                 buscar             F3 y Mayús+F3     resultado siguiente y anterior
+  B                      buscar             F3 y Mayús+F3     resultado siguiente y anterior
   Ctrl+C                 copiar el texto elegido con el ratón      Ctrl+A   elegir todo
   Rueda                  bajar y subir      Ctrl+rueda, + y -   zoom
   0   página entera      1   tamaño real    2   todo el ancho
@@ -27,7 +27,8 @@ TECLAS
                          El último renglón dice qué versión tenés y abre la página que avisa
                          si hay una nueva
   Clic en un enlace      abrirlo; abajo se ve a dónde lleva
-  P                      imprimir
+  P                      imprimir           M   mostrar o esconder los marcadores
+  Con Pidi en inglés, buscar es F y los marcadores, B. Ctrl+F y Ctrl+P valen siempre.
   Tab                    recorrer los botones
   Ctrl+O   abrir otro    Ctrl+W   cerrar
 

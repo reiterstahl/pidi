@@ -5,6 +5,7 @@ use pidi_nucleo::complemento::Edicion;
 use pidi_nucleo::vista::{Ajuste, Area, Posicion, Presentacion};
 use pidi_nucleo::{Hoja, Impresion, Impresora, Pedido, Respuesta, Salida, Trabajador};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
@@ -54,8 +55,13 @@ fn con_pagina(extra: &str, mas: &[String]) -> Vec<u8> {
 struct Archivo(PathBuf);
 
 impl Archivo {
+    /// Cada uno con su nombre: en Windows, borrar uno que sigue abierto puede llevarse al que venga
+    /// después con el mismo.
     fn nuevo(nombre: &str, datos: &[u8]) -> Self {
-        let ruta = std::env::temp_dir().join(format!("pidi-{}-{nombre}.pdf", std::process::id()));
+        static VAN: AtomicUsize = AtomicUsize::new(0);
+        let n = VAN.fetch_add(1, Ordering::Relaxed);
+        let ruta = format!("pidi-{}-{n}-{nombre}.pdf", std::process::id());
+        let ruta = std::env::temp_dir().join(ruta);
         std::fs::write(&ruta, datos).unwrap();
         Self(ruta)
     }
