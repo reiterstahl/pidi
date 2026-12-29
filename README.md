@@ -9,6 +9,13 @@
 
 A simple PDF reader for Windows with one obsession: showing your page *now*.
 
+[![Rust](https://img.shields.io/badge/Rust-2024-FF4F2E?style=flat-square&labelColor=343840&logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Windows 10 or later](https://img.shields.io/badge/Windows-10%20%7C%2011-FF4F2E?style=flat-square&labelColor=343840)](https://github.com/reiterstahl/pidi/releases/latest)
+[![PDFium](https://img.shields.io/badge/Engine-PDFium-FF4F2E?style=flat-square&labelColor=343840)](https://pdfium.googlesource.com/pdfium/)
+[![Win32](https://img.shields.io/badge/API-Win32-FF4F2E?style=flat-square&labelColor=343840)](https://github.com/microsoft/windows-rs)
+[![Latest release](https://img.shields.io/github/v/release/reiterstahl/pidi?style=flat-square&label=Release&color=FF4F2E&labelColor=343840)](https://github.com/reiterstahl/pidi/releases/latest)
+[![License GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-FF4F2E?style=flat-square&labelColor=343840)](LICENSE)
+
 Sibling of **[Zas](https://github.com/reiterstahl/zas)**, the image viewer.
 
 **[⬇ Download Pidi 1.3.0 for Windows (.exe, 6.2 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.3.0/Instalar-Pidi-1.3.0.exe)**
