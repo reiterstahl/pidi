@@ -808,6 +808,9 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
 
 /// Las que valen igual en toda la ventana.
 fn otro_atajo(hwnd: HWND, tecla: VIRTUAL_KEY, ctrl: bool, mayus: bool, en_campo: bool) -> bool {
+    // Los de Ctrl son los que usan todos los programas. Las letras solas siguen al idioma.
+    let letras = textos::letras();
+    let es = |letra: u8| tecla.0 == letra as u16;
     let accion = match (ctrl, tecla) {
         (true, VK_O) => Accion::Abrir,
         (false, VK_RETURN) if con_app(|a| a.en_bienvenida()) == Some(true) => Accion::Abrir,
@@ -820,8 +823,10 @@ fn otro_atajo(hwnd: HWND, tecla: VIRTUAL_KEY, ctrl: bool, mayus: bool, en_campo:
         (true, VK_A) => Accion::SeleccionarTodo,
         (false, VK_ESCAPE) => Accion::Soltar,
         (_, VK_P) => Accion::Imprimir,
-        (false, VK_F) => Accion::Firmar,
-        (false, VK_M) => Accion::Marcadores,
+        // Ctrl+B es buscar en los programas en español, y los marcadores en los navegadores.
+        (_, _) if es(letras.buscar) => Accion::Buscar,
+        (_, _) if es(letras.marcadores) => Accion::Marcadores,
+        (false, _) if es(letras.firmar) => Accion::Firmar,
         (_, VK_OEM_PLUS | VK_ADD) => Accion::Acercar,
         (_, VK_OEM_MINUS | VK_SUBTRACT) => Accion::Alejar,
         (_, VK_0 | VK_NUMPAD0) => Accion::Pagina,

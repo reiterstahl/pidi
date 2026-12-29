@@ -151,7 +151,7 @@ En memoria hay un documento, hasta seis páginas interpretadas y los pedazos dib
 
 ## Marcadores
 
-- **Solo aparecen si el documento los trae.** En los demás no hay botón, ni renglón en el menú, ni la tecla M hace nada.
+- **Solo aparecen si el documento los trae.** En los demás no hay botón, ni renglón en el menú, ni su tecla hace nada.
 - **No demoran la primera página.** Al abrir se mira solo si hay un primer marcador, porque el panel le quita ancho a la página y hay que saberlo antes de dibujarla. El índice se lee después, de a tramos de 4 ms, con las páginas y el texto primero. Uno común llega antes de que la ventana se destape, y ahí se pinta junto con la página; uno enorme puede llenarse un instante después.
 - **Aparece solo,** porque quien no sabe que el documento trae un índice no lo iba a buscar. Si se lo cierra, Pidi lo recuerda. La página sale desde el primer cuadro en su lugar definitivo, con el panel al lado.
 - **No se confía en el índice.** Puede volver sobre sí mismo, no terminar nunca o apuntar a cualquier lado: se leen 10 000 marcadores como mucho, cada uno una sola vez, y a los títulos se les quitan los signos que no se ven.
@@ -184,6 +184,20 @@ Un PDF puede decir cualquier cosa: páginas de kilómetros, millones de enlaces,
 ## Idioma
 
 El de Windows: español si está en español, y si no, inglés. Sin opción en el menú. En español trata de vos, como se habla en Costa Rica (Rolando, 27/12/2026); hasta la 1.1.0 trataba de tú. En lo que se pide que no se haga queda la forma común: «No saques la tarjeta». `--idioma es|en` existe para las pruebas.
+
+**Las letras siguen al idioma** (Rolando, 29/12/2026): cada una es la inicial de lo que hace.
+
+| | Español | Inglés |
+|---|---|---|
+| Buscar | B | F |
+| Marcadores | M | B |
+| Firmar | F | S |
+| Imprimir | P | P |
+
+- **Lo que ya es costumbre en todos los programas no cambia:** Ctrl+F, Ctrl+P, Ctrl+O, Ctrl+C, Ctrl+A y Ctrl+W valen en los dos idiomas.
+- **Con Ctrl, B y M hacen lo mismo que solas.** Ctrl+B es buscar en los programas en español y los marcadores en los navegadores en inglés.
+- **Ctrl+S no firma:** todo el mundo lo aprieta para guardar.
+- **La letra sale del menú y del teclado por separado,** y una prueba revisa que coincidan.
 
 ## Versiones nuevas
 

@@ -37,11 +37,11 @@ frases! {
 
     menu_abrir: "Abrir…\tCtrl+O", "Open…\tCtrl+O";
     menu_imprimir: "Imprimir…\tP", "Print…\tP";
-    menu_buscar: "Buscar…\tCtrl+F", "Find…\tCtrl+F";
-    menu_marcadores: "Marcadores\tM", "Bookmarks\tM";
+    menu_buscar: "Buscar…\tB", "Find…\tF";
+    menu_marcadores: "Marcadores\tM", "Bookmarks\tB";
     marcadores: "Marcadores", "Bookmarks";
     sin_titulo: "(sin título)", "(untitled)";
-    menu_firmar: "Firmar…\tF", "Sign…\tF";
+    menu_firmar: "Firmar…\tF", "Sign…\tS";
     menu_copiar: "Copiar\tCtrl+C", "Copy\tCtrl+C";
     menu_todo: "Seleccionar todo\tCtrl+A", "Select all\tCtrl+A";
     menu_suave: "Desplazamiento suave", "Smooth scrolling";
@@ -85,6 +85,20 @@ frases! {
     sin_resultados: "Sin resultados", "No results";
     sin_texto: "Sin texto", "No text";
     el_archivo: "el archivo", "the file";
+}
+
+/// Las letras que cambian con el idioma: cada una es la inicial de lo que hace.
+pub struct Letras {
+    pub buscar: u8,
+    pub marcadores: u8,
+    pub firmar: u8,
+}
+
+pub fn letras() -> Letras {
+    segun(
+        Letras { buscar: b'B', marcadores: b'M', firmar: b'F' },
+        Letras { buscar: b'F', marcadores: b'B', firmar: b'S' },
+    )
 }
 
 /// Lo que se le pasa al complemento con `--idioma`.
@@ -381,4 +395,30 @@ pub struct Botones {
     pub cerrar_busqueda: &'static str,
     pub marcadores: (&'static str, &'static str),
     pub cerrar_marcadores: &'static str,
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn el_menu_dice_la_letra_que_vale() {
+        for idioma in ["es", "en"] {
+            elegir_idioma(Some(idioma));
+            let l = letras();
+            for (texto, letra) in [
+                (menu_buscar(), l.buscar),
+                (menu_marcadores(), l.marcadores),
+                (menu_firmar(), l.firmar),
+            ] {
+                assert_eq!(texto.split_once('\t').unwrap().1.as_bytes(), [letra], "{texto}");
+                assert_eq!(texto.as_bytes()[0], letra, "{texto}: no es su inicial");
+            }
+            // La P es de imprimir en los dos.
+            let mut todas = vec![l.buscar, l.marcadores, l.firmar, b'P'];
+            todas.sort();
+            todas.dedup();
+            assert_eq!(todas.len(), 4, "{idioma}: dos cosas con la misma letra");
+        }
+    }
 }

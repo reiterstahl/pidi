@@ -64,7 +64,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 - **A tu manera:** clic derecho para ver una hoja o dos, sueltas o continuas. Pidi lo recuerda.
 - **Movimiento suave:** la rueda y las flechas deslizan las hojas en lugar de saltar. Se apaga con clic derecho.
 - **Efecto de apertura, si lo querés:** la hoja crece desde donde hiciste doble clic. Viene apagado, porque lo primero es leer.
-- **Buscar** con <kbd>Ctrl</kbd>+<kbd>F</kbd>, en todo el documento y mientras escribís. No importan las tildes ni las mayúsculas, y encuentra también lo que quedó cortado entre dos renglones.
+- **Buscar** con <kbd>B</kbd>, en todo el documento y mientras escribís. No importan las tildes ni las mayúsculas, y encuentra también lo que quedó cortado entre dos renglones.
 - **Marcadores:** si el documento trae un índice, aparece al lado de la página. Si lo cerrás, Pidi lo recuerda. Con un clic vas a cada parte, y la que estás leyendo queda resaltada mientras avanzás.
 - **Seguir enlaces** con un clic, también las direcciones web que solo están escritas en el texto. La esquina de la ventana dice a dónde lleva cada uno.
 - **Seleccionar y copiar** con el ratón, incluso de una página a otra. Un doble clic elige la palabra; tres, el renglón. Al pegar en Word o en un correo se conservan la letra, el tamaño, las negritas, los colores y los enlaces.
@@ -99,8 +99,8 @@ El instalador no tiene firma digital, así que SmartScreen puede mostrar una adv
 | Página siguiente / anterior | <kbd>→</kbd> / <kbd>←</kbd> | Botones <kbd>›</kbd> <kbd>‹</kbd> |
 | Primera / última página | <kbd>Inicio</kbd> / <kbd>Fin</kbd> | |
 | Ir a una página | <kbd>Ctrl</kbd>+<kbd>G</kbd>, número, <kbd>Enter</kbd> | Clic en el número de página |
-| Buscar / resultado siguiente / anterior | <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> / <kbd>Mayús</kbd>+<kbd>F3</kbd> | Botón Buscar |
-| Mostrar o esconder los marcadores, si hay | <kbd>M</kbd> | Botón Marcadores |
+| Buscar / resultado siguiente / anterior | <kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>B</kbd> o <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> / <kbd>Mayús</kbd>+<kbd>F3</kbd> | Botón Buscar |
+| Mostrar o esconder los marcadores, si hay | <kbd>M</kbd> o <kbd>Ctrl</kbd>+<kbd>M</kbd> | Botón Marcadores |
 | Moverse por los marcadores / abrir o cerrar una parte / ir | <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>→</kbd> <kbd>←</kbd> / <kbd>Enter</kbd> | Clic en el título o en su flechita |
 | Copiar | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Arrastrar sobre el texto y clic derecho |
 | Seleccionar todo | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Clic derecho |
@@ -108,10 +108,13 @@ El instalador no tiene firma digital, así que SmartScreen puede mostrar una adv
 | Página entera / tamaño real / todo el ancho | <kbd>0</kbd> / <kbd>1</kbd> / <kbd>2</kbd> | Botones Página y Ancho |
 | Moverse por una página más grande que la ventana | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Arrastrar con la mano donde no hay texto, o con el botón del medio en cualquier lado |
 | Elegir cómo se ven las hojas, el movimiento suave y el efecto de apertura | <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
-| Imprimir | <kbd>P</kbd> | Clic derecho |
+| Imprimir | <kbd>P</kbd> o <kbd>Ctrl</kbd>+<kbd>P</kbd> | Clic derecho |
+| Firmar, si lo instalaste | <kbd>F</kbd> | Botón Firmar |
 | Abrir otro documento | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarlo sobre la ventana |
 | Recorrer la barra | <kbd>Tab</kbd> | |
 | Cerrar | <kbd>Ctrl</kbd>+<kbd>W</kbd> | |
+
+Estas son las teclas con Pidi en español. En inglés las letras siguen a las palabras: **F** busca (*find*), **B** muestra los marcadores (*bookmarks*) y **S** firma (*sign*). Las de <kbd>Ctrl</kbd> que usan todos los programas valen en los dos.
 
 ## Firmas digitales
 

@@ -48,6 +48,8 @@ function Aparece {
   $script:h = $h }
 function Abre($archivo) {
   $script:p = Start-Process $pidi -ArgumentList "`"$archivo`"" -PassThru; Aparece; Start-Sleep -Milliseconds 500 }
+# Las letras siguen al idioma de Windows, igual que Pidi.
+$letras = if ((Get-UICulture).TwoLetterISOLanguageName -eq 'es') { @{ Buscar = 0x42; Marcadores = 0x4D; Firmar = 0x46 } } else { @{ Buscar = 0x46; Marcadores = 0x42; Firmar = 0x53 } }
 # Las teclas van a la ventana activa: si no es la de Pidi, no se manda ninguna.
 function Tecla([byte]$k, [switch]$Ctrl) {
   if ([W]::GetForegroundWindow() -ne $script:h) { [void][W]::SetForegroundWindow($script:h); Start-Sleep -Milliseconds 150 }
@@ -151,17 +153,17 @@ try {
   Prefiere @{ Presentacion = 1; EfectoApertura = 1 }
   Abre "$muestras\largo.pdf"; Start-Sleep -Milliseconds 400; Foto 14-efecto; Exige ((Magenta) -gt 50) 'con el efecto de apertura'; Cierra
   Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
-  # Los marcadores: se abren, llevan, siguen a la página y quedan para la próxima. M es 0x4D.
+  # Los marcadores: se abren, llevan, siguen a la página y quedan para la próxima.
   Abre "$muestras\marcadores.pdf"; Start-Sleep -Milliseconds 400; Foto 19-solos; $con = (Get-FileHash "$salida\19-solos.png").Hash
-  Tecla 0x4D; Start-Sleep -Milliseconds 400; Foto 19-cerrados
-  Exige ((Get-ItemProperty $clave).Marcadores -eq 0 -and (Get-FileHash "$salida\19-cerrados.png").Hash -ne $con) 'aparecen solos, y M los cierra'
+  Tecla $letras.Marcadores; Start-Sleep -Milliseconds 400; Foto 19-cerrados
+  Exige ((Get-ItemProperty $clave).Marcadores -eq 0 -and (Get-FileHash "$salida\19-cerrados.png").Hash -ne $con) 'aparecen solos, y su letra los cierra'
   if ($env:PIDI_GRABADOR) {
     $g = Start-Process $env:PIDI_GRABADOR -ArgumentList '--mirar', "`"$salida\20-abrir`"" -PassThru -NoNewWindow -RedirectStandardOutput "$salida\20-abrir.txt"
     foreach ($i in 1..80) { if (Test-Path "$salida\20-abrir\grabando") { break }; Start-Sleep -Milliseconds 100 } }
-  Tecla 0x4D; Start-Sleep -Milliseconds 900
+  Tecla $letras.Marcadores; Start-Sleep -Milliseconds 900
   if ($env:PIDI_GRABADOR) { [void][W]::ShowWindow($h, 3); [void]$g.WaitForExit(30000); Get-Content "$salida\20-abrir.txt" -Encoding utf8 | ForEach-Object { Anota "  $_" }
     Foto 20-maximizada; [void][W]::ShowWindow($h, 9); Start-Sleep -Milliseconds 500 }
-  Foto 20-marcadores; Exige ((Get-ItemProperty $clave).Marcadores -eq 1 -and (Magenta) -gt 20) 'M muestra los marcadores'
+  Foto 20-marcadores; Exige ((Get-ItemProperty $clave).Marcadores -eq 1 -and (Magenta) -gt 20) 'y los vuelve a mostrar'
   foreach ($i in 1..6) { Tecla 0x28 }; Tecla 0x0D; Start-Sleep -Milliseconds 300; Foto 21-productores; Exige ((Magenta) -eq 0) 'Enter lleva a esa parte'
   Tecla 0x25; Foto 22-plegado; Tecla 0x27; Tecla 0x24; Tecla 0x0D; Start-Sleep -Milliseconds 300; Exige ((Magenta) -gt 20) 'y de vuelta a la primera'; Cierra
   $temas = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
