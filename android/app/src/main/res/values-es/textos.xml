@@ -28,6 +28,8 @@
     <string name="no_se_pudo">No se pudo abrir el documento</string>
     <string name="no_se_pudo_detalle">La aplicación que lo tiene no lo entregó. Probá abrirlo otra vez desde ahí.</string>
     <string name="pagina_mala">Esta página no se pudo mostrar</string>
+    <string name="firmado">Este documento tiene una firma digital</string>
+    <string name="sin_comprobar">Pidi para Android todavía no puede comprobarla.</string>
     <string name="acerca">Acerca de Pidi</string>
     <string name="acerca_detalle">Versión %1$s, un prototipo.\n\nNo pide ningún permiso, ni siquiera el de Internet: tus documentos no salen de tu teléfono.</string>
     <string name="la_web">Página web</string>

@@ -35,6 +35,8 @@ class Principal : Activity() {
     internal lateinit var doc: Documento
         private set
     private lateinit var barra: Barra
+    internal lateinit var franja: Franja
+        private set
     internal lateinit var hoja: Hoja
         private set
     private lateinit var cartel: Cartel
@@ -93,6 +95,7 @@ class Principal : Activity() {
             alPedirMenu = ::menu
             alCambiarBusqueda = ::atenderVolver
         }
+        franja = Franja(this)
         hoja = Hoja(this, doc).apply {
             alTocarEnlace = ::preguntarEnlace
             alElegir = ::ofrecerCopiar
@@ -107,6 +110,7 @@ class Principal : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(getColor(R.color.fondo))
             addView(barra, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            addView(franja, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             addView(lugar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         setContentView(todo)
@@ -133,6 +137,7 @@ class Principal : Activity() {
             if (Build.VERSION.SDK_INT >= 30) {
                 val s = b.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 barra.setPadding(s.left, s.top, s.right, 0)
+                franja.bordes(s.left, s.right)
                 lugar.setPadding(s.left, 0, s.right, s.bottom)
                 // Solo lo que se escribe tiene que correrse: la página no se mueve por el teclado.
                 val teclado = b.getInsets(WindowInsets.Type.ime()).bottom
@@ -140,6 +145,7 @@ class Principal : Activity() {
                 WindowInsets.CONSUMED
             } else {
                 barra.setPadding(b.systemWindowInsetLeft, b.systemWindowInsetTop, b.systemWindowInsetRight, 0)
+                franja.bordes(b.systemWindowInsetLeft, b.systemWindowInsetRight)
                 lugar.setPadding(b.systemWindowInsetLeft, 0, b.systemWindowInsetRight, b.systemWindowInsetBottom)
                 b.consumeSystemWindowInsets()
             }
@@ -155,6 +161,7 @@ class Principal : Activity() {
                 doc.con { Nucleo.saltar(it, a) }
             }
             barra.mostrar(titulo, e)
+            franja.visibility = if (e.firmado) View.VISIBLE else View.GONE
             hoja.estado(e)
         }
         if (cambios and Nucleo.AVISO != 0) cartel.sincronizar()

@@ -29,6 +29,8 @@
     <string name="no_se_pudo">Could not open the document</string>
     <string name="no_se_pudo_detalle">The app that has it did not hand it over. Try opening it again from there.</string>
     <string name="pagina_mala">This page could not be shown</string>
+    <string name="firmado">This document has a digital signature</string>
+    <string name="sin_comprobar">Pidi for Android cannot check it yet.</string>
     <string name="acerca">About Pidi</string>
     <string name="acerca_detalle">Version %1$s, a prototype.\n\nIt asks for no permissions, not even Internet: your documents stay on your phone.</string>
     <string name="la_web">Website</string>

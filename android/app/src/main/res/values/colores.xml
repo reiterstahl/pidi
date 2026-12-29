@@ -2,6 +2,7 @@
 <resources>
     <color name="fondo">#E3E5E9</color>
     <color name="barra">#FFFFFF</color>
+    <color name="franja">#F1F3F6</color>
     <color name="texto">#16181D</color>
     <color name="detalle">#5B606B</color>
     <color name="tinta">#16181D</color>

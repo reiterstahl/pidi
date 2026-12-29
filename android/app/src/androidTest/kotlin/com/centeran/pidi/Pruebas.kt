@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
 import kotlin.math.abs
@@ -36,6 +37,7 @@ class Pruebas : Instrumentation() {
             "contraseña" to ::clave,
             "lo que llega como un chorro" to ::chorro,
             "lo que no se abre" to ::rechazar,
+            "una firma" to ::firma,
             "buscar" to ::buscar,
         )) {
             decir("== $nombre")
@@ -283,6 +285,14 @@ class Pruebas : Instrumentation() {
     }
 
     private fun copias() = targetContext.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("pidi") }
+
+    private fun firma() {
+        abrir("archivo/firmas/valida.pdf")
+        hasta("avisa que trae una firma") { alla { p.franja.isShown && p.franja.height > 0 } }
+        ver("arriba de la hoja, sin taparla", alla { p.franja.bottom <= (p.hoja.parent as View).top })
+        abrir("archivo/enlaces.pdf")
+        ver("y si no trae, no dice nada", alla { !p.franja.isShown })
+    }
 
     private fun rechazar() {
         for (n in listOf("danado", "vacio")) {

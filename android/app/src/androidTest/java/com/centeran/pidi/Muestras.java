@@ -37,7 +37,7 @@ public class Muestras extends ContentProvider {
     }
 
     @Override public ParcelFileDescriptor openFile(Uri que, String modo) throws FileNotFoundException {
-        String como = que.getPathSegments().get(0), nombre = que.getLastPathSegment();
+        String como = que.getPathSegments().get(0), nombre = que.getPath().substring(como.length() + 2);
         try {
             if (!como.equals("archivo")) {
                 ParcelFileDescriptor[] punta = ParcelFileDescriptor.createPipe();
@@ -51,7 +51,7 @@ public class Muestras extends ContentProvider {
                 }).start();
                 return punta[0];
             }
-            File copia = new File(getContext().getCacheDir(), nombre);
+            File copia = new File(getContext().getCacheDir(), que.getLastPathSegment());
             copiar(nombre, new FileOutputStream(copia));
             return ParcelFileDescriptor.open(copia, ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (IOException e) {
