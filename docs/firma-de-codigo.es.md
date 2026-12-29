@@ -2,7 +2,7 @@
 
 [English](code-signing.md)
 
-**Las versiones todavía no están firmadas.** La 1.2.0 y las anteriores no tienen firma digital. Pidi está preparando su postulación a [SignPath Foundation](https://signpath.org/), que firma proyectos de código abierto. Esta página explica cómo se van a firmar las versiones si lo aceptan. La firma de código será gratuita, por medio de [SignPath.io](https://signpath.io/), con un certificado de SignPath Foundation.
+**Las versiones todavía no están firmadas.** La 1.3.0 y las anteriores no tienen firma digital. Pidi está preparando su postulación a [SignPath Foundation](https://signpath.org/), que firma proyectos de código abierto. Esta página explica cómo se van a firmar las versiones si lo aceptan. La firma de código será gratuita, por medio de [SignPath.io](https://signpath.io/), con un certificado de SignPath Foundation.
 
 ## Quién hace qué
 

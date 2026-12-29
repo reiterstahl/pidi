@@ -148,6 +148,15 @@ impl Encuadre {
         Posicion::En(px - (px - self.x as f32) * k, py - (py - self.y as f32) * k)
     }
 
+    /// Posición para seguir en la misma parte cuando la ventana pasa de `antes` a `ahora` y la hoja
+    /// queda `k` veces más grande.
+    pub fn seguir(&self, k: f32, antes: Area, ahora: Area) -> Posicion {
+        // El margen no crece con la hoja: arriba del todo se sigue arriba del todo.
+        let arriba = self.y == antes.entre_filas();
+        let y = if arriba { ahora.entre_filas() as f32 } else { self.y as f32 * k };
+        Posicion::En(self.x as f32 * k, y)
+    }
+
     pub fn mover(&self, dx: i32, dy: i32) -> Posicion {
         Posicion::En((self.x + dx) as f32, (self.y + dy) as f32)
     }
@@ -459,6 +468,22 @@ mod pruebas {
         assert_eq!((e.x, e.y + e.alto), (10, 990));
         let final_ = encuadrar(A4, Ajuste::Zoom(2.0), Posicion::Final, GRANDE);
         assert_eq!(final_.y, e.y);
+    }
+
+    #[test]
+    fn mas_angosta_y_otra_vez_ancha_no_corre_la_hoja() {
+        let angosta = GRANDE.sin_costado(264);
+        let arriba = encuadrar(A4, Ajuste::Ancho, Posicion::Inicio, GRANDE);
+        let mitad = encuadrar(A4, Ajuste::Ancho, arriba.mover(0, -300), GRANDE);
+        for e in [arriba, mitad] {
+            let k = |a: Encuadre, area| {
+                encuadrar(A4, Ajuste::Ancho, Posicion::Inicio, area).escala / a.escala
+            };
+            let o = encuadrar(A4, Ajuste::Ancho, e.seguir(k(e, angosta), GRANDE, angosta), angosta);
+            assert_eq!(o.y == 10, e.y == 10);
+            let v = encuadrar(A4, Ajuste::Ancho, o.seguir(k(o, GRANDE), angosta, GRANDE), GRANDE);
+            assert!((v.y - e.y).abs() <= 1 && (e != arriba || v == e), "{e:?} {v:?}");
+        }
     }
 
     #[test]
