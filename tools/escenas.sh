@@ -325,6 +325,68 @@ enlaces() {
   tecla 2; sleep 0.5; foto enlaces-ancho; cierra
 }
 
+# El índice: aparece solo si el documento lo trae, y lleva a cada parte con el ratón y con el teclado.
+marcadores() {
+  abre --idioma es 'muestras\marcadores.pdf'; espera_titulo 'marcadores.pdf - Pidi'; espera_magenta 'la primera página' 8000 14000; sleep 0.7
+  foto marcadores-cerrado 0
+  tecla m; foto marcadores-abierto 0.8; valor 'HKCU\Software\Pidi' Marcadores 0x1; espera_magenta 'sigue en la primera' 8000 14000
+  # Baja hasta «4. Productores», y Enter lleva sin soltar el teclado.
+  tecla Down Down Down Down Down Down; tecla Return; espera_magenta 'productores' 0 0; foto marcadores-productores
+  tecla Left; foto marcadores-plegado; tecla Right Right Down Return; foto marcadores-parte
+  tecla Escape; foto marcadores-escape; valor 'HKCU\Software\Pidi' Marcadores 0x0
+  # Con el ratón: el botón, la flechita y un título.
+  raton 640 88; xdotool click 1; foto marcadores-boton 0.8; tecla Home; espera_magenta 'el teclado sigue en la página' 8000 14000
+  raton 600 200; foto marcadores-encima 0.3; xdotool click 1; foto marcadores-clic; espera_magenta 'el clic lleva' 0 0
+  raton 1100 600; tecla 2; tecla Home; foto marcadores-ancho; elige 8; rueda 5 30; foto marcadores-bajando 0.8
+  tecla ctrl+f; xdotool type lote; foto marcadores-buscando 0.8; tecla Escape; raton 1100 600; tecla 0; elige 7; tecla Home; sleep 0.8
+  # Con el panel abierto, lo que se elige es lo que está bajo el ratón.
+  raton 990 168; xdotool click --repeat 2 --delay 60 1; hay_color 'doble clic' "$ELEGIDO" 200; tecla ctrl+c; copiado 'al lado del panel' 'mejora'; tecla Escape
+  # La próxima vez ya está abierto, y al pasar a uno sin índice se va.
+  cierra; wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
+  abre --idioma en 'muestras\marcadores.pdf'; espera_titulo 'marcadores.pdf - Pidi'; foto marcadores-oscuro 1.5
+  tecla ctrl+o; sleep 1.5; xdotool type 'Z:\tmp\pidi\muestras\factura.pdf'; tecla Return
+  espera_titulo 'factura.pdf - Pidi'; espera_magenta 'sin índice' 8000 14000; foto marcadores-sin; tecla m; foto marcadores-sin-m; cierra
+  cmp -s /salida/marcadores-sin.png /salida/marcadores-sin-m.png || falla 'M hace algo en un documento sin índice'
+}
+
+# Uno enorme, de tres niveles: la lista se desplaza y sigue a la lectura. Y una ventana angosta.
+indice_largo() {
+  python3 - >/tmp/pidi/muestras/enorme.pdf <<'P'
+import sys
+N, o = 200, ["<</Type/Catalog/Pages 2 0 R/Outlines 3 0 R>>"]
+o.append("<</Type/Pages/Count %d/MediaBox[0 0 600 800]/Kids[%s]>>" % (N, " ".join(f"{4 + i} 0 R" for i in range(N))))
+o.append(f"<</Type/Outlines/First {4 + N} 0 R/Last {4 + N + 21 * (N - 1)} 0 R>>")
+o += ["<</Type/Page/Parent 2 0 R>>"] * N
+for c in range(N):
+    yo = 4 + N + 21 * c
+    otro = lambda n, si: f"/Next {n} 0 R" if si else ""
+    o.append(f"<</Title(Capitulo {c + 1})/Dest[{4 + c} 0 R/XYZ 0 800 0]/First {yo + 1} 0 R/Last {yo + 11} 0 R/Count 2{otro(yo + 21, c < N - 1)}>>")
+    for p in range(2):
+        a = yo + 1 + 10 * p
+        o.append(f"<</Title(Parte {c + 1}.{p + 1})/Dest[{4 + c} 0 R/XYZ 0 {700 - 300 * p} 0]/First {a + 1} 0 R/Last {a + 9} 0 R/Count -9{otro(a + 10, p < 1)}>>")
+        for i in range(9):
+            o.append(f"<</Title(Punto {c + 1}.{p + 1}.{i + 1}, con un nombre que ocupa dos renglones)/Dest[{4 + c} 0 R/XYZ 0 {690 - 300 * p - 30 * i} 0]{otro(a + i + 2, i < 8)}>>")
+d, l = b"%PDF-1.7\n", []
+for i, x in enumerate(o):
+    l.append(len(d)); d += f"{i + 1} 0 obj\n{x}\nendobj\n".encode()
+t = len(d); d += f"xref\n0 {len(o) + 1}\n0000000000 65535 f \n".encode() + b"".join(b"%010d 00000 n \n" % i for i in l)
+sys.stdout.buffer.write(d + f"trailer\n<</Size {len(o) + 1}/Root 1 0 R>>\nstartxref\n{t}\n%%EOF\n".encode())
+P
+  # Con los bordes de Wine, que se pueden arrastrar.
+  wine reg add 'HKCU\Software\Wine\X11 Driver' /v Managed /d N /f >/dev/null 2>&1; wineserver -w
+  abre --idioma es 'muestras\enorme.pdf'; espera_titulo 'enorme.pdf - Pidi'; hay_color 'la hoja' '255 255 255' 300000; sleep 0.5; tecla m; foto indice_largo-inicio 0.8
+  tecla End; tecla Return; foto indice_largo-fin; tecla Left Left; foto indice_largo-afuera; tecla Right Right Right; tecla Down Down Down; foto indice_largo-tres-niveles
+  # Sin tocar el panel, sigue a la página.
+  raton 1200 600; xdotool click 1; tecla ctrl+g; xdotool type 100; tecla Return; foto indice_largo-sigue 0.8
+  # Con la rueda sobre la lista, la página no se mueve.
+  raton 600 600; rueda 5 6; foto indice_largo-rueda; xdotool click 1; foto indice_largo-clic
+  # Lo más angosta que se puede: el botón queda en su icono. Y de vuelta, más ancha.
+  medidas() { eval "$(xdotool search --name 'Pidi$' getwindowgeometry --shell)"; }
+  medidas; arrastra $((X + WIDTH - 3)) $((Y + HEIGHT - 3)) 900 700; foto indice_largo-angosta 1; raton 640 88; xdotool click 1; foto indice_largo-angosta-cerrado 0.8; xdotool click 1; sleep 0.5
+  medidas; [ "$WIDTH" -lt 750 ] || falla "la ventana no se achicó: $WIDTH"
+  arrastra $((X + WIDTH - 3)) $((Y + HEIGHT - 3)) 1700 1000; foto indice_largo-ancha 1; cierra
+}
+
 # La huella de la forma que tiene el cursor.
 cursor() {
   python3 - <<'P'

@@ -64,6 +64,19 @@ impl Indice {
         self.todos.is_empty()
     }
 
+    /// Si dicen lo mismo, sin mirar cuáles están abiertos.
+    pub fn es_igual(&self, otro: &Self) -> bool {
+        let igual = |(a, b): (&Marcador, &Marcador)| {
+            (&a.titulo, a.nivel, a.meta) == (&b.titulo, b.nivel, b.meta)
+        };
+        self.todos.len() == otro.todos.len() && self.todos.iter().zip(&otro.todos).all(igual)
+    }
+
+    /// Si alguno tiene otros adentro.
+    pub fn hay_adentro(&self) -> bool {
+        self.todos.iter().any(|m| m.nivel > 0)
+    }
+
     pub fn marcador(&self, i: usize) -> Option<&Marcador> {
         self.todos.get(i)
     }

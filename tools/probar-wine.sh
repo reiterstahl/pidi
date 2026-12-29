@@ -9,7 +9,7 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 dist=$PWD/dist/Pidi-$version; [[ -d $dist ]] || { echo "Falta compilar"; exit 1; }
 salida=$PWD/.cache/humo; mkdir -p "$salida"
 openssl x509 -inform der -in muestras/firmas/raiz.cer -out .cache/raiz.pem || exit 1
-read -ra escenas <<<"${ESCENAS:-leer bienvenida zoom errores tamanos teclado firmas enlinea certificado presentaciones suave manita buscar seleccionar contrasena idiomas version enlaces imprimir mediciones medidor instalador}"
+read -ra escenas <<<"${ESCENAS:-leer bienvenida zoom errores tamanos teclado firmas enlinea certificado presentaciones suave manita buscar seleccionar contrasena idiomas version enlaces marcadores indice_largo imprimir mediciones medidor instalador}"
 for e in "${escenas[@]}"; do
   # La del instalador es la más pesada: va sola, o Wine no llega a tiempo a abrir y dibujar.
   [[ $e == instalador ]] && wait

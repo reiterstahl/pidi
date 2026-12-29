@@ -33,6 +33,15 @@ pub fn abrir_direccion(hwnd: HWND, direccion: &str) -> Result<()> {
     if resultado > 32 { Ok(()) } else { Err(Error::from_thread()) }
 }
 
+/// Con qué estilo dibuja Windows las barras de desplazamiento de un control.
+pub fn vestir(hwnd: HWND, oscuro: bool) {
+    type F = unsafe extern "system" fn(HWND, PCWSTR, PCWSTR) -> i32;
+    let estilo = if oscuro { w!("DarkMode_Explorer") } else { w!("Explorer") };
+    if let Ok(f) = funcion(w!("uxtheme.dll"), s!("SetWindowTheme")) {
+        unsafe { std::mem::transmute::<Funcion, F>(f)(hwnd, estilo, PCWSTR::null()) };
+    }
+}
+
 pub fn aceptar_arrastre(hwnd: HWND) {
     type F = unsafe extern "system" fn(HWND, BOOL);
     if let Ok(f) = funcion(w!("shell32.dll"), s!("DragAcceptFiles")) {

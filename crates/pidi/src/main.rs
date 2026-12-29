@@ -26,6 +26,8 @@ mod firmas;
 #[cfg(windows)]
 mod imprimir;
 #[cfg(windows)]
+mod indice;
+#[cfg(windows)]
 mod informe;
 #[cfg(windows)]
 mod lienzo;

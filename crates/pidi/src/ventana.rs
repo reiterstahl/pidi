@@ -6,8 +6,8 @@ use crate::imprimir::EnWindows;
 use crate::lienzo::Lienzo;
 use crate::preferencias::Preferencias;
 use crate::{
-    apertura, barra, buscador, dinamico, disenos, firmador, firmas, imprimir, informe, menu,
-    portapapeles, predeterminado, preferencias, tema, textos,
+    apertura, barra, buscador, dinamico, disenos, firmador, firmas, imprimir, indice, informe,
+    menu, portapapeles, predeterminado, preferencias, tema, textos,
 };
 use pidi_nucleo::complemento::{Medio, Noticia};
 use pidi_nucleo::firmas::Dictamen;
@@ -189,9 +189,10 @@ pub fn ejecutar() {
         unsafe { _ = GetCursorPos(&mut p) };
         EFECTO.set(Some(p));
     }
-    let abierto = opciones.documento.clone().map(|ruta| {
-        (ruta.clone(), trabajador.abrir(ruta, primer_pedido(area, gustos.presentacion)))
-    });
+    let abierto = opciones
+        .documento
+        .clone()
+        .map(|ruta| (ruta.clone(), trabajador.abrir(ruta, primer_pedido(area, &gustos))));
 
     let hwnd = match crear(&marco) {
         Ok(h) => h,
@@ -741,6 +742,17 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
             return true;
         }
     }
+    if en(barra::LISTA_INDICE) && !ctrl {
+        match tecla {
+            VK_RETURN | VK_SPACE => hacer(hwnd, Accion::IrAlMarcador),
+            VK_ESCAPE => hacer(hwnd, Accion::Marcadores),
+            VK_LEFT | VK_RIGHT => _ = indice::con_flecha(hwnd, tecla),
+            // Las demás de moverse las atiende la lista.
+            VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT => return false,
+            _ => return otro_atajo(hwnd, tecla, ctrl, mayus, false),
+        }
+        return true;
+    }
     if let Some(n) = disenos::con_flecha(hwnd, tecla) {
         // Con las flechas se mira: para cargar la firma hay que apretar.
         if disenos::se_puede(n) {
@@ -772,6 +784,11 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
             return true;
         }
     }
+    otro_atajo(hwnd, tecla, ctrl, mayus, en_campo)
+}
+
+/// Las que valen igual en toda la ventana.
+fn otro_atajo(hwnd: HWND, tecla: VIRTUAL_KEY, ctrl: bool, mayus: bool, en_campo: bool) -> bool {
     let accion = match (ctrl, tecla) {
         (true, VK_O) => Accion::Abrir,
         (false, VK_RETURN) if con_app(|a| a.en_bienvenida()) == Some(true) => Accion::Abrir,
@@ -785,6 +802,7 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
         (false, VK_ESCAPE) => Accion::Soltar,
         (_, VK_P) => Accion::Imprimir,
         (false, VK_F) => Accion::Firmar,
+        (false, VK_M) => Accion::Marcadores,
         (_, VK_OEM_PLUS | VK_ADD) => Accion::Acercar,
         (_, VK_OEM_MINUS | VK_SUBTRACT) => Accion::Alejar,
         (_, VK_0 | VK_NUMPAD0) => Accion::Pagina,
@@ -828,6 +846,8 @@ fn hacer(hwnd: HWND, a: Accion) {
             }
         }
         Accion::Buscar => abrir_buscador(hwnd),
+        Accion::Marcadores => alternar_indice(hwnd),
+        Accion::IrAlMarcador => _ = con_app(App::ir_al_marcador),
         // F3 sin haber buscado nada empieza a buscar.
         Accion::HallazgoSiguiente | Accion::HallazgoAnterior if !buscador::abierto(hwnd) => {
             abrir_buscador(hwnd)
@@ -888,6 +908,17 @@ fn hacer(hwnd: HWND, a: Accion) {
     }
 }
 
+fn alternar_indice(hwnd: HWND) {
+    disenos::cerrar(hwnd);
+    let con_raton = barra::con_raton();
+    con_app(App::alternar_indice);
+    // Quien lo abre con el teclado, sigue con el teclado.
+    let lista = barra::control(hwnd, barra::LISTA_INDICE);
+    if !con_raton && !lista.is_invalid() {
+        unsafe { _ = SetFocus(Some(lista)) };
+    }
+}
+
 fn abrir_buscador(hwnd: HWND) {
     let Some(Some(frase)) = con_app(|a| a.para_imprimir().is_some().then(|| a.para_buscar()))
     else {
@@ -916,6 +947,8 @@ fn firmar_de_nuevo(hwnd: HWND) {
     if buscador::abierto(hwnd) {
         hacer(hwnd, Accion::DejarDeBuscar);
     }
+    // Desde la lista del índice, Enter iría a un marcador en vez de firmar.
+    barra::devolver_foco(hwnd, barra::control(hwnd, barra::LISTA_INDICE));
     let numero = FIRMAS.get() + 1;
     FIRMAS.set(numero);
     let contar = move |n| mandar(&tx, Aviso::Firmador(numero, n));
@@ -1073,13 +1106,25 @@ fn clics_seguidos(x: i32, y: i32) -> u32 {
     n
 }
 
+/// Dónde está el ratón. Lo ancho se cuenta desde donde empieza la página.
 fn raton(hwnd: HWND) -> POINT {
     let mut p = POINT::default();
     unsafe {
         _ = GetCursorPos(&mut p);
         _ = ScreenToClient(hwnd, &mut p);
     }
+    p.x -= izquierda();
     p
+}
+
+fn izquierda() -> i32 {
+    con_app(|a| a.izquierda()).unwrap_or(0)
+}
+
+/// Como `punto`, contado desde donde empieza la página.
+fn en_la_hoja(lp: LPARAM) -> (i32, i32) {
+    let (x, y) = punto(lp);
+    (x - izquierda(), y)
 }
 
 fn punto(lp: LPARAM) -> (i32, i32) {
@@ -1180,6 +1225,8 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 barra::PAGINA => Accion::Pagina,
                 barra::FRANJA => Accion::Certificado,
                 barra::BUSCAR => Accion::Buscar,
+                barra::MARCADORES | barra::CERRAR_INDICE => Accion::Marcadores,
+                barra::LISTA_INDICE => Accion::IrAlMarcador,
                 barra::PREVIO => Accion::HallazgoAnterior,
                 barra::PROXIMO => Accion::HallazgoSiguiente,
                 barra::DEJAR => Accion::DejarDeBuscar,
@@ -1207,6 +1254,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_SETTINGCHANGE => {
             if tema::leer() {
                 vestir(h);
+                indice::vestir(h);
                 let todo = RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME;
                 unsafe { _ = RedrawWindow(Some(h), None, None, todo) };
             }
@@ -1217,11 +1265,11 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             unsafe { _ = ScreenToClient(h, &mut p) };
             let delta = (wp.0 >> 16) as i16 as i32;
             contar_destino(h, None);
-            con_app(|a| a.rueda(delta, wp.0 & MK_CONTROL != 0, p.x, p.y));
+            con_app(|a| a.rueda(delta, wp.0 & MK_CONTROL != 0, p.x - a.izquierda(), p.y));
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
             unsafe { _ = SetFocus(Some(h)) };
-            let (x, y) = punto(lp);
+            let (x, y) = en_la_hoja(lp);
             disenos::cerrar(h);
             // El clic tiene que empezar acá: si Pidi se abrió con doble clic, el botón todavía puede estar apretado.
             INVITADO.set(msg == WM_LBUTTONDOWN && con_app(|a| a.en_bienvenida()) == Some(true));
@@ -1253,6 +1301,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             let situacion = con_app(|a| menu::Situacion {
                 hay_documento: a.para_imprimir().is_some(),
                 hay_seleccion: a.hay_seleccion(),
+                hay_indice: a.con_indice(),
                 gustos: a.gustos(),
             });
             let Some(situacion) = situacion else { return LRESULT(0) };
@@ -1261,7 +1310,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             }
         }
         WM_MOUSEMOVE => {
-            let (x, y) = punto(lp);
+            let (x, y) = en_la_hoja(lp);
             if LLEVANDO.get() {
                 con_app(|a| a.arrastrar_aviso(x, y));
             } else if let Some((x0, y0)) = ARRASTRE.get() {
@@ -1299,7 +1348,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             }
             unsafe { _ = ReleaseCapture() };
             if msg == WM_LBUTTONUP {
-                let (x, y) = punto(lp);
+                let (x, y) = en_la_hoja(lp);
                 seguir_enlace(h, x, y);
                 if INVITADO.take() {
                     hacer(h, Accion::Abrir);
