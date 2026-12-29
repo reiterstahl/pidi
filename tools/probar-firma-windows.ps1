@@ -73,6 +73,34 @@ Abre $secreto; Escribe 'pidi'; Tecla 0x0D; Start-Sleep -Milliseconds 500
 PideFirmar 38-clave; AbrePin 38-clave; EnPin (0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x0D); Firmada 38-clave 'secreto-firmado'; Cierra
 Abre "$salida\secreto-firmado.pdf"; Exige ((Pixeles 255 255 255) -lt 5000) 'la copia pide la contraseña'
 Escribe 'pidi'; Tecla 0x0D; Exige (Espera 100 { (Pixeles 225 243 232) -gt 300 }) 'y al volver a abrirla sale en verde'; Foto 38-clave-abierta; Cierra
+# «Mi firma»: se dibuja con el ratón y se escribe con las letras manuscritas de Windows. Al final se quita.
+if ($Entero) {
+  function VentanaMia { $v = [W]::FindWindow('PidiMiFirma', [NullString]::Value); if ($v -ne 0 -and [W]::IsWindowVisible($v)) { $v } else { 0 } }
+  function ClicMia($id) {
+    if ([W]::GetForegroundWindow() -ne $script:mia) { throw '«Mi firma» no está adelante' }
+    $r = New-Object W+R; [void][W]::GetWindowRect([W]::GetDlgItem($script:mia, $id), [ref]$r)
+    [void][W]::SetCursorPos(($r.L + $r.Rr) / 2, ($r.T + $r.B) / 2); Start-Sleep -Milliseconds 200
+    [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 600 }
+  function FotoMia($n) { $b = [W]::Captura($script:mia); $b.Save("$salida\$n.png"); $b.Dispose() }
+  function AbreMia($n) {
+    Clic 23 27; Start-Sleep 2; Foto "$n-panel"; Clic 33 47; $hay = Espera 50 { (VentanaMia) -ne 0 }; Start-Sleep -Milliseconds 400; $script:mia = VentanaMia
+    Exige ($hay -and [W]::GetForegroundWindow() -eq $script:mia) "$n`: la ventana «Mi firma» queda adelante" }
+  $guardada = "$env:LOCALAPPDATA\Pidi\Firma\mi-firma.png"
+  $propio = "$salida\de puño y letra.pdf"; Copy-Item "$muestras\factura.pdf" $propio
+  Abre $propio; PideFirmar 39-mia; AbreMia 39-mia
+  $r = New-Object W+R; [void][W]::GetWindowRect($mia, [ref]$r); $e = [W]::GetDpiForWindow($mia) / 96
+  foreach ($i in 0..60) {
+    [void][W]::SetCursorPos($r.L + $e * (90 + 6 * $i), $r.T + $e * (175 - 45 * [Math]::Sin($i / 4))); if ($i -eq 0) { [W]::mouse_event(2, 0, 0, 0, 0) }
+    Start-Sleep -Milliseconds 12 }
+  [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 500; FotoMia 39-mia-dibujada
+  ClicMia 5; FotoMia 39-mia-escrita; ClicMia 10; FotoMia 39-mia-otra-letra; ClicMia 3; ClicMia 1
+  Exige (Espera 50 { (VentanaMia) -eq 0 }) 'la guarda'; Start-Sleep 1; Foto 39-mia-elegida
+  Exige ((Test-Path $guardada) -and (Get-ItemProperty 'HKCU:\Software\Pidi\Firma').Diseno -eq 'mifirma') 'y queda elegida'
+  Tecla 0x1B; AbrePin 39-mia; EnPin (0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x0D); Firmada 39-mia 'de puño y letra-firmado'; Cierra
+  Abre $propio; Tecla 0x46; Exige (Espera 80 { [W]::GetDlgItem([W]::GetDlgItem($h, 23), 27) -ne 0 }) 'la próxima vez la recuerda'; Start-Sleep 3
+  AbreMia 40-quitar; ClicMia 21; Exige (Espera 50 { (VentanaMia) -eq 0 -and -not (Test-Path $guardada) }) 'se puede quitar'
+  Exige (Espera 50 { (Pixeles 242 247 245) -gt 300 }) 'y vuelve el primer diseño'; Foto 40-quitada; Cierra
+}
 # Con el teléfono: la autoridad hace de Agente GAUDI. Toca lo que recuerda el complemento, así que solo en un equipo de prueba.
 if ($Entero -and $env:PIDI_PRUEBA_GAUDI) {
   $clave = 'HKCU:\Software\Pidi\Firma'; New-Item $clave -Force | Out-Null; Set-ItemProperty $clave Medio telefono
