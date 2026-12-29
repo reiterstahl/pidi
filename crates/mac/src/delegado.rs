@@ -1,6 +1,6 @@
 //! El arranque y lo que macOS le avisa a la aplicación, más allá de cada ventana.
 
-use crate::{app, contenido, menu, preferencias, textos};
+use crate::{app, menu, preferencias, textos};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -46,7 +46,6 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn arranco(&self, _: &NSNotification) {
             menu::poner_barra(self);
-            contenido::atajar_teclas(self.mtm());
             app::bienvenida(self.mtm());
         }
 

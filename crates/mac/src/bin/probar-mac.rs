@@ -284,7 +284,7 @@ mod mac {
                     self.tecla(DOS);
                     let que = format!("{ancho}: y siguen yendo {vez}");
                     self.ver(&que, |b| b.ancho > entera.ancho + 5.0 || !b.hay())?;
-                    // La primera vez, macOS cargaba el menú Servicios y lo que se apretara después esperaba 3 s.
+                    // La primera vez, macOS llenaba el menú Servicios y Pidi se quedaba quieto 3 s.
                     let desde = Instant::now();
                     self.tecla(INICIO);
                     self.tecla(CERO);

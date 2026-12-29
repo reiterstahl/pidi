@@ -5,7 +5,7 @@ use crate::delegado::Delegado;
 use crate::textos::{self, sin_atajo};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
-use objc2::{MainThreadMarker, MainThreadOnly, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_foundation::*;
 use pidi_nucleo::lector::Paso;
@@ -129,6 +129,27 @@ pub fn llenar_recientes(m: &NSMenu) {
     unsafe { r.setTarget(Some(&quien)) };
 }
 
+define_class!(
+    /// Entrega el menú Servicios recién cuando alguien abre el de Pidi. Si macOS lo conoce desde el arranque, lo llena
+    /// con la primera tecla, por si alguna es un atajo suyo, y Pidi se queda quieto hasta unos segundos.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Retained<NSMenu>]
+    struct ConServicios;
+
+    unsafe impl NSObjectProtocol for ConServicios {}
+
+    unsafe impl NSMenuDelegate for ConServicios {
+        #[unsafe(method(menuWillOpen:))]
+        fn se_abre(&self, _: &NSMenu) {
+            let app = NSApplication::sharedApplication(self.mtm());
+            if app.servicesMenu().is_none() {
+                app.setServicesMenu(Some(self.ivars()));
+            }
+        }
+    }
+);
+
 /// La barra de arriba. Sin ella no funcionan ⌘Q, ⌘C ni ⌘V.
 pub fn poner_barra(delegado: &Delegado) {
     let hilo = delegado.mtm();
@@ -143,7 +164,11 @@ pub fn poner_barra(delegado: &Delegado) {
     separar(&m);
     let servicios = nuevo(hilo, textos::servicios());
     colgar(&m, &servicios);
-    app.setServicesMenu(Some(&servicios));
+    let al_abrir = ConServicios::alloc(hilo).set_ivars(servicios);
+    let al_abrir: Retained<ConServicios> = unsafe { msg_send![super(al_abrir), init] };
+    m.setDelegate(Some(ProtocolObject::from_ref(&*al_abrir)));
+    // El menú no lo retiene, y dura lo mismo que la app.
+    std::mem::forget(al_abrir);
     separar(&m);
     renglon(&m, textos::ocultar(), sel!(hide:), "h", CMD);
     renglon(&m, textos::ocultar_los_demas(), sel!(hideOtherApplications:), "h", opcion);
