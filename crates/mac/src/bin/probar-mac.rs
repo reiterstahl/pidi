@@ -119,17 +119,19 @@ mod mac {
             fallas: 0,
         };
         type Escena = (&'static str, fn(&mut Prueba) -> Nada);
-        let escenas: [Escena; 10] = [
+        let escenas: [Escena; 11] = [
             ("leer", Prueba::leer),
             ("texto", Prueba::texto),
             ("marcadores", Prueba::marcadores),
             ("avisos", Prueba::avisos),
             ("bienvenida", Prueba::bienvenida),
             ("soltar", Prueba::soltar),
-            ("menus", Prueba::menus),
+            ("enlaces", Prueba::enlaces),
             ("oscuro en inglés", Prueba::en_ingles),
             ("largo", Prueba::largo),
             ("tiempos", Prueba::tiempos),
+            // Al imprimir, macOS deja una pregunta suya en la pantalla: va última.
+            ("menus", Prueba::menus),
         ];
         for (nombre, escena) in escenas {
             println!("== {nombre}");
@@ -198,6 +200,7 @@ mod mac {
             self.tecla(ESC);
             // De vuelta en la página, las letras son otra vez atajos.
             std::thread::sleep(Duration::from_millis(400));
+            self.tecla(INICIO);
             self.tecla(UNO);
             self.ver("Esc: el teclado vuelve a la página", |b| b.mide(200.0))?;
             Ok(())
@@ -297,6 +300,22 @@ mod mac {
             Ok(())
         }
 
+        fn enlaces(&mut self) -> Nada {
+            self.abrir("enlaces.pdf")?;
+            let v = self.ventana()?;
+            std::thread::sleep(Duration::from_millis(1200));
+            // «A la página 3», con la hoja a todo el ancho.
+            let k = (v.size.width - 20.0) / 595.0;
+            let enlace = (v.origin.x + 10.0 + 90.0 * k, v.origin.y + 62.0 + 186.0 * k);
+            self.mouse(CGEventType::MouseMoved, enlace, 0);
+            std::thread::sleep(Duration::from_millis(400));
+            self.capturar("el ratón sobre un enlace");
+            self.clic(enlace);
+            std::thread::sleep(Duration::from_millis(900));
+            self.capturar("clic en el enlace: a la página 3");
+            Ok(())
+        }
+
         fn menus(&mut self) -> Nada {
             self.abrir("factura.pdf")?;
             let b = self.ver("abre", |b| b.hay())?;
@@ -335,7 +354,8 @@ mod mac {
             let marcadores = self.muestras.join("marcadores.pdf");
             let mut orden = Command::new("open");
             orden.args(&self.arq).arg("-a").arg(&self.app).arg(marcadores);
-            orden.args(["--args", "-AppleInterfaceStyle", "Dark"]);
+            let aspecto = ["write", "-g", "AppleInterfaceStyle", "Dark"];
+            _ = Command::new("defaults").args(aspecto).status();
             _ = orden.status();
             let con = self.ver("en inglés y oscuro", |b| b.hay())?;
             self.tecla(B);
@@ -348,6 +368,7 @@ mod mac {
             self.menu((self.tamano.width / 2.0, self.tamano.height / 2.0));
             self.capturar("menú en inglés");
             self.tecla(ESC);
+            _ = Command::new("defaults").args(["delete", "-g", "AppleInterfaceStyle"]).status();
             Ok(())
         }
 
@@ -523,10 +544,21 @@ mod mac {
             let datos = CGDataProvider::data(CGImage::data_provider(Some(&imagen)).as_deref())
                 .ok_or("la captura vino vacía")?;
             let datos = unsafe { datos.as_bytes_unchecked() };
+            // Solo en la ventana de Pidi: en el Dock hay iconos con ese color.
+            let k = ancho as f64 / todo.size.width;
+            let ventana = self.ventanas()?.into_iter().find(|v| v.size.height > 200.0);
+            let Some(v) = ventana else { return Ok(Bloque::default()) };
+            let entre = |v: f64, largo: f64| {
+                ((v * k).max(0.0) as usize)..(((v + largo) * k).max(0.0) as usize)
+            };
+            let (en_x, en_y) = (entre(v.origin.x, v.size.width), entre(v.origin.y, v.size.height));
             let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
             for (y, fila) in datos.chunks_exact(por_fila).enumerate() {
+                if !en_y.contains(&y) {
+                    continue;
+                }
                 for (x, p) in fila[..ancho * 4].as_chunks::<4>().0.iter().enumerate() {
-                    if p[0] > 190 && p[1] < 90 && p[2] > 190 {
+                    if en_x.contains(&x) && p[0] > 190 && p[1] < 90 && p[2] > 190 {
                         (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
                     }
                 }
@@ -534,7 +566,6 @@ mod mac {
             if x0 > x1 {
                 return Ok(Bloque::default());
             }
-            let k = ancho as f64 / todo.size.width;
             let p = |v: usize| v as f64 / k;
             Ok(Bloque { x: p(x0), y: p(y0), ancho: p(x1 + 1 - x0), alto: p(y1 + 1 - y0) })
         }
@@ -641,6 +672,8 @@ mod mac {
 
         fn menu(&self, p: (f64, f64)) {
             let punto = CGPoint { x: p.0, y: p.1 };
+            self.mouse(CGEventType::MouseMoved, p, 0);
+            std::thread::sleep(Duration::from_millis(100));
             for tipo in [CGEventType::RightMouseDown, CGEventType::RightMouseUp] {
                 mandar(CGEvent::new_mouse_event(None, tipo, punto, CGMouseButton::Right));
             }

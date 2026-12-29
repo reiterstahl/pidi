@@ -1,6 +1,7 @@
 //! Lo que Pidi recuerda entre una vez y otra, en las preferencias del usuario.
 
-use objc2_foundation::{NSString, NSUserDefaults, ns_string};
+use objc2::runtime::AnyObject;
+use objc2_foundation::{NSDictionary, NSNumber, NSString, NSUserDefaults, ns_string};
 use pidi_nucleo::lector::Gustos;
 use pidi_nucleo::vista::Presentacion;
 
@@ -38,4 +39,17 @@ fn anotar(nombre: &str, v: isize) {
 pub fn idioma() -> Option<String> {
     let i = NSUserDefaults::standardUserDefaults().stringForKey(ns_string!("PidiIdioma"));
     i.map(|i| i.to_string())
+}
+
+/// macOS agrega al menú Edición el dictado y los emojis, que en un lector no sirven de nada.
+pub fn sin_extras() {
+    let si = NSNumber::new_bool(true);
+    let d = NSDictionary::<NSString, AnyObject>::from_slices(
+        &[
+            ns_string!("NSDisabledDictationMenuItem"),
+            ns_string!("NSDisabledCharacterPaletteMenuItem"),
+        ],
+        &[si.as_ref(), si.as_ref()],
+    );
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&d) };
 }

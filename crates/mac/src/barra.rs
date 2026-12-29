@@ -25,7 +25,7 @@ const BUSCAR: &str = "buscar";
 const CUENTA: &str = "cuenta";
 const PREVIO: &str = "previo";
 const PROXIMO: &str = "proximo";
-/// Aparecen al buscar, en ese orden y al final.
+/// Aparecen al buscar, en ese orden y antes del campo.
 const DE_BUSCAR: [&str; 3] = [CUENTA, PREVIO, PROXIMO];
 
 const ALTO: f64 = 24.0;
@@ -201,6 +201,10 @@ impl Barra {
             NSToolbarItem::alloc(hilo),
             &NSString::from_str(cual),
         );
+        if DE_BUSCAR.contains(&cual) {
+            // Si la ventana es angosta, que se escondan los demás.
+            item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
+        }
         let paso = |p| (sel!(pidiPaso:), etiqueta(p));
         let (simbolo, nombre, (accion, tag)) = match cual {
             ABRIR => ("folder", b.abrir.0, (sel!(pidiAbrir:), 0)),
@@ -260,6 +264,7 @@ impl Barra {
         v.de_cuantas.setStringValue(&texto((e.paginas > 0).then(|| textos::de_cuantas(e.paginas))));
         v.zoom.setStringValue(&texto(e.zoom.map(|z| format!("{z} %"))));
         v.campo.searchField().setEnabled(e.paginas > 0);
+        v.campo.setEnabled(e.paginas > 0);
         v.barra.validateVisibleItems();
     }
 
@@ -330,16 +335,22 @@ impl Barra {
     pub fn contar(&self, cuenta: &str) {
         let v = self.ivars();
         v.cuenta.setStringValue(&NSString::from_str(cuenta));
-        let hay = v.barra.items().len();
-        let estan = v.barra.items().iter().any(|i| i.itemIdentifier().to_string() == CUENTA);
+        let es = |i: &NSToolbarItem, cual: &[&str]| {
+            cual.contains(&i.itemIdentifier().to_string().as_str())
+        };
+        let items = v.barra.items();
+        let estan = items.iter().any(|i| es(&i, &DE_BUSCAR));
         if !cuenta.is_empty() && !estan {
+            let campo = items.iter().position(|i| es(&i, &[BUSCAR])).unwrap_or(items.len());
             for (i, cual) in DE_BUSCAR.iter().enumerate() {
                 let cual = NSString::from_str(cual);
-                v.barra.insertItemWithItemIdentifier_atIndex(&cual, (hay + i) as isize);
+                v.barra.insertItemWithItemIdentifier_atIndex(&cual, (campo + i) as isize);
             }
         } else if cuenta.is_empty() && estan {
-            for i in 1..=DE_BUSCAR.len() {
-                v.barra.removeItemAtIndex((hay - i) as isize);
+            for (i, item) in items.iter().enumerate().collect::<Vec<_>>().into_iter().rev() {
+                if es(&item, &DE_BUSCAR) {
+                    v.barra.removeItemAtIndex(i as isize);
+                }
             }
         }
     }

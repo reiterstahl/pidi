@@ -20,6 +20,10 @@ use pidi_nucleo::lector::{Cambios, ESPERA, Lector};
 use pidi_nucleo::texto::Destino;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::ptr::NonNull;
+use std::time::Duration;
+
+/// Lo que la ventana, antes de aparecer, espera de más a que se dibuje la primera hoja.
+const PACIENCIA: Duration = Duration::from_millis(500);
 
 thread_local! {
     static LECTOR: RefCell<Option<Lector>> = const { RefCell::new(None) };
@@ -34,6 +38,8 @@ pub struct Partes {
     pub arbol: Retained<Arbol>,
     pub cartel: Retained<Cartel>,
     pub visible: Cell<bool>,
+    /// Ya se está contando lo que se espera a la primera hoja.
+    pub apurada: Cell<bool>,
     /// Anda mientras algo se mueva.
     pub reloj: RefCell<Option<Retained<NSTimer>>>,
 }
@@ -72,6 +78,7 @@ fn reflejar(p: &Partes, c: Cambios, moviendo: bool) {
         p.ventana.setTitle(&NSString::from_str(nombre.as_deref().unwrap_or("Pidi")));
         p.contenido.acomodar();
     }
+    let otro_indice = c.indice.is_some();
     if let Some(marcadores) = c.indice {
         p.arbol.poner(marcadores);
     }
@@ -83,6 +90,8 @@ fn reflejar(p: &Partes, c: Cambios, moviendo: bool) {
     }
     if c.hojas {
         p.hoja.sincronizar();
+    }
+    if c.hojas || otro_indice {
         let leyendo = LECTOR.with(|l| l.try_borrow_mut().ok()?.as_mut()?.leyendo());
         if let Some((pagina, y)) = leyendo {
             p.arbol.seguir(pagina, y);
@@ -101,8 +110,22 @@ fn reflejar(p: &Partes, c: Cambios, moviendo: bool) {
     if moviendo {
         andar();
     }
-    if !p.visible.get() && ver(|l| l.hay_pagina() || l.aviso().is_some()) == Some(true) {
-        aparecer(p);
+    if !p.visible.get() {
+        let aviso = ver(|l| l.aviso().is_some()) == Some(true);
+        if aviso || ver(|l| l.hay_pagina() && l.lista()) == Some(true) {
+            aparecer(p);
+        } else if ver(Lector::hay_pagina) == Some(true) && !p.apurada.replace(true) {
+            // Una hoja que tarda en dibujarse: la ventana la espera un poco más, para no salir en
+            // blanco, pero no para siempre.
+            let cuando = DispatchTime::try_from(PACIENCIA).unwrap_or(DispatchTime::NOW);
+            _ = DispatchQueue::main().after(cuando, || {
+                partes(|p| {
+                    if !p.visible.get() {
+                        aparecer(p)
+                    }
+                });
+            });
+        }
     }
 }
 

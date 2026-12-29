@@ -99,6 +99,8 @@ impl Cartel {
             v.clave.setAction(Some(sel!(entrar:)));
             v.entrar.setTarget(Some(&este));
         }
+        // Si no, se queda con el documento que se suelta sobre el logo.
+        v.logo.unregisterDraggedTypes();
         v.detalle.setTextColor(Some(&NSColor::secondaryLabelColor()));
         let partes: [&NSView; 5] = [&v.logo, &v.titulo, &v.detalle, &v.clave, &v.entrar];
         partes.iter().for_each(|p| este.addSubview(p));

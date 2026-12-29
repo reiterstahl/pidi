@@ -27,6 +27,7 @@ pub fn ejecutar() {
         primero.map(|i| i.to_string())
     });
     textos::elegir_idioma(!pedido.is_some_and(|i| i.starts_with("es")));
+    preferencias::sin_extras();
     let app = NSApplication::sharedApplication(hilo);
     let delegado = Delegado::alloc(hilo).set_ivars(());
     let delegado: Retained<Delegado> = unsafe { msg_send![super(delegado), init] };
@@ -228,7 +229,6 @@ fn preparar(hilo: MainThreadMarker) {
         ventana.setFrame_display(lugar, false);
     }
     ventana.setFrameAutosaveName(nombre);
-    ventana.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
     contenido.registerForDraggedTypes(&NSArray::from_slice(&[unsafe { NSPasteboardTypeFileURL }]));
 
     let medida = marco(contenido.frame().size, ventana.backingScaleFactor());
@@ -241,6 +241,7 @@ fn preparar(hilo: MainThreadMarker) {
         arbol,
         cartel,
         visible: Cell::new(false),
+        apurada: Cell::new(false),
         reloj: RefCell::default(),
     };
     app::instalar(lector, partes);
