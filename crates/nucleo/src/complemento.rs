@@ -474,7 +474,7 @@ mod pruebas {
             "",
             "otra\n",
             "con\tfax\n",
-            "diseno\t12\n",
+            "diseno\t13\n",
             "diseno\t-1\n",
             "firmar\t1\n",
             "firmar\t1\tNaN\t0\t1\n",
@@ -489,9 +489,9 @@ mod pruebas {
             "aviso\t0\t1\t1\t0\t5\n",
             "aviso\t0\t0\t1\t1\t1\n    ",
             "aviso\t0\t1\t1\t2\t2\ncorto",
-            "aviso\t12\t1\t1\t1\t1\n    ",
+            "aviso\t13\t1\t1\t1\t1\n    ",
             "muestra\t0\t2\t2\ncorto",
-            "disenos\t1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12\t13\n",
+            "disenos\t1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12\t13\t14\n",
             "firmado\n",
         ] {
             assert!(Noticia::leer(&mut s.as_bytes()).is_err(), "{s:?}");

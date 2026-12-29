@@ -2,10 +2,12 @@
 //! autoridad encendida no hay nada que probar.
 #![cfg(all(feature = "pruebas", target_os = "linux"))]
 
+use esign_motor::aviso::{Ajustes, FirmaPropia};
 use pidi_firma::dibujo::Aviso;
 use pidi_firma::disenos::{self, cual};
 use pidi_firma::firma::{Documento, Fallo, Intentos, destino_para, firmar, leer_tarjeta};
 use pidi_firma::textos;
+use pidi_firma::trazo::{AZUL, Trazos};
 use pidi_nucleo::complemento::Sitio;
 use std::cell::RefCell;
 use std::fs;
@@ -171,7 +173,17 @@ fn dibuja_el_aviso() {
 fn firma_con_cualquier_diseno() {
     let Some(m) = Mesa::nueva() else { return };
     let l = leer_tarjeta().unwrap();
-    for n in 0..disenos::CUANTOS {
+    // También con la firma manuscrita de cada persona, que acá es una onda.
+    let mut mano = Trazos::default();
+    mano.empezar((40.0, 80.0), 0);
+    (1..80).for_each(|i| {
+        let x = i as f32 * 4.0;
+        mano.seguir((40.0 + x, 80.0 + (x / 15.0).sin() * 40.0), i * 8);
+    });
+    let png = mano.imagen().unwrap().png(AZUL).unwrap();
+    disenos::poner_mia(Some(FirmaPropia::nueva(png, Ajustes::default()).unwrap()));
+    assert_eq!(disenos::hay().count(), disenos::CUANTOS + 1);
+    for n in disenos::hay() {
         let ruta = m.copia("factura.pdf", &format!("diseno-{}.pdf", disenos::clave(n)));
         let d = Documento::leer(&ruta, None, "").unwrap();
         firmar(&d, &l, "123456", &cual(n), SITIO, &destino_para(&ruta), &|_| ()).unwrap();

@@ -26,6 +26,7 @@ Es opcional, y en el instalador viene sin marcar. Solo se conecta cuando firmás
 
 - **Las preferencias de Pidi,** como la presentación de las páginas, en tu usuario de Windows (`HKCU\Software\Pidi`).
 - **Con el complemento,** tu nombre, el tipo y número de tu identificación, el último diseño y si usaste tarjeta o teléfono, en `HKCU\Software\Pidi\Firma`.
+- **Si cargás tu firma manuscrita,** su imagen y cómo la acomodaste, en `%LOCALAPPDATA%\Pidi\Firma`. La imagen se guarda sin los datos que traiga la foto, como el lugar o la fecha. Se borra con **Quitar mi firma**. En cada documento que firmes con ella, la imagen va en la copia firmada.
 - **Al firmar con el teléfono,** una copia temporal en `%LOCALAPPDATA%\Pidi\GAUDI`. Se borra al terminar. Si cancelás, puede quedar un día.
 
 Pidi no guarda una lista de los documentos que abrís, aunque Windows puede tener la suya en «Recientes». Las contraseñas solo están en la memoria mientras el documento está abierto. Al desinstalar Pidi se borra todo lo que guardó de esta lista.

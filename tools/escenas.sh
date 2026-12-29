@@ -441,7 +441,7 @@ instalador() {
   cmp -s "$dir/pidi.exe" /dist/pidi.exe || falla 'pidi.exe no es el nuevo'
 
   # La firma se quita y se vuelve a poner sola, con lo que recuerda.
-  local copias; copias="$(dirname "$(dirname "$dir")")/Pidi/GAUDI"; mkdir -p "$copias"; touch "$copias/copia.pdf"
+  local copias; copias="$(dirname "$(dirname "$dir")")/Pidi/GAUDI"; mkdir -p "$copias" "$copias/../Firma"; touch "$copias/copia.pdf" "$copias/../Firma/mi-firma.png"
   wine reg add 'HKCU\Software\Pidi\Firma' /v Prueba /d 1 /f >/dev/null 2>&1
   timeout 30 wine /tmp/instalar.exe /S /SINFIRMA || falla 'no se pudo quitar la firma'
   [ ! -e "$dir/firma" ] && [ ! -e "$(dirname "$copias")" ] || falla 'quedó algo de la firma'

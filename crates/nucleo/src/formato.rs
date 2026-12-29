@@ -4,7 +4,7 @@
 //! Solo salen etiquetas que escribe Pidi. Del documento vienen el texto, que va escapado; los nombres de
 //! las letras, sin ningún signo; y las direcciones que Pidi también abriría.
 
-use crate::texto::{CORTE, Caja, Destino, NADA, Texto};
+use crate::texto::{CORTE, Caja, Destino, Letra, NADA, Texto};
 use std::ops::Range;
 
 /// Lo que se deja en el portapapeles.
@@ -169,12 +169,32 @@ struct Renglon {
     letras: Range<usize>,
     caja: Caja,
     tamano: f32,
+    /// Dónde empieza lo que dice, sin la viñeta que lo anuncia.
+    izquierda: f32,
+    /// Tiene huecos grandes adentro, como la fila de una tabla.
+    en_fila: bool,
     /// Termina en una palabra que sigue abajo.
     cortado: bool,
 }
 
 /// Con menos letras, un renglón puede ser un título o una dirección: no se lo une con el que sigue.
 const RENGLON_LARGO: usize = 30;
+
+/// Un guion, una viñeta o un número con punto: es otro elemento de una lista.
+fn empieza_otra_cosa(letras: &[Letra]) -> bool {
+    let signos = letras.iter().map(|l| l.signo);
+    let palabra: Vec<char> = signos.take_while(|c| !c.is_whitespace()).take(6).collect();
+    match palabra[..] {
+        [c] => !c.is_alphanumeric(),
+        [c, .., '.' | ')'] => c.is_ascii_digit() || palabra.len() == 2,
+        _ => false,
+    }
+}
+
+/// Entre dos letras del mismo renglón hay lugar para varias más.
+fn hueco(a: &Letra, b: &Letra) -> bool {
+    b.caja.x0 - a.caja.x1 > a.caja.alto().max(b.caja.alto()) * 1.5
+}
 
 impl Escrito {
     pub fn copiar(&self, r: Range<usize>) -> Copiado {
@@ -195,9 +215,16 @@ impl Escrito {
             let caja = suyas.iter().map(|l| l.caja).filter(|c| !c.vacia());
             if let Some(caja) = caja.reduce(|a, b| a.con(&b)) {
                 let tamano = (i..fin).filter_map(|i| self.estilo(i)).map(|e| e.tamano);
+                let vistas = || suyas.iter().filter(|l| !l.caja.vacia());
+                let anuncia = suyas.iter().take_while(|l| !l.signo.is_whitespace()).count();
+                let anuncia = if empieza_otra_cosa(suyas) { anuncia } else { 0 };
+                let sigue = suyas[anuncia..].iter().filter(|l| !l.signo.is_whitespace());
+                let izquierda = sigue.map(|l| l.caja).find(|c| !c.vacia());
                 v.push(Renglon {
                     letras: i..fin,
                     caja,
+                    izquierda: izquierda.map_or(caja.x0, |c| c.x0),
+                    en_fila: vistas().zip(vistas().skip(1)).skip(anuncia).any(|(a, b)| hueco(a, b)),
                     tamano: tamano.fold(0.0, f32::max),
                     cortado: suyas.iter().rev().find(|l| l.signo != NADA).unwrap().signo == CORTE,
                 });
@@ -219,8 +246,11 @@ impl Escrito {
         if a.letras.len() < RENGLON_LARGO
             || (a.tamano - b.tamano).abs() > 0.5
             || !(alto * 0.5..alto * 2.0).contains(&baja)
-            || b.caja.x0 > a.caja.x0 + alto * 0.5
-            || self.empieza_otra_cosa(b)
+            // El primero puede tener sangría.
+            || !(a.izquierda - alto * 4.0..a.izquierda + alto * 0.5).contains(&b.caja.x0)
+            || a.en_fila
+            || b.en_fila
+            || empieza_otra_cosa(&letras[b.letras.clone()])
         {
             return false;
         }
@@ -228,19 +258,6 @@ impl Escrito {
         let palabra = palabra.map(|l| l.caja).filter(|c| !c.vacia()).reduce(|a, b| a.con(&b));
         let ancho = palabra.map_or(0.0, |c| c.x1 - c.x0);
         a.caja.x1 + ancho + alto * 0.2 > derecha
-    }
-
-    /// Un guion, una viñeta o un número con punto: es otro elemento de una lista.
-    fn empieza_otra_cosa(&self, r: &Renglon) -> bool {
-        let letras = self.texto.letras()[r.letras.clone()].iter().map(|l| l.signo);
-        let palabra: String =
-            letras.skip_while(|c| c.is_whitespace()).take_while(|c| !c.is_whitespace()).collect();
-        let mut signos = palabra.chars();
-        match (signos.next(), signos.next_back()) {
-            (Some(c), None) => !c.is_alphanumeric(),
-            (Some(c), Some('.' | ')')) => c.is_ascii_digit() || palabra.chars().count() == 2,
-            _ => false,
-        }
     }
 
     /// Un párrafo por `<p>`, con el aire que lo separa del anterior.
@@ -282,6 +299,7 @@ impl Escrito {
 
     fn escribir(&self, h: &mut Html, r: Range<usize>) {
         let letras = self.texto.letras();
+        let mut antes: Option<&Letra> = None;
         for i in r {
             let l = &letras[i];
             if matches!(l.signo, NADA | CORTE) {
@@ -299,6 +317,11 @@ impl Escrito {
                 if let Some(e) = self.estilos.de.get(i).filter(|e| **e != u32::MAX) {
                     h.vestir(*e, || self.estilos.todos[*e as usize].css());
                 }
+                if antes.is_some_and(|a| hueco(a, l)) {
+                    // Que las columnas no queden pegadas.
+                    h.s += "&emsp;";
+                }
+                antes = Some(l);
             }
             h.signo(l.signo);
         }
@@ -408,7 +431,7 @@ pub fn para_windows(html: &str) -> Vec<u8> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use crate::texto::{Enlace, Letra};
+    use crate::texto::Enlace;
 
     #[test]
     fn las_letras_se_llaman_como_afuera_del_pdf() {
@@ -520,9 +543,29 @@ mod pruebas {
         assert_eq!(parrafos(corto), corto.split('\n').collect::<Vec<_>>());
         let lista = "• uno que ocupa todo el ancho que hay\n• dos que ocupa todo el ancho que hay\n3. tres que ocupa todo el ancho";
         assert_eq!(parrafos(lista), lista.split('\n').collect::<Vec<_>>());
+        // Lo que sigue a una viñeta va alineado con su texto.
+        let vineta = "• uno que llega hasta el margen de la hoja y\n  sigue abajo\n• otro";
+        let unida = "• uno que llega hasta el margen de la hoja y sigue abajo";
+        assert_eq!(parrafos(vineta).len(), 2);
+        assert_eq!(parrafos(vineta)[0].replace("&nbsp;", ""), unida);
         // La palabra que sigue entraba: quien lo escribió bajó a propósito.
         let suelto = "esta oración no llega ni cerca del final.\nY\nesta otra es la que muestra hasta dónde llega la hoja";
         assert_eq!(parrafos(suelto).len(), 3);
+    }
+
+    #[test]
+    fn las_filas_de_una_tabla_no_se_mezclan() {
+        let mut e = escrito("Una descripción larga hasta el margen 100\nOtra 200");
+        let mut letras = e.texto.letras().to_vec();
+        letras[38..41]
+            .iter_mut()
+            .for_each(|l| (l.caja.x0, l.caja.x1) = (l.caja.x0 + 90.0, l.caja.x1 + 90.0));
+        e.texto = Texto::nuevo(e.texto.hoja, letras);
+        let html = e.html(0..99);
+        assert!(
+            html.contains("margen &emsp;100</span></p>") && html.contains(">Otra 200<"),
+            "{html}"
+        );
     }
 
     #[test]

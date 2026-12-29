@@ -185,3 +185,62 @@ firmar_franja() {
   tecla Escape; sleep 0.5; franja 'al dejar de firmar' "$VERDE"; foto franja-vuelve
   cp /tmp/docs/*-firmado.pdf /salida/firmados/; cierra
 }
+
+# La firma manuscrita: dibujada, escrita y de una imagen. Guardarla la elige, y después se puede cambiar o quitar.
+hay_mia() { xdotool search --onlyvisible --name '^(Mi firma|My signature)$' 2>/dev/null | head -1; }
+espera_mia() {
+  for _ in $(seq 60); do [ -n "$(hay_mia)" ] && { sleep 0.6; eval "$(xdotool getwindowgeometry --shell "$(hay_mia)")"; return; }; sleep 0.1; done
+  falla "$1: no aparece la ventana de la firma"
+}
+sin_mia() { for _ in $(seq 60); do [ -z "$(hay_mia)" ] && return; sleep 0.1; done; falla "$1: la ventana de la firma sigue ahí"; }
+# Contando desde la esquina de esa ventana.
+en_mia() { raton $((X + $1)) $((Y + $2)); xdotool click 1; sleep 0.2; }
+garabato() {
+  raton $((X + 90)) $((Y + 200)); xdotool mousedown 1
+  python3 -c '
+import math
+for i in range(70):
+    print(int(90 + i * 5.2), int(180 - 45 * math.sin(i / 4) * math.exp(-i / 90)))' | while read -r a b; do xdotool mousemove $((X + a)) $((Y + b)); sleep 0.01; done
+  xdotool mouseup 1; sleep 0.3
+}
+guardar_mia() { en_mia 491 515; sin_mia "$1"; }
+firmar_mia() {
+  local png
+  documento muestras/factura.pdf mia; tecla f; espera_aviso; abre_disenos; foto mia-panel 1.5
+  # Sin haberla cargado, su lugar también abre la ventana. Vacía no se puede guardar.
+  aprieta 1030 540; espera_mia lugar; en_mia 491 515; sleep 0.3; [ -n "$(hay_mia)" ] || falla 'guardó una firma vacía'
+  tecla Escape; sin_mia cancelar; [ -z "$(recordado Diseno)" ] || falla 'cancelar eligió un diseño'
+  aprieta 1185 575; espera_mia crear; foto mia-vacia; garabato; garabato; tecla ctrl+z; foto mia-dibujada 1.2; guardar_mia dibujada
+  [ "$(recordado Diseno)" = mifirma ] || falla "recordó «$(recordado Diseno)»"
+  png=$(ls /tmp/casa/.wine/drive_c/users/*/AppData/Local/Pidi/Firma/mi-firma.png) || falla 'no la guardó'
+  foto mia-elegida 1.5; hay_color 'la tinta azul en la página' '27 63 148' 15
+  # Se firma con ella, y la próxima vez empieza con ella.
+  tecla Escape; tecla Return; espera_pin mia; xdotool type 123456; tecla Return; firmado mia-firmado; franja firmado "$VERDE"; foto mia-firmado 1
+  hay_color 'la tinta en la copia' '27 63 148' 15; tecla f; foto mia-otra-vez 2.5; hay_color 'la recuerda' '27 63 148' 15
+  # Escrita. Cancelar no cambia la guardada.
+  cp "$png" /tmp/antes.png; abre_disenos; aprieta 1185 575; espera_mia cambiar; foto mia-guardada 1
+  en_mia 459 65; foto mia-escrita 1.5; en_mia 315 276; en_mia 506 276; en_mia 498 362; en_mia 401 426; foto mia-escrita-otra 1.5
+  en_mia 378 515; sin_mia 'cancelar otra vez'; cmp -s "$png" /tmp/antes.png || falla 'cancelar cambió la firma'
+  # De una imagen: una muy chica no sirve y lo dice; una foto sobre papel, sí.
+  convert -size 300x100 xc:white /tmp/chica.png
+  convert -size 1400x600 xc:'#fdfcf8' -stroke '#701010' -strokewidth 14 -fill none -draw 'bezier 200,400 400,0 600,700 800,250' -draw 'line 750,300 1200,260' /tmp/foto.jpg
+  aprieta 1185 575; espera_mia subir
+  for f in chica.png foto.jpg; do en_mia 98 276; sleep 1.5; xdotool type "Z:\\tmp\\$f"; tecla Return; foto "mia-$f" 2; done
+  guardar_mia subida; cmp -s "$png" /tmp/antes.png && falla 'no guardó la imagen'; foto mia-de-imagen 1.5
+  tecla Escape; tecla Return; espera_pin imagen; xdotool type 123456; tecla Return; firmado mia-firmado-2
+  # Al quitarla no queda nada, y vuelve el primer diseño.
+  tecla f; espera_pin_no; sleep 2; abre_disenos; aprieta 1185 575; espera_mia quitar; en_mia 88 515; sin_mia quitar; espera_aviso 'el primer diseño'
+  foto mia-quitada 1; [ "$(recordado Diseno)" = roseta ] || falla "después de quitarla recordó «$(recordado Diseno)»"
+  ls "$(dirname "$png")" | grep . && falla 'quedó la imagen'; cp /tmp/docs/*-firmado*.pdf /salida/firmados/; tecla Escape; cierra
+}
+
+# La misma ventana en inglés, oscura y con la pantalla más grande, y solo con el teclado.
+mia_ingles() {
+  wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
+  wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 144 /f >/dev/null 2>&1; wineserver -w
+  documento muestras/factura.pdf mine en; tecla f; espera_aviso; raton 700 700
+  for _ in $(seq 10); do tecla Tab; done; tecla space; tecla shift+Tab; foto mia_ingles-panel 1
+  for _ in $(seq 14); do tecla Tab; done; foto mia_ingles-foco 0; tecla space; espera_mia ingles; foto mia_ingles-vacia
+  tecla Tab Tab Tab; tecla space; foto mia_ingles-escrita 1.5; tecla Tab; tecla ctrl+a; xdotool type --delay 20 'Andrea M.'; foto mia_ingles-corta 1.5
+  tecla Return; sin_mia ingles; foto mia_ingles-elegida 1.5; [ "$(recordado Diseno)" = mifirma ] || falla 'no la guardó con el teclado'; cierra
+}

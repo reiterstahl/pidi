@@ -30,7 +30,7 @@ use windows::core::{HSTRING, w};
 
 /// Medidas a 96 ppp.
 const ANCHO: i32 = 560;
-const ALTO: i32 = 500;
+const ALTO: i32 = 516;
 const LIENZO: (i32, i32) = (20, 64);
 const VISTA: RECT = RECT { left: 20, top: 296, right: 20 + 316, bottom: 296 + 114 };
 
@@ -730,10 +730,10 @@ fn lugares() -> Vec<(u16, RECT)> {
         (TAMANO, 356, 358, 184, 20),
         (MENOS, 356, 380, 89, 29),
         (MAS, 451, 380, 89, 29),
-        (DICHO, 20, 420, 520, 20),
-        (QUITAR, 20, 450, 130, 34),
-        (CANCELAR, 324, 450, 104, 34),
-        (GUARDAR, 436, 450, 104, 34),
+        (DICHO, 20, 418, 520, 38),
+        (QUITAR, 20, 466, 130, 34),
+        (CANCELAR, 324, 466, 104, 34),
+        (GUARDAR, 436, 466, 104, 34),
     ]
     .map(|(id, x, y, w, h)| (id, RECT { left: x, top: y, right: x + w, bottom: y + h }))
     .to_vec()

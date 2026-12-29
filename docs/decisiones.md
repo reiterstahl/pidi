@@ -131,7 +131,14 @@ En memoria hay un documento, hasta seis páginas interpretadas y los pedazos dib
 - **Sobre el texto se elige; en lo demás sigue la manita.** Con el botón del medio, la manita vale en cualquier lado.
 - **Lo que abarca varias páginas lo copia el hilo de PDFium.** Si se cierra la ventana mientras tanto, espera a que llegue.
 
-Pendiente: copiar con formato. Hoy va solo el texto. Rolando lo notó al probar la 1.0.0 y lo dejó para más adelante.
+### Copiar con formato
+
+- **Van las dos cosas:** el texto solo, como siempre, y una versión en HTML (`nucleo/src/formato.rs`). Quien pega elige: Word y el correo toman la segunda; el Bloc de notas, la primera.
+- **Cómo está escrita cada letra se averigua recién al copiar.** Leerlo con la página demoraría a quien solo lee. Por eso ahora copia siempre el hilo de PDFium, también dentro de una página.
+- **El HTML lo escribe Pidi entero.** Del documento salen el texto, escapado; el nombre de la letra, sin ningún signo; y las direcciones que Pidi también abriría. Un PDF no puede colar etiquetas en lo que se pega.
+- **Un PDF no tiene párrafos, solo renglones.** Dos se unen si el primero llega al margen y la primera palabra del segundo ya no entraba. En la duda quedan separados: en direcciones, listas y títulos cada renglón es suyo. Las filas de una tabla tampoco se unen, y entre sus columnas queda un espacio ancho. El texto solo conserva los renglones, como antes.
+- **Un color que no se vería sobre blanco no se copia,** como el de un título blanco sobre una banda oscura.
+- **Lo que no va:** tablas, columnas, subrayados, alineación e imágenes. En un PDF son dibujos sueltos, y adivinarlos mal es peor que no traerlos.
 
 ## Enlaces
 
@@ -199,7 +206,7 @@ Está en `complementos/` y sale con la 1.1.0. Pidi sigue siendo un lector: si `f
 - **Si quien lo protegió no deja modificarlo, no se firma.** Hace falta el permiso de modificar o el de anotar, o haberlo abierto con la contraseña de permisos. El que solo deja llenar formularios no alcanza, porque el aviso es algo nuevo en la página.
 - **El aviso lo dibuja el mismo código que lo firma,** y Pidi muestra esa imagen sobre la página. El lugar y el tamaño se limitan igual en los dos lados.
 - **Todo se maneja desde una franja** debajo de la barra, la alternativa que eligió Rolo entre cinco. Le hace lugar la página en vez de taparla, mide 52 px y crece solo si un problema necesita más renglones. En una ventana angosta deja primero el nombre del diseño, después los iconos y por último la palabra «Cancelar». Si el documento ya tenía una firma, ocupa el lugar de su franja y se lo devuelve al terminar.
-- **Hay doce diseños, los de eSign.** El complemento los dibuja en chico con los datos de quien firma, de a uno y después de mostrar el aviso, para no demorarlo. Al elegir otro, Pidi muestra enseguida esa muestra y la cambia por el dibujo nítido cuando llega. Todos miden lo mismo: el aviso no se mueve de lugar.
+- **Hay doce diseños, los de eSign,** y la firma manuscrita de cada persona. El complemento los dibuja en chico con los datos de quien firma, de a uno y después de mostrar el aviso, para no demorarlo. Al elegir otro, Pidi muestra enseguida esa muestra y la cambia por el dibujo nítido cuando llega. Todos miden lo mismo: el aviso no se mueve de lugar.
 - **La copia se guarda entera o no se guarda,** nunca encima de algo que ya existe, y el original no se toca.
 - **Las pruebas usan una tarjeta de mentira** (`tarjeta-falsa`, un controlador PKCS#11) y una autoridad que atiende en el puerto 47612 de la propia computadora. Solo las acepta el programa compilado con `--features pruebas`; `compilar-firma.sh` revisa que el que se entrega no lo sea. pyHanko, que no comparte código con el motor, valida lo firmado.
 
@@ -219,7 +226,15 @@ El agente es un programa del Banco Central que firma archivos. No tiene una mane
 - **La copia pierde las etiquetas de accesibilidad,** como en eSign: el agente las toca después de firmar y Acrobat lo cuenta como un cambio. El original las conserva.
 - **En las pruebas, `autoridad.py` hace de agente.** Lo que no se puede probar así es la entrega al agente verdadero: eso lo tiene que hacer una persona. El 27/12/2026 funcionó, con un teléfono de verdad.
 
-Falta: el diseño propio («Mi firma»).
+### «Mi firma»
+
+- **El motor de eSign ya la tenía,** con la limpieza de la imagen y su lugar en el aviso. Pidi agrega una ventana propia y dos maneras más de hacerla: dibujarla y escribirla.
+- **Es otra ventana del complemento,** no de Pidi: la imagen no pasa por el lector. Se llega desde el panel de los diseños, donde ocupa la última fila.
+- **Se guarda por dónde pasó la mano,** no lo que se vio en la pantalla: la imagen se hace después, en grande y con el grueso según la velocidad (`trazo.rs`, que no depende de Windows).
+- **No se confía en la imagen que se sube.** El motor la abre con límites, toma solo los puntos y guarda un PNG nuevo, sin los datos que traen las fotos.
+- **Los datos del aviso no se pueden tocar,** y la imagen nunca los tapa. Una imagen no prueba nada; la firma digital sí.
+- **Para escribirla se usan las letras manuscritas que ya trae Windows.** Si no hay ninguna, esa opción queda apagada.
+- **Vive en `%LOCALAPPDATA%\Pidi\Firma`,** y se borra con el complemento.
 
 ## Las versiones se compilan en GitHub
 
