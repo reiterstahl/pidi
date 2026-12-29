@@ -22,7 +22,7 @@ if [[ "${1:-}" == --pruebas ]]; then
   lanzar clippy cargo clippy --locked --target $W --workspace --all-targets -- -D warnings
   lanzar formato cargo fmt --all --check
   # El núcleo también tiene que valer para macOS. Sin el SDK de Apple, solo se comprueban los tipos.
-  lanzar macos cargo check --locked --target aarch64-apple-darwin -p pidi-nucleo
+  lanzar macos cargo clippy --locked --target aarch64-apple-darwin -p pidi-mac --all-targets -- -D warnings
 fi
 fallo=0
 for nombre in "${!tareas[@]}"; do

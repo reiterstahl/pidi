@@ -318,21 +318,28 @@ def especiales():
 
 def icono():
     """La hoja naranja del logo sobre la tinta de la marca."""
-    n = 1024
-    k = n / 256
-    img = Image.new("RGBA", (n, n))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([4 * k, 4 * k, 252 * k, 252 * k], 56 * k, fill="#16181D")
-    p = lambda x, y: ((128 + (x - 321.5) * 5.4) * k, (128 + (y - 17) * 5.4) * k)
-    d.rounded_rectangle([*p(306, 0), *p(337, 34)], 4 * 5.4 * k, fill="#FF4F2E")
-    d.polygon([p(326, -1), p(338, -1), p(338, 11)], fill="#16181D")
-    d.polygon([p(326, 0), p(337, 11), p(326, 11)], fill="#FFB39E")
-    for x, y in ((329, 16), (329, 22), (322, 28)):
-        d.line([p(313, y), p(x, y)], fill="#FFF4EF", width=round(2.4 * 5.4 * k))
-    img.resize((256, 256), Image.LANCZOS).save(
-        "arte/pidi.ico", sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
-    img.resize((256, 256), Image.LANCZOS).save("arte/pidi-icono.png")
+    def dibujar(n):
+        k = n / 256
+        img = Image.new("RGBA", (n, n))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle([4 * k, 4 * k, 252 * k, 252 * k], 56 * k, fill="#16181D")
+        p = lambda x, y: ((128 + (x - 321.5) * 5.4) * k, (128 + (y - 17) * 5.4) * k)
+        d.rounded_rectangle([*p(306, 0), *p(337, 34)], 4 * 5.4 * k, fill="#FF4F2E")
+        d.polygon([p(326, -1), p(338, -1), p(338, 11)], fill="#16181D")
+        d.polygon([p(326, 0), p(337, 11), p(326, 11)], fill="#FFB39E")
+        for x, y in ((329, 16), (329, 22), (322, 28)):
+            d.line([p(313, y), p(x, y)], fill="#FFF4EF", width=round(2.4 * 5.4 * k))
+        return img
 
+    img = dibujar(1024).resize((256, 256), Image.LANCZOS)
+    img.save("arte/pidi.ico", sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
+    img.save("arte/pidi-icono.png")
+    # Los iconos de macOS dejan un margen alrededor.
+    n, margen = 4096, 100
+    caja = [n * 4 // 256, n * 4 // 256, n * 252 // 256, n * 252 // 256]
+    mac = Image.new("RGBA", (1024, 1024))
+    mac.paste(dibujar(n).crop(caja).resize((1024 - 2 * margen,) * 2, Image.LANCZOS), (margen, margen))
+    mac.save("arte/pidi.icns")
 
 
 def instalador():

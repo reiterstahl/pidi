@@ -19,7 +19,7 @@ fn pdfium() -> PathBuf {
     raiz().join(if cfg!(windows) {
         "terceros/pdfium/win-x64/bin/pdfium.dll"
     } else if cfg!(target_os = "macos") {
-        "terceros/pdfium/mac-arm64/lib/libpdfium.dylib"
+        "terceros/pdfium/mac-univ/lib/libpdfium.dylib"
     } else {
         "terceros/pdfium/linux-x64/lib/libpdfium.so"
     })

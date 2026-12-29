@@ -1,0 +1,113 @@
+# Compila Pidi en una Mac, corre las pruebas del núcleo en Apple Silicon y en Intel, y usa la app con
+# teclado y ratón de verdad.
+name: Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: ["mac/**"]
+    paths-ignore: ["docs/**", "**.md"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probar:
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ matrix.mac }}-probar-${{ hashFiles('Cargo.lock') }}
+      - run: tools/pdfium.sh mac-univ
+      - run: cargo test --locked --release -p pidi-nucleo -p pidi-mac
+      - name: El núcleo para Intel, con Rosetta
+        if: matrix.mac == 'macos-15'
+        run: |
+          arch -x86_64 true || softwareupdate --install-rosetta --agree-to-license
+          rustup target add x86_64-apple-darwin
+          cargo test --locked --release --target x86_64-apple-darwin -p pidi-nucleo
+  # Un solo dmg: el que se prueba en cada macOS es el mismo que se reparte.
+  armar:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: macos-15-repartir-${{ hashFiles('Cargo.lock') }}
+      - run: tools/mac/empaquetar.sh --repartir
+      - name: Lo que hace falta para probarlo
+        run: |
+          cargo build --locked --release -p pidi-mac --bin probar-mac
+          shasum -a 256 dist/*.dmg
+          # Subirlo en un tar conserva los permisos.
+          tar -cf probar.tar muestras target/release/probar-mac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dmg
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: para-probar
+          path: probar.tar
+          if-no-files-found: error
+          retention-days: 1
+  usar:
+    needs: armar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mac: macos-26, arq: "" }
+          - { mac: macos-15, arq: "" }
+          - { mac: macos-15, arq: x86_64 }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dmg
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: para-probar
+      - run: tar -xf probar.tar && shasum -a 256 dist/*.dmg
+      # Desde acá se usa la app que sale del dmg, que es la que baja la gente.
+      - name: El dmg
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg dist/Pidi-*-mac.dmg
+          ls -la /tmp/dmg
+          mkdir instalada && cp -R /tmp/dmg/Pidi.app instalada/ && hdiutil detach /tmp/dmg
+          codesign --verify --deep --strict --verbose=2 instalada/Pidi.app
+          codesign -dv instalada/Pidi.app 2>&1 | grep -E 'flags=.*runtime'
+          find instalada/Pidi.app -type f | grep -v licencias | xargs ls -la
+      - name: Rosetta
+        if: matrix.arq == 'x86_64'
+        run: arch -x86_64 true || softwareupdate --install-rosetta --agree-to-license
+      - run: target/release/probar-mac instalada/Pidi.app muestras usar
+        env:
+          PIDI_ARQ: ${{ matrix.arq }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: usar-${{ matrix.mac }}${{ matrix.arq && '-intel' }}
+          path: usar/
+          retention-days: 7

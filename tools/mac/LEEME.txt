@@ -1,0 +1,86 @@
+PIDI para Mac - beta (English below)
+
+INSTALAR
+Arrastrá Pidi a la carpeta Applications (Aplicaciones).
+
+LA PRIMERA VEZ
+Esta beta tiene firma local. Apple no verificó al desarrollador ni notarizó la app.
+Seguí estos pasos solo si confiás en el origen de la descarga. Si macOS indica
+que la app está dañada o contiene software malicioso, no la abras.
+
+macOS 12, 13 y 14
+En el Finder, entrá a Aplicaciones. Mantené pulsada la tecla Control, hacé clic
+en Pidi, elegí «Abrir» y volvé a pulsar «Abrir» en el aviso.
+
+macOS 15 y 26
+1. Abrí Pidi desde Aplicaciones. Si macOS no puede verificar la app, cerrá el aviso.
+2. Entrá a Ajustes del Sistema > Privacidad y seguridad. Bajá hasta Seguridad.
+3. Buscá el aviso de Pidi y elegí «Abrir de todos modos». Confirmá la apertura
+   y, si te lo pide, ingresá tu contraseña de inicio de sesión.
+   El botón aparece durante alrededor de una hora después del intento.
+   Si pasó más tiempo, volvé a intentar abrir Pidi antes de buscarlo.
+
+En una Mac administrada, la organización puede impedir esta excepción.
+
+QUE LOS PDF SE ABRAN CON PIDI
+En el Finder: clic en un PDF, Archivo > Obtener información, «Abrir con»: Pidi,
+y después «Cambiar todo...».
+
+  Dos dedos o la rueda   bajar y subir
+  Pellizcar, + y -       zoom
+  0  1  2                página entera, tamaño real, todo el ancho
+  Flechas                página anterior / siguiente
+  B                      buscar             Cmd+G   resultado siguiente
+  M                      marcadores         P       imprimir
+  Cmd+C                  copiar el texto elegido
+  Clic derecho           opciones
+
+LO QUE FALTA EN LA BETA
+Avisa que un documento tiene firma digital, pero todavía no la comprueba. Tampoco firma.
+
+Funciona en macOS 12 o más nuevo, con Apple Silicon o Intel. No se conecta a Internet.
+Si algo falla: https://github.com/reiterstahl/pidi/issues
+
+--------------------------------------------------------------------
+
+PIDI for Mac - beta
+
+INSTALL
+Drag Pidi onto the Applications folder.
+
+THE FIRST TIME
+This beta is signed locally. It has no Developer ID signature or Apple notarization.
+Only continue if you trust the download source. If macOS says the app is damaged
+or contains malware, do not open it.
+
+macOS 12, 13 and 14
+In Finder, go to Applications. Control-click Pidi, choose Open from the menu,
+then click Open again in the dialog.
+
+macOS 15 and 26
+1. Open Pidi from Applications. If macOS cannot verify the app, dismiss the alert.
+2. Go to System Settings > Privacy & Security. Scroll down to Security.
+3. Find the message about Pidi and choose Open Anyway. Confirm that you want to
+   open the app and enter your login password if prompted.
+   The button is available for about an hour after the attempt.
+   If more time has passed, try opening Pidi again before looking for it.
+
+On a managed Mac, your organization may prevent this exception.
+
+TO OPEN YOUR PDFS WITH PIDI
+In Finder: click a PDF, File > Get Info, "Open with": Pidi, then "Change All...".
+
+  Two fingers or wheel   scroll
+  Pinch, + and -         zoom
+  0  1  2                whole page, actual size, full width
+  Arrow keys             previous / next page
+  F                      find               Cmd+G   next result
+  B                      bookmarks          P       print
+  Cmd+C                  copy the selected text
+  Right-click            options
+
+NOT IN THE BETA YET
+It tells you when a document has a digital signature, but does not check it. It does not sign.
+
+Runs on macOS 12 or later, on Apple silicon or Intel. It never connects to the Internet.
+If something goes wrong: https://github.com/reiterstahl/pidi/issues
