@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Sin ningún permiso, ni siquiera el de Internet: Pidi solo lee lo que la persona le abre. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Para saber si está GAUDI Móvil, y darle el documento solo a ella. -->
+    <queries>
+        <package android:name="com.bccr.fvacanalmovil" />
+    </queries>
+
     <application
         android:label="@string/app"
         android:icon="@mipmap/icono"
@@ -32,5 +37,11 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
         </activity>
+        <!-- Cerrado: cada documento se le presta a una sola aplicación, la que elige la persona. -->
+        <provider
+            android:name=".Entrega"
+            android:authorities="com.centeran.pidi.entrega"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

@@ -176,11 +176,14 @@ impl Mesa {
         }
     }
 
-    /// Un toque: si hay un enlace a otro lugar del documento, va; si es a la web, devuelve a dónde.
+    /// Un toque: si hay un enlace a otro lugar del documento, va; si es a la web, devuelve a dónde; y si es la
+    /// seña de una firma, «firma».
     pub fn tocar(&mut self, x: i32, y: i32) -> Option<String> {
         self.lector.soltar_seleccion();
         match self.lector.enlace_en(x, y).cloned()? {
             Destino::Web(direccion) => Some(direccion),
+            // No se confunde con una dirección: esas empiezan con http, https o mailto.
+            Destino::Firma => Some("firma".into()),
             d @ Destino::Pagina { .. } => {
                 self.lector.seguir_enlace(&d);
                 // No hay nada que preguntar.

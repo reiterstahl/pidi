@@ -5,8 +5,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . tools/turnos.sh
-abis=(arm64-v8a); sufijo=
-[[ ${1:-} != --emulador ]] || { abis=(x86_64); sufijo=-emulador; }
+abis=(arm64-v8a); sufijo=; firma=()
+# El del emulador, además, acepta la autoridad de mentira con que se prueba la firma. Nunca se entrega.
+[[ ${1:-} != --emulador ]] || { abis=(x86_64); sufijo=-emulador; firma=(--features pruebas); }
 declare -A RUST=([arm64-v8a]=aarch64-linux-android [x86_64]=x86_64-linux-android) MOTOR=([arm64-v8a]=android-arm64 [x86_64]=android-x64)
 docker image inspect pidi-android >/dev/null 2>&1 || docker build -q -t pidi-android -f tools/Dockerfile.android tools
 en_docker() {
@@ -18,8 +19,12 @@ rm -rf android/build/nativo
 for a in "${abis[@]}"; do
   tools/pdfium.sh "${MOTOR[$a]}"
   en_docker pidi-android cargo build --locked --release -p pidi-android --target "${RUST[$a]}"
+  en_docker -w /src/complementos -e CARGO_TARGET_DIR=/src/target/complementos pidi-android \
+    cargo build --locked --release -p pidi-firma-movil --lib --target "${RUST[$a]}" "${firma[@]}"
   mkdir -p "android/build/nativo/$a"
-  cp "target/${RUST[$a]}/release/libpidi.so" "terceros/pdfium/${MOTOR[$a]}/lib/libpdfium.so" "android/build/nativo/$a/"
+  f=target/complementos/${RUST[$a]}/release/libpidi_firma_movil.so
+  [[ $sufijo ]] || ! grep -aq PIDI_PRUEBA_ "$f" || { echo "La firma es la de las pruebas" >&2; exit 1; }
+  cp "$f" "target/${RUST[$a]}/release/libpidi.so" "terceros/pdfium/${MOTOR[$a]}/lib/libpdfium.so" "android/build/nativo/$a/"
 done
 lista=$(IFS=,; echo "${abis[*]}")
 en_docker -w /src/android pidi-android ./gradlew --console=plain -q -Pabis="$lista" ${LINT:+lintRelease} assembleRelease

@@ -1,0 +1,24 @@
+# Lo que Pidi para Android necesita para firmar con GAUDI Móvil. Usa el motor de eSign tal cual.
+[package]
+name = "pidi-firma-movil"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "pidi_firma_movil"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Permite confiar en una autoridad de mentira. Nunca va en lo que se publica.
+pruebas = ["pidi-firma/pruebas"]
+
+[dependencies]
+esign-motor = { git = "https://github.com/reiterstahl/esign", rev = "d81be077dae2fdc3e6fa07b779db9da40bd4f97d" }
+lopdf = { version = "0.48", default-features = false }
+pidi-firma = { path = "../firma" }
+pidi-nucleo = { path = "../../crates/nucleo" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.22", default-features = false }

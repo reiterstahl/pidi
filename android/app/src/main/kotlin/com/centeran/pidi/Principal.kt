@@ -37,6 +37,10 @@ class Principal : Activity() {
     private lateinit var barra: Barra
     internal lateinit var franja: Franja
         private set
+    internal lateinit var pie: LinearLayout
+        private set
+    internal lateinit var firmar: Firmar
+        private set
     internal lateinit var hoja: Hoja
         private set
     private lateinit var cartel: Cartel
@@ -55,6 +59,7 @@ class Principal : Activity() {
             reflejar(Nucleo.TODO)
             return
         }
+        firmar.limpiar()
         val origen = guardado?.getString(ORIGEN)?.let(Uri::parse) ?: pedido(intent)
         doc.pagina = guardado?.getInt(PAGINA) ?: 0
         if (origen != null) abrir(origen) else doc.con(Nucleo::bienvenida)
@@ -83,9 +88,15 @@ class Principal : Activity() {
 
     override fun onDestroy() {
         elegido?.finish()
+        firmar.soltar()
         doc.pantalla = null
         if (!isChangingConfigurations) doc.soltar()
         super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        firmar.volvio()
     }
 
     // --- Armar -----------------------------------------------------------------------------------
@@ -93,11 +104,12 @@ class Principal : Activity() {
     private fun armar() {
         barra = Barra(this, doc).apply {
             alPedirMenu = ::menu
-            alCambiarBusqueda = ::atenderVolver
+            alCambiarBusqueda = { atenderVolver() }
+            alFirmar = { firmar.empezar() }
         }
         franja = Franja(this)
         hoja = Hoja(this, doc).apply {
-            alTocarEnlace = ::preguntarEnlace
+            alTocarEnlace = { if (it == SENA) firmar.tocaronLaSena() else preguntarEnlace(it) }
             alElegir = ::ofrecerCopiar
             alSoltar = { elegido?.finish() }
         }
@@ -106,12 +118,18 @@ class Principal : Activity() {
             addView(hoja)
             addView(cartel)
         }
+        pie = LinearLayout(this).apply {
+            setBackgroundColor(getColor(R.color.panel))
+            visibility = View.GONE
+        }
+        firmar = Firmar(this, franja, pie, hoja)
         val todo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(getColor(R.color.fondo))
             addView(barra, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             addView(franja, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             addView(lugar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(pie, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         setContentView(todo)
         bordes(todo, lugar)
@@ -136,21 +154,40 @@ class Principal : Activity() {
         todo.setOnApplyWindowInsetsListener { _, b ->
             if (Build.VERSION.SDK_INT >= 30) {
                 val s = b.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                barra.setPadding(s.left, s.top, s.right, 0)
-                franja.bordes(s.left, s.right)
-                lugar.setPadding(s.left, 0, s.right, s.bottom)
+                repartir(lugar, Rect(s.left, s.top, s.right, s.bottom))
                 // Solo lo que se escribe tiene que correrse: la página no se mueve por el teclado.
                 val teclado = b.getInsets(WindowInsets.Type.ime()).bottom
                 cartel.setPadding(0, 0, 0, (teclado - s.bottom).coerceAtLeast(0))
                 WindowInsets.CONSUMED
             } else {
-                barra.setPadding(b.systemWindowInsetLeft, b.systemWindowInsetTop, b.systemWindowInsetRight, 0)
-                franja.bordes(b.systemWindowInsetLeft, b.systemWindowInsetRight)
-                lugar.setPadding(b.systemWindowInsetLeft, 0, b.systemWindowInsetRight, b.systemWindowInsetBottom)
+                repartir(lugar, Rect(b.systemWindowInsetLeft, b.systemWindowInsetTop, b.systemWindowInsetRight, b.systemWindowInsetBottom))
                 b.consumeSystemWindowInsets()
             }
         }
     }
+
+    /** Los bordes del teléfono los respeta lo que esté primero arriba y lo que esté último abajo. */
+    private fun repartir(lugar: View, s: Rect) {
+        val hayBarra = barra.visibility == View.VISIBLE
+        val hayPie = pie.visibility == View.VISIBLE
+        val aire = resources.dp(16)
+        barra.setPadding(s.left, s.top, s.right, 0)
+        franja.bordes(s.left, if (hayBarra) 0 else s.top, s.right)
+        lugar.setPadding(s.left, 0, s.right, if (hayPie) 0 else s.bottom)
+        pie.setPadding(s.left + aire, resources.dp(12), s.right + aire, resources.dp(12) + s.bottom)
+    }
+
+    /** Apareció o se fue algo de arriba o de abajo. */
+    fun acomodar() = window.decorView.requestApplyInsets()
+
+    /** Al colocar la seña, lo de arriba es qué hacer y cómo salir: la barra no hace falta. */
+    fun ocuparPantalla(si: Boolean) {
+        if (si && barra.buscando) barra.dejarDeBuscar()
+        barra.visibility = if (si) View.GONE else View.VISIBLE
+        atenderVolver()
+    }
+
+    fun tituloDelDocumento() = titulo ?: "PDF"
 
     private fun reflejar(cambios: Int) {
         if (cambios and Nucleo.ESTADO != 0) {
@@ -161,8 +198,8 @@ class Principal : Activity() {
                 doc.con { Nucleo.saltar(it, a) }
             }
             barra.mostrar(titulo, e)
-            franja.visibility = if (e.firmado) View.VISIBLE else View.GONE
             hoja.estado(e)
+            firmar.reflejar()
         }
         if (cambios and Nucleo.AVISO != 0) cartel.sincronizar()
         if (cambios and Nucleo.CUENTA != 0) barra.contar()
@@ -181,21 +218,30 @@ class Principal : Activity() {
 
     private fun abrir(de: Uri) {
         elegido?.finish()
+        firmar.otroDocumento()
         doc.origen = de
         val para = doc
         thread(name = "abrir") {
             val r = recibir(applicationContext, de)
+            // Puede ser la copia que firmó GAUDI. Si está bien, lo que se abre es la que quedó guardada.
+            val vuelta = if (r == null || Entrega.esLaFirmada(de)) null else firmar.recibir(r.archivo)
             runOnUiThread {
                 when {
                     // Mientras tanto se cerró, o se pidió otro.
                     isDestroyed || para.origen != de -> r?.archivo?.close()
+                    vuelta?.como == "bien" -> {
+                        r?.archivo?.close()
+                        abrir(Entrega.firmada(this))
+                    }
                     r == null -> cartel.mostrar(
                         getString(R.string.no_se_pudo), getString(R.string.no_se_pudo_detalle), false,
                     )
                     else -> {
                         titulo = r.nombre
                         cartel.visibility = View.GONE
+                        para.quedarse(r.archivo.dup())
                         para.con { Nucleo.abrir(it, r.nombre, r.archivo.detachFd()) }
+                        vuelta?.let(firmar::contar)
                     }
                 }
             }
@@ -218,6 +264,18 @@ class Principal : Activity() {
             doc.pagina = 0
             datos?.data?.let(::abrir)
         }
+        if (cual == GUARDAR && como == RESULT_OK) datos?.data?.let(firmar::guardarEn)
+    }
+
+    @Suppress("DEPRECATION")
+    fun elegirDondeGuardar(nombre: String) {
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/pdf").putExtra(Intent.EXTRA_TITLE, nombre)
+        try {
+            startActivityForResult(i, GUARDAR)
+        } catch (_: ActivityNotFoundException) {
+            decir(R.string.sin_lector)
+        }
     }
 
     // --- El menú ---------------------------------------------------------------------------------
@@ -231,6 +289,7 @@ class Principal : Activity() {
         renglon(R.string.abrir_otro, ::elegirArchivo)
         if (e.conIndice) renglon(R.string.marcadores) { mostrarMarcadores(this, doc) }
         if (e.paginas > 1) renglon(R.string.ir_a) { irA(e) }
+        if (Quien.guardado(this) != null) renglon(R.string.mis_datos) { firmar.pedirQuien(null) }
         renglon(R.string.acerca, ::acerca)
     }
 
@@ -282,7 +341,7 @@ class Principal : Activity() {
             .show()
     }
 
-    private fun navegar(direccion: String) {
+    fun navegar(direccion: String) {
         val u = Uri.parse(direccion)
         val como = if (u.scheme.equals("mailto", true)) Intent.ACTION_SENDTO else Intent.ACTION_VIEW
         try {
@@ -350,17 +409,18 @@ class Principal : Activity() {
         if (Build.VERSION.SDK_INT < 33) decir(R.string.copiado)
     }
 
-    private fun decir(que: Int) = Toast.makeText(this, que, Toast.LENGTH_LONG).show()
+    fun decir(que: Int) = Toast.makeText(this, que, Toast.LENGTH_LONG).show()
 
     // --- Volver ----------------------------------------------------------------------------------
 
     private var alVolver: OnBackInvokedCallback? = null
 
-    /** Mientras se busca, «volver» deja de buscar. Si no, sale de Pidi como de cualquier aplicación. */
-    private fun atenderVolver(busca: Boolean) {
+    /** «Volver» deja de buscar o de colocar la seña. Si no, sale de Pidi como de cualquier aplicación. */
+    private fun atenderVolver() {
         if (Build.VERSION.SDK_INT < 33) return
         alVolver?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
-        alVolver = if (busca) OnBackInvokedCallback { barra.dejarDeBuscar() } else null
+        val hay = barra.buscando || barra.visibility != View.VISIBLE
+        alVolver = if (hay) OnBackInvokedCallback { dejarLoQueSeHace() } else null
         alVolver?.let {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
         }
@@ -369,13 +429,22 @@ class Principal : Activity() {
     @Suppress("DEPRECATION", "GestureBackNavigation")
     @Deprecated("Solo hasta Android 12")
     override fun onBackPressed() {
-        if (barra.buscando) barra.dejarDeBuscar() else super.onBackPressed()
+        if (!dejarLoQueSeHace()) super.onBackPressed()
+    }
+
+    private fun dejarLoQueSeHace(): Boolean {
+        if (firmar.colocando) firmar.cancelar() else if (barra.buscando) barra.dejarDeBuscar() else return false
+        return true
     }
 
     private companion object {
         const val ORIGEN = "origen"
         const val PAGINA = "pagina"
         const val ELEGIR = 1
+        const val GUARDAR = 2
+
+        /** Lo que contesta el núcleo cuando se toca la seña de una firma. */
+        const val SENA = "firma"
         const val COPIAR = 1
         const val TODO_EL_TEXTO = 2
         const val BUSCAR = 3

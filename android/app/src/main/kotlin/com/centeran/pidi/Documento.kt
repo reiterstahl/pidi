@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.MessageQueue.OnFileDescriptorEventListener
 import android.os.ParcelFileDescriptor
+import android.system.Os
 
 /** Lo que se está leyendo. Sigue vivo aunque Android vuelva a armar la pantalla, por ejemplo al girarla. */
 class Documento(ingles: Boolean, ancho: Int, alto: Int, ppp: Int) {
@@ -23,6 +24,37 @@ class Documento(ingles: Boolean, ancho: Int, alto: Int, ppp: Int) {
     /** De dónde salió, y en qué página hay que dejarlo apenas abra. */
     var origen: Uri? = null
     var pagina = 0
+
+    /** El mismo archivo que lee el núcleo, para firmarlo o comprobar sus firmas, y cómo era al abrirlo. */
+    var archivo: ParcelFileDescriptor? = null
+        private set
+    private var como: Pair<Long, Long>? = null
+    var comprobacion: Comprobacion? = null
+
+    /** Se le dio una copia a GAUDI, y falta que vuelva. */
+    var esperando = false
+
+    private fun comoEs(a: ParcelFileDescriptor) = Os.fstat(a.fileDescriptor).let { it.st_size to it.st_mtime }
+
+    fun quedarse(a: ParcelFileDescriptor) {
+        cerrarArchivo()
+        archivo = a
+        como = comoEs(a)
+        comprobacion = null
+    }
+
+    /** Si todavía es lo que se está viendo. */
+    fun sigueIgual() = archivo?.let { comoEs(it) == como } == true
+
+    /** Lo cierra el hilo que trabaja con él, cuando termine con lo que tenga. */
+    private fun cerrarArchivo() {
+        archivo?.let { if (usado) Firma.HILO.execute(it::close) else it.close() }
+        archivo = null
+        usado = false
+    }
+
+    /** Si la firma ya trabajó con el archivo. Si no, ni siquiera se carga esa biblioteca. */
+    var usado = false
 
     init {
         timbre?.let {
@@ -49,6 +81,7 @@ class Documento(ingles: Boolean, ancho: Int, alto: Int, ppp: Int) {
 
     fun soltar() {
         pantalla = null
+        cerrarArchivo()
         reloj.removeCallbacksAndMessages(null)
         timbre?.let {
             Looper.getMainLooper().queue.removeOnFileDescriptorEventListener(it.fileDescriptor)

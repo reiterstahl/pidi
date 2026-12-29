@@ -21,9 +21,11 @@ import android.widget.TextView
 class Barra(contexto: Context, private val doc: Documento) : LinearLayout(contexto) {
     var alPedirMenu: (PopupMenu) -> Unit = {}
     var alCambiarBusqueda: (Boolean) -> Unit = {}
+    var alFirmar: () -> Unit = {}
 
     val buscando: Boolean get() = campo.visibility == VISIBLE
 
+    private var sePuedeFirmar = false
     private val nombre = texto(17f, R.color.texto).apply { ellipsize = TextUtils.TruncateAt.MIDDLE }
     private val pagina = texto(13f, R.color.detalle)
     private val titulos = LinearLayout(contexto).apply {
@@ -62,6 +64,7 @@ class Barra(contexto: Context, private val doc: Documento) : LinearLayout(contex
     private val anterior = boton(R.drawable.arriba, R.string.anterior) { otro(false) }
     private val siguiente = boton(R.drawable.abajo, R.string.siguiente) { otro(true) }
     private val buscar = boton(R.drawable.buscar, R.string.buscar) { buscar() }
+    private val firmar = boton(R.drawable.firmar, R.string.firmar) { alFirmar() }
     private val mas: ImageButton = boton(R.drawable.mas, R.string.mas) {
         PopupMenu(context, it, Gravity.END).also(alPedirMenu).show()
     }
@@ -76,7 +79,7 @@ class Barra(contexto: Context, private val doc: Documento) : LinearLayout(contex
         addView(titulos, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(campo, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(cuenta)
-        for (b in listOf(anterior, siguiente, buscar, mas)) addView(b, lado, lado)
+        for (b in listOf(anterior, siguiente, buscar, firmar, mas)) addView(b, lado, lado)
         listOf(volver, anterior, siguiente).forEach { it.visibility = GONE }
         mostrar(null, doc.estado())
     }
@@ -103,7 +106,9 @@ class Barra(contexto: Context, private val doc: Documento) : LinearLayout(contex
         pagina.text = if (hay) context.getString(R.string.pagina_de, e.pagina, e.paginas) else ""
         pagina.visibility = if (hay) VISIBLE else GONE
         if (!hay && buscando) dejarDeBuscar()
+        sePuedeFirmar = hay && !e.firmado
         buscar.visibility = if (hay && !buscando) VISIBLE else GONE
+        firmar.visibility = if (sePuedeFirmar && !buscando) VISIBLE else GONE
     }
 
     fun contar() {
@@ -117,6 +122,7 @@ class Barra(contexto: Context, private val doc: Documento) : LinearLayout(contex
     private fun turnar(busca: Boolean) {
         for (v in listOf(volver, campo, cuenta, anterior, siguiente)) v.visibility = if (busca) VISIBLE else GONE
         for (v in listOf(titulos, buscar, mas)) v.visibility = if (busca) GONE else VISIBLE
+        firmar.visibility = if (sePuedeFirmar && !busca) VISIBLE else GONE
         alCambiarBusqueda(busca)
     }
 

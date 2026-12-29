@@ -16,5 +16,5 @@ o=android/app/build/outputs/apk
 "${adb[@]}" install -r -t $o/debug/app-debug.apk >/dev/null
 "${adb[@]}" install -r -t $o/androidTest/debug/app-debug-androidTest.apk >/dev/null
 salida=$(mktemp)
-"${adb[@]}" shell am instrument -w com.centeran.pidi.test/com.centeran.pidi.Pruebas | tee "$salida"
+"${adb[@]}" shell am instrument -w ${ESCENA:+-e escena "$ESCENA"} com.centeran.pidi.test/com.centeran.pidi.Pruebas | tee "$salida"
 grep -q '^TODO BIEN' "$salida"

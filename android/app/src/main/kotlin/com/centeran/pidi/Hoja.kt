@@ -46,6 +46,20 @@ class Hoja(contexto: Context, private val doc: Documento) : View(contexto) {
     var alElegir: () -> Unit = {}
     var alSoltar: () -> Unit = {}
 
+    /** La seña que se está colocando, si se está firmando. Mientras tanto no hay enlaces ni se elige texto. */
+    var sena: Sena? = null
+        private set
+
+    fun colocar(s: Sena?) {
+        sena = s
+        s?.empezar(hojas(), RectF(0f, 0f, width.toFloat(), height.toFloat()))
+        invalidate()
+    }
+
+    internal fun dondeLaSena() = sena?.enPantalla(hojas())?.let(::RectF)
+
+    private fun hojas() = puestas.map { Sena.Hoja(it.pagina, RectF(it.lugar)) }
+
     private val dp = resources.displayMetrics.density
     private val laminas = HashMap<Int, Lamina>()
 
@@ -137,6 +151,7 @@ class Hoja(contexto: Context, private val doc: Documento) : View(contexto) {
                 c.drawText(context.getString(R.string.pagina_mala), p.lugar.exactCenterX(), y, aviso)
             }
         }
+        sena?.pintar(c, hojas())
         riel(c)
     }
 
@@ -288,6 +303,11 @@ class Hoja(contexto: Context, private val doc: Documento) : View(contexto) {
         }
 
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            sena?.let {
+                it.centrar(hojas(), e.x, e.y)
+                invalidate()
+                return true
+            }
             val habia = doc.con(Nucleo::haySeleccion)
             val enlace = doc.con { Nucleo.tocar(it, e.x.toInt(), e.y.toInt()) }
             if (habia) alSoltar()
@@ -303,7 +323,7 @@ class Hoja(contexto: Context, private val doc: Documento) : View(contexto) {
         }
 
         override fun onLongPress(e: MotionEvent) {
-            if (pellizco) return
+            if (pellizco || sena != null) return
             eligiendo = doc.con { Nucleo.elegirPalabra(it, e.x.toInt(), e.y.toInt()) }
             if (eligiendo) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
@@ -332,6 +352,37 @@ class Hoja(contexto: Context, private val doc: Documento) : View(contexto) {
     }
 
     private var dedo = 0 to 0
+    private var conLaSena = false
+
+    /** Con la seña cerca del borde, la página corre sola: así se llega a otra sin soltarla. */
+    private val correr = object : Runnable {
+        override fun run() {
+            val s = sena ?: return
+            if (!conLaSena) return
+            val (x, y) = dedo.first.toFloat() to dedo.second.toFloat()
+            val borde = 56 * dp
+            val cuanto = when {
+                y < borde -> borde - y
+                y > height - borde -> height - borde - y
+                else -> 0f
+            }.coerceIn(-borde, borde) / borde * 9 * dp
+            if (cuanto != 0f && mover(0f, cuanto)) {
+                s.seguir(hojas(), x, y)
+                invalidate()
+            }
+            postOnAnimation(this)
+        }
+    }
+
+    private fun llevarLaSena(e: MotionEvent, s: Sena, termina: Boolean): Boolean {
+        dedo = e.x.toInt() to e.y.toInt()
+        if (e.actionMasked != MotionEvent.ACTION_DOWN) s.seguir(hojas(), e.x, e.y)
+        conLaSena = !termina
+        removeCallbacks(correr)
+        if (!termina) postOnAnimation(correr)
+        invalidate()
+        return true
+    }
 
     /** Con el dedo fuera de la página, lo elegido sigue creciendo solo. */
     private val perseguir = object : Runnable {
@@ -345,9 +396,11 @@ class Hoja(contexto: Context, private val doc: Documento) : View(contexto) {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             pellizco = false
             frenar()
-            enElRiel = tomaElRiel(e)
+            conLaSena = sena?.agarrar(hojas(), e.x, e.y) == true
+            enElRiel = !conLaSena && tomaElRiel(e)
         }
         val termina = e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL
+        sena?.takeIf { conLaSena }?.let { return llevarLaSena(e, it, termina) }
         if (enElRiel) {
             if (termina) enElRiel = false else seguirElRiel(e.y)
             seMovio()

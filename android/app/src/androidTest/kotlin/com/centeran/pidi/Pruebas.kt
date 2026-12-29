@@ -5,15 +5,20 @@ import android.app.Instrumentation
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.system.Os
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
+import android.widget.EditText
+import android.widget.TextView
 import kotlin.math.abs
 
 /** Usa Pidi como una persona, con dedos de verdad para Android. La corre `tools/probar-android.sh`. */
@@ -21,8 +26,12 @@ class Pruebas : Instrumentation() {
     private lateinit var p: Principal
     private val mal = ArrayList<String>()
 
+    /** Con `-e escena firma` corren solo las que lo digan en el nombre. */
+    private var cual = ""
+
     override fun onCreate(con: Bundle?) {
         super.onCreate(con)
+        cual = con?.getString("escena").orEmpty()
         start()
     }
 
@@ -38,8 +47,11 @@ class Pruebas : Instrumentation() {
             "lo que llega como un chorro" to ::chorro,
             "lo que no se abre" to ::rechazar,
             "una firma" to ::firma,
+            "firmar con GAUDI" to ::firmarConGaudi,
+            "lo que vuelve de GAUDI" to ::vuelve,
+            "lo que no se puede firmar" to ::noSeFirma,
             "buscar" to ::buscar,
-        )) {
+        ).filter { cual in it.first }) {
             decir("== $nombre")
             try {
                 escena()
@@ -290,8 +302,195 @@ class Pruebas : Instrumentation() {
         abrir("archivo/firmas/valida.pdf")
         hasta("avisa que trae una firma") { alla { p.franja.isShown && p.franja.height > 0 } }
         ver("arriba de la hoja, sin taparla", alla { p.franja.bottom <= (p.hoja.parent as View).top })
+        hasta("sin la raíz nacional, dice que no la pudo comprobar") { alla { p.franja.tono } == Franja.Tono.DUDA }
+        abrir("archivo/firmas/alterada.pdf")
+        hasta("y si lo cambiaron no la da por buena") {
+            alla { p.franja.isShown && p.franja.tono in listOf(Franja.Tono.DUDA, Franja.Tono.MAL) }
+        }
         abrir("archivo/enlaces.pdf")
         ver("y si no trae, no dice nada", alla { !p.franja.isShown })
+    }
+
+    // --- Firmar ----------------------------------------------------------------------------------
+
+    /** La raíz de la autoridad de mentira: la biblioteca de las pruebas la acepta, la que se entrega no. */
+    private fun conGaudi() {
+        Firmar.GAUDI = context.packageName
+        val raiz = targetContext.cacheDir.resolve("raiz.cer")
+        context.assets.open("gaudi/raiz.cer").use { de -> raiz.outputStream().use(de::copyTo) }
+        Os.setenv("PIDI_PRUEBA_RAIZ", raiz.path, true)
+    }
+
+    private fun textos(v: View): List<TextView> = when (v) {
+        is TextView -> listOf(v)
+        is ViewGroup -> (0 until v.childCount).flatMap { textos(v.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    private fun enElPanel() = alla {
+        p.firmar.panel?.takeIf { it.isShowing }?.let { textos(it.lugar) }.orEmpty().filter { it.isShown }
+    }
+
+    private fun dicePanel(que: Int) = enElPanel().any { it.text.toString() == targetContext.getString(que) }
+
+    /** Toca lo que diga eso, en el panel o al pie. */
+    private fun apretar(que: Int) {
+        val dice = targetContext.getString(que)
+        val v = enElPanel().find { it.text.toString() == dice }
+            ?: alla { textos(p.pie).find { it.isShown && it.text.toString() == dice } }
+            ?: throw IllegalStateException("no está «$dice»")
+        alla { v.performClick() }
+        waitForIdleSync()
+    }
+
+    private fun foto(nombre: String) {
+        SystemClock.sleep(450)
+        val a = targetContext.getExternalFilesDir(null)!!.resolve("$nombre.png")
+        a.outputStream().use { uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun recibida(cual: String) =
+        targetContext.contentResolver.openInputStream(Uri.parse("content://com.centeran.pidi.muestras/archivo/$cual"))!!
+            .use { it.readBytes() }
+
+    private fun donde() = alla { p.hoja.dondeLaSena()!! }
+
+    private fun firmarConGaudi() {
+        conGaudi()
+        Quien.borrar(targetContext)
+        Copias(targetContext).descartar()
+        abrir("archivo/factura.pdf")
+        foto("1-leer")
+        alla { p.firmar.empezar() }
+        hasta("pregunta quién firma") { dicePanel(R.string.quien) }
+        apretar(R.string.seguir)
+        ver("sin los datos no sigue", dicePanel(R.string.falta_numero))
+        val (numero, nombre) = enElPanel().filterIsInstance<EditText>()
+        alla { for (c in "101230456") numero.append(c.toString()) }
+        ver("le da forma a la cédula (${numero.text})", numero.text.toString() == "1-0123-0456")
+        ver("y al corregirlo se va el aviso", !dicePanel(R.string.falta_numero))
+        alla { nombre.setText("andrea munoz vega") }
+        foto("2-quien")
+        apretar(R.string.seguir)
+        hasta("deja colocar la seña") { alla { p.hoja.sena?.dibujo != null } }
+        foto("3-colocar")
+
+        val antes = donde()
+        ver("empieza dentro de la hoja", antes.left >= 0 && antes.right <= p.hoja.width && antes.bottom <= p.hoja.height)
+        dedos(200, listOf(antes.centerX(), antes.centerY(), antes.centerX() - 120, antes.centerY() - 200))
+        val movida = donde()
+        // Android adelanta un poco el dedo, y al soltarlo lo deja ahí.
+        ver("se arrastra ($antes → $movida)", abs(movida.top - antes.top + 200) < 10 && movida.left < antes.left)
+        dedos(200, listOf(movida.right, movida.bottom, movida.right + 90, movida.bottom + 30))
+        val grande = donde()
+        ver("la esquina la agranda", grande.width() > movida.width() + 60 && abs(grande.left - movida.left) < 2)
+        ver("sin deformarla", abs(grande.width() / grande.height() - Sena.ANCHO / Sena.ALTO) < 0.02)
+        tocar(p.hoja.width * .3f, p.hoja.height * .5f)
+        hasta("un toque la lleva ahí") { abs(donde().centerY() - p.hoja.height * .5f) < 3 }
+
+        alla { (textos(p.pie).first().parent as View).let { (it.parent as View).performClick() } }
+        hasta("muestra los diseños") { dicePanel(R.string.elegi_diseno) }
+        SystemClock.sleep(1500)
+        foto("4-disenos")
+        alla { (enPanelSinTurno().first { it.text == "Dial" }.parent as View).performClick() }
+        hasta("y se elige otro") { disenoGuardado(targetContext) == "dial" }
+        foto("5-otro")
+
+        apretar(R.string.firmar_con_gaudi)
+        hasta("al volver, dice qué falta") { dicePanel(R.string.termina) }
+        foto("6-esperar")
+        val original = context.assets.open("factura.pdf").use { it.readBytes() }
+        val copia = recibida("recibida.pdf")
+        ver("GAUDI recibió un PDF nuevo (${copia.size})", copia.size > 5000 && !copia.contentEquals(original) && copia[0] == '%'.code.toByte())
+        val dice = String(recibida("recibida.txt"))
+        ver("con su nombre, y sin poder tocarlo (${dice.replace('\n', ' ')})", dice == "factura.pdf\nsolo se lee")
+        apretar(R.string.descartar_copia)
+        ver("se puede descartar", Copias(targetContext).pendiente() == null && alla { !p.franja.isShown })
+    }
+
+    private fun enPanelSinTurno() = p.firmar.panel?.let { textos(it.lugar) }.orEmpty()
+
+    /** Como si GAUDI la hubiera firmado: lo que se le dio y lo que devuelve son de `con_gaudi.rs`. */
+    private fun devolver(cual: String) {
+        conGaudi()
+        val c = Copias(targetContext)
+        val quien = Quien("andrea munoz vega", 0, "1-0123-0456")
+        quien.guardar(targetContext)
+        for (f in listOf("preparada", "original")) {
+            targetContext.filesDir.resolve("gaudi/$f.pdf").outputStream().use { a ->
+                context.assets.open(if (f == "preparada") "gaudi/enviada.pdf" else "factura.pdf").use { it.copyTo(a) }
+            }
+        }
+        c.anotar(Pedido("Contrato.pdf", quien, 0, Sitio(0, 300f, 600f, 1f)))
+        val i = Intent(Intent.ACTION_SEND).setType("application/pdf")
+            .putExtra(Intent.EXTRA_STREAM, Uri.parse("content://com.centeran.pidi.muestras/archivo/gaudi/$cual.pdf"))
+            .setClass(targetContext, Principal::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        p = startActivitySync(i) as Principal
+        hasta("abre $cual") { estado().pagina == 1 && dibujada() }
+    }
+
+    private fun vuelve() {
+        devolver("enviada")
+        hasta("sin firmar, dice qué falta") { dicePanel(R.string.termina) }
+        ver("y la sigue esperando", Copias(targetContext).pendiente() != null)
+        alla { p.finishAndRemoveTask() }
+
+        devolver("vuelve")
+        hasta("firmada, lo dice en verde") { alla { p.franja.isShown && p.franja.tono == Franja.Tono.BIEN } }
+        ver("con el nombre del certificado (${alla { p.franja.titulo.text }})", alla { p.franja.titulo.text }.contains("ANDREA MUÑOZ VEGA"))
+        ver("ya no espera nada", Copias(targetContext).pendiente() == null)
+        ver("se puede guardar", alla { p.pie.isShown && p.tituloDelDocumento() == "Contrato-firmado.pdf" })
+        foto("7-firmado")
+        val (x, y) = enHoja(433f, 648f)
+        tocar(x, y)
+        hasta("tocar la seña cuenta de la firma") { dicePanel(R.string.vale) }
+        foto("8-detalle")
+        apretar(R.string.entendido)
+        val sitio = targetContext.cacheDir.resolve("guardada.pdf")
+        alla { p.firmar.guardarEn(Uri.fromFile(sitio)) }
+        hasta("se guarda igual a como llegó") {
+            sitio.exists() && sitio.readBytes().contentEquals(context.assets.open("gaudi/vuelve.pdf").use { it.readBytes() })
+        }
+        sitio.delete()
+        alla { p.finishAndRemoveTask() }
+
+        devolver("otro-nombre")
+        hasta("con otro nombre, lo explica") { dicePanel(R.string.no_coinciden) }
+        ver("y corrige el de la seña", Quien.guardado(targetContext)?.nombre == "ANDREA MUÑOZ SOLÍS")
+        ver("arriba, en rojo", alla { p.franja.tono } == Franja.Tono.MAL && alla { !p.pie.isShown })
+        foto("9-otro-nombre")
+        apretar(R.string.firmar_de_nuevo)
+        hasta("la prepara de nuevo y la entrega") { dicePanel(R.string.termina) }
+        ver("con el nombre corregido", Copias(targetContext).pendiente()?.quien?.nombre == "ANDREA MUÑOZ SOLÍS")
+        alla { p.finishAndRemoveTask() }
+
+        devolver("otra-persona")
+        hasta("si firmó otro, no la guarda") { dicePanel(R.string.otra_persona) }
+        apretar(R.string.descartar)
+        abrir("archivo/gaudi/enviada.pdf")
+        // Lo que se puede tocar se lee después de la primera página.
+        hasta("una seña sin firma lo dice") {
+            enHoja(433f, 648f).let { (x, y) -> tocar(x, y) }
+            SystemClock.sleep(400)
+            dicePanel(R.string.sena_sola)
+        }
+        foto("10-sin-firma")
+    }
+
+    private fun noSeFirma() {
+        conGaudi()
+        for ((cual, por) in listOf("firmas/valida" to R.string.fallo_firmado, "tamanos" to 0)) {
+            abrir("archivo/$cual.pdf")
+            alla { p.firmar.empezar() }
+            if (por != 0) hasta("$cual: dice por qué no") { dicePanel(por) }
+            else hasta("$cual: se puede") { alla { p.firmar.colocando } }
+            alla { p.onBackPressed() }
+        }
+        Firmar.GAUDI = "no.esta"
+        abrir("archivo/factura.pdf")
+        alla { p.firmar.empezar() }
+        hasta("sin GAUDI, dice dónde está") { dicePanel(R.string.sin_gaudi) }
     }
 
     private fun rechazar() {

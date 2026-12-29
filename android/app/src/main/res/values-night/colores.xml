@@ -6,4 +6,18 @@
     <color name="texto">#E4E6EA</color>
     <color name="detalle">#A3A8B3</color>
     <color name="chispa">#FF4F2E</color>
+    <color name="panel">#202329</color>
+    <color name="boton">#2F343D</color>
+    <color name="borde">#8A909C</color>
+    <color name="guia">#4A2A22</color>
+    <color name="sobre_chispa">#16181D</color>
+    <color name="bien">#173A27</color>
+    <color name="bien_texto">#D5F2E0</color>
+    <color name="bien_detalle">#A9D3BA</color>
+    <color name="bien_icono">#5CC98C</color>
+    <color name="mal">#4A2023</color>
+    <color name="mal_texto">#FBDDDE</color>
+    <color name="mal_detalle">#E3B0B3</color>
+    <color name="mal_icono">#F08A8F</color>
+    <color name="ojo">#E0AE4A</color>
 </resources>

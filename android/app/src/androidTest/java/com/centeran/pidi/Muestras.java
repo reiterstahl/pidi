@@ -17,7 +17,7 @@ import java.io.OutputStream;
 
 /**
  * Entrega los documentos de `muestras/`: `/archivo/…` entero, y `/chorro/…` como lo hacen los de la nube; `/lento/…`
- * es igual, pero se queda un segundo por la mitad.
+ * es igual, pero se queda un segundo por la mitad. `/archivo/recibida.pdf` es lo que se le dio al GAUDI de mentira.
  * Está en Java porque corre en un proceso aparte, donde no están las bibliotecas de Kotlin.
  */
 public class Muestras extends ContentProvider {
@@ -50,6 +50,9 @@ public class Muestras extends ContentProvider {
                     }
                 }).start();
                 return punta[0];
+            }
+            if (nombre.startsWith("recibida")) {
+                return ParcelFileDescriptor.open(new File(getContext().getCacheDir(), nombre), ParcelFileDescriptor.MODE_READ_ONLY);
             }
             File copia = new File(getContext().getCacheDir(), que.getLastPathSegment());
             copiar(nombre, new FileOutputStream(copia));
