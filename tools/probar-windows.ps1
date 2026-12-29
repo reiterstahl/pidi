@@ -129,9 +129,13 @@ try {
   Tecla 0x0D; Foto 16-siguiente; Exige ((Pixeles 255 163 92) -gt 20) 'el resultado siguiente'
   Tecla 0x1B; Exige ((Pixeles 255 163 92) -eq 0) 'Escape cierra la búsqueda'
   Tecla 0x41 -Ctrl; Exige ((Pixeles 168 206 255) -gt 3000) 'Ctrl+A elige todo'; Foto 17-todo
-  if ($Entero) { Tecla 0x43 -Ctrl; Start-Sleep 3; $t = Get-Clipboard -Raw
+  if ($Entero) { Set-Clipboard 'nada'; Tecla 0x43 -Ctrl
+    foreach ($i in 1..60) { Start-Sleep -Milliseconds 500; $t = Get-Clipboard -Raw; if ($t -ne 'nada') { break } }
     Exige ($t -like 'Página 1 de 800*Página 800 de 800*') "Ctrl+C copia todo ($($t.Length) letras)" }
   Cierra
+  if ($Entero) { Abre "$muestras\factura.pdf"; Tecla 0x41 -Ctrl; Tecla 0x43 -Ctrl; Start-Sleep 1
+    $t = (Get-Clipboard -TextFormatType Html) -join "`n"; Set-Content "$salida\18-copiado.txt" $t -Encoding utf8
+    Exige ($t -like '*StartFragment*font-weight:*FACTURA*TOTAL*EndFragment*') "y lo copiado lleva su formato ($($t.Length) letras)"; Cierra }
   Abre "$muestras\formulario.pdf"; Foto 7-formulario; Cierra
   Abre "$Carpeta\firmas\valida.pdf"; ClicFranja; Foto 8-franja; Certificado 9-certificado
   Tecla 0x32; Foto 10-despues; Cierra

@@ -10,8 +10,7 @@
 use cryptoki_sys::*;
 use rsa::pkcs8::DecodePrivateKey;
 use rsa::signature::{SignatureEncoding, Signer};
-use rsa::{RsaPrivateKey, pkcs1v15::SigningKey};
-use sha2::Sha256;
+use rsa::{PrivateKey, pkcs1v15::SigningKey, sha2::Sha256};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -240,7 +239,7 @@ unsafe extern "C" fn C_Sign(
     cabe: *mut CK_ULONG,
 ) -> CK_RV {
     let clave = std::fs::read(carpeta().join("firma.key")).unwrap_or_default();
-    let Ok(clave) = RsaPrivateKey::from_pkcs8_der(&clave) else { return CKR_DEVICE_ERROR };
+    let Ok(clave) = PrivateKey::from_pkcs8_der(&clave) else { return CKR_DEVICE_ERROR };
     let datos = unsafe { std::slice::from_raw_parts(datos, largo as usize) };
     let f = SigningKey::<Sha256>::new(clave).sign(datos).to_vec();
     unsafe {

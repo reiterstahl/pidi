@@ -66,7 +66,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 - **Efecto de apertura, si lo querés:** la hoja crece desde donde hiciste doble clic. Viene apagado, porque lo primero es leer.
 - **Buscar** con <kbd>Ctrl</kbd>+<kbd>F</kbd>, en todo el documento y mientras escribís. No importan las tildes ni las mayúsculas, y encuentra también lo que quedó cortado entre dos renglones.
 - **Seguir enlaces** con un clic, también las direcciones web que solo están escritas en el texto. La esquina de la ventana dice a dónde lleva cada uno.
-- **Seleccionar y copiar** con el ratón, incluso de una página a otra. Un doble clic elige la palabra; tres, el renglón.
+- **Seleccionar y copiar** con el ratón, incluso de una página a otra. Un doble clic elige la palabra; tres, el renglón. Al pegar en Word o en un correo se conservan la letra, el tamaño, las negritas, los colores y los enlaces.
 - **Imprimir** con <kbd>P</kbd>, con el diálogo de Windows. Mientras sale, podés seguir leyendo.
 - **Documentos largos:** salta a cualquier página. El archivo se lee por partes, sin cargarlo entero.
 - **Cualquier página:** tamaños distintos en un mismo documento, páginas giradas y formularios llenos.
@@ -134,14 +134,15 @@ Un documento sin firma no muestra nada. Si trae una, Pidi la comprueba después 
 Es un complemento optativo, para quien tiene la firma digital de Costa Rica. Se elige al instalar; para agregarlo o quitarlo después, abrí el instalador otra vez. No hace falta instalar nada más de Pidi ni de [eSign](https://github.com/reiterstahl/esign): el motor de eSign ya viene adentro.
 
 1. Apretá **Firmar** en la barra.
-2. Elegí **tarjeta** o **teléfono**, el diseño del aviso (hay doce), y arrastralo a su lugar.
+2. Elegí **tarjeta** o **teléfono**, el diseño del aviso (hay doce, o el tuyo), y arrastralo a su lugar.
 3. Apretá **Firmar aquí**. Con la tarjeta, escribí tu PIN; con el teléfono, aprobá la firma en GAUDI.
 
 - **Se guarda una copia firmada.** El original no se toca.
 - **Qué necesitás:** con tarjeta, el lector y los programas de Firma Digital que ya usás; con el teléfono, el Agente GAUDI del Banco Central.
 - **El PIN** va directo a la tarjeta. No se guarda, y Pidi no lo repite por su cuenta.
 - **Qué se comparte:** con la tarjeta, se piden por Internet el sello de tiempo y el estado del certificado, pero el documento no sale de tu computadora. Con el teléfono, la copia se le entrega al Agente GAUDI, que es quien hace la firma.
-- **Qué recuerda:** tu identificación, tu nombre y el último diseño, solo en tu usuario de Windows. Se borra al quitar el complemento.
+- **Tu firma de puño y letra:** dibujala con el ratón, el lápiz o el dedo, subí una imagen o escribila. Es solo el dibujo del aviso: lo que vale es la firma digital, y el nombre, la cédula y la fecha salen siempre de ella.
+- **Qué recuerda:** tu identificación, tu nombre, el último diseño y tu firma de puño y letra, si la cargaste, solo en tu usuario de Windows. Se borra al quitar el complemento.
 - **Documentos con contraseña:** Pidi no la vuelve a pedir, y la copia firmada la conserva. Si quien protegió el documento no permite cambios, no se puede firmar.
 - **Lo que todavía no puede:** firmar con el teléfono un documento que tiene contraseña o que ya está firmado. Con la tarjeta, sí.
 
@@ -191,7 +192,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Impresión | Imprime de verdad a un PDF y lo compara con el original: factura, formulario lleno, documento con contraseña, y hojas de distinto tamaño y giradas | Pasa en Windows Server. También probada en papel |
 | Parpadeos | Graba cada cuadro de la pantalla al abrir: ninguno a medio dibujar | Pasa en 54 aperturas en Windows 11. En Windows Server sin tarjeta gráfica, unas 6 de cada 100 muestran uno, igual que la 0.3.1 |
 | Movimiento suave | Mide cada cuánto sale un cuadro al girar la rueda, a 4K y 240 Hz | Mediana de 4,2 ms, uno por cada cuadro de la pantalla |
-| Firmar | Con una tarjeta y un GAUDI de mentira: los doce diseños, PIN equivocado, cancelar, firmar dos veces y documentos con contraseña. Otro programa, pyHanko, valida lo firmado | Pasa en Linux, en Wine y en Windows Server. También probado con una tarjeta y un teléfono de verdad |
+| Firmar | Con una tarjeta y un GAUDI de mentira: los doce diseños, la firma de puño y letra, PIN equivocado, cancelar, firmar dos veces y documentos con contraseña. Otro programa, pyHanko, valida lo firmado | Pasa en Linux, en Wine y en Windows Server. También probado con una tarjeta y un teléfono de verdad |
 | Instalador | Instala, abre un PDF por su tipo, agrega y quita la firma, actualiza con Pidi abierto y desinstala sin dejar rastro ni tocar a otros lectores | Pasa en Wine y en Windows Server |
 | El propio medidor | Reconoce los documentos de muestra en cinco niveles de zoom y rechaza una vista previa borrosa o una página sin texto | Pasa |
 | Windows real | Abre, navega, amplía, maximiza y cierra en Windows 11, a 4K y con escala de 150 % | Pasa |
@@ -253,8 +254,8 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 - [x] Seguir enlaces
 - [x] Firmar con la firma digital de Costa Rica, como complemento
 - [x] Firmar los PDF con contraseña
-- [ ] Tu propio diseño de firma
-- [ ] Copiar el texto con su formato
+- [x] Tu firma de puño y letra en el aviso
+- [x] Copiar el texto con su formato
 - [ ] Versión para macOS
 
 ## Licencia

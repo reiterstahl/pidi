@@ -25,16 +25,20 @@ pub fn tsa() -> String {
     de_prueba("TSA").unwrap_or_else(|| TSA_SINPE.into())
 }
 
+/// Lo que Pidi guarda en este equipo, y no viaja a otros con la cuenta de Windows.
+fn carpeta() -> PathBuf {
+    let casa = || std::env::home_dir().unwrap_or_default().join("AppData").join("Local");
+    std::env::var_os("LOCALAPPDATA").map_or_else(casa, PathBuf::from).join("Pidi")
+}
+
 /// Donde quedan las copias mientras se aprueban en el teléfono.
 pub fn carpeta_gaudi() -> PathBuf {
-    de_prueba("GAUDI").map_or_else(
-        || {
-            let casa = || std::env::home_dir().unwrap_or_default().join("AppData").join("Local");
-            let datos = std::env::var_os("LOCALAPPDATA").map_or_else(casa, PathBuf::from);
-            datos.join("Pidi").join("GAUDI")
-        },
-        PathBuf::from,
-    )
+    de_prueba("GAUDI").map_or_else(|| carpeta().join("GAUDI"), PathBuf::from)
+}
+
+/// Donde queda la firma manuscrita.
+pub fn carpeta_firma() -> PathBuf {
+    carpeta().join("Firma")
 }
 
 /// Le entrega el archivo al Agente GAUDI. El de mentira mira la carpeta por su cuenta.

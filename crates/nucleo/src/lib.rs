@@ -6,6 +6,7 @@ mod archivo;
 mod cifrado;
 pub mod complemento;
 pub mod firmas;
+pub mod formato;
 mod fuentes;
 pub mod marca;
 mod motor;

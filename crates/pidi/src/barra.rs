@@ -68,6 +68,8 @@ pub const FIRMAR: u16 = 32;
 pub const PANEL_DISENOS: u16 = 33;
 pub const PRIMER_DISENO: u16 = 34;
 pub const ULTIMO_DISENO: u16 = PRIMER_DISENO + DISENOS_MAXIMOS as u16 - 1;
+/// Cargar la firma manuscrita, o cambiarla. Va en el mismo panel.
+pub const CARGAR_FIRMA: u16 = ULTIMO_DISENO + 1;
 
 /// Los controles de la barra, de izquierda a derecha.
 const DE_LA_BARRA: [u16; 11] =
@@ -547,7 +549,7 @@ pub fn control(padre: HWND, id: u16) -> HWND {
     let padre = match id {
         BUSCADO..=DEJAR => control(padre, PANEL),
         DICE..=SEGUIR => control(padre, PANEL_FIRMA),
-        PRIMER_DISENO..=ULTIMO_DISENO => control(padre, PANEL_DISENOS),
+        PRIMER_DISENO..=CARGAR_FIRMA => control(padre, PANEL_DISENOS),
         _ => padre,
     };
     if padre.is_invalid() {
@@ -600,7 +602,7 @@ pub fn letras(padre: HWND, ppp: u32) -> Letras {
         chica_fuerte: letra_de(13 * ppp as i32 / 96, 600),
     };
     LETRAS.set(l);
-    for id in ABRIR..=ULTIMO_DISENO {
+    for id in ABRIR..=CARGAR_FIRMA {
         poner_letra(control(padre, id), id);
     }
     for f in antes.todas() {
@@ -797,7 +799,7 @@ pub fn tabular(padre: HWND, atras: bool) {
         OPCIONES,
     ];
     let orden = ORDEN.into_iter().flat_map(|id| match id {
-        PRIMER_DISENO => PRIMER_DISENO..=ULTIMO_DISENO,
+        PRIMER_DISENO => PRIMER_DISENO..=CARGAR_FIRMA,
         // Los dos últimos.
         OPCIONES => OPCIONES..=SEGUIR,
         _ => id..=id,

@@ -285,8 +285,8 @@ fn copiar_y_buscar_tienen_un_final() {
     };
     assert!(fin.hay_texto && !fin.entera && total < 400_000, "{fin:?} {total}");
     t.copiar((0, 0)..(1, 10));
-    let copia = |r| if let Respuesta::Copia { texto, .. } = r { Some(texto) } else { None };
-    assert!(hasta(&rx, "la copia corta", copia).is_some_and(|t| t.len() > 60_000));
+    let copia = |r| if let Respuesta::Copia { copiado, .. } = r { Some(copiado) } else { None };
+    assert!(hasta(&rx, "la copia corta", copia).is_some_and(|c| c.texto.len() > 60_000));
     t.copiar((0, 0)..(paginas, 0));
     assert_eq!(hasta(&rx, "la copia larga", copia), None);
     sigue_andando(&t, &rx, "después de copiar");

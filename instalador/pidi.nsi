@@ -151,7 +151,8 @@ ${FRASE} DESCRIPCION "A simple and very fast PDF reader." "Lector de PDF simple 
   ${EndIf}
 !macroend
 
-; Con lo que recuerda: la identificación de quien firma y las copias que esperaban al teléfono. Esa carpeta es solo de Pidi.
+; Con lo que recuerda: la identificación de quien firma, su firma manuscrita y las copias que esperaban al teléfono. Esas
+; carpetas son solo de Pidi.
 !macro QUITAR_FIRMA
   ${If} ${FileExists} "$INSTDIR\firma\pidi-firma.exe"
     Delete "$INSTDIR\firma\pidi-firma.exe"
@@ -159,6 +160,7 @@ ${FRASE} DESCRIPCION "A simple and very fast PDF reader." "Lector de PDF simple 
     RMDir "$INSTDIR\firma"
     DeleteRegKey HKCU "Software\Pidi\Firma"
     RMDir /r "$LOCALAPPDATA\Pidi\GAUDI"
+    RMDir /r "$LOCALAPPDATA\Pidi\Firma"
     RMDir "$LOCALAPPDATA\Pidi"
   ${EndIf}
 !macroend

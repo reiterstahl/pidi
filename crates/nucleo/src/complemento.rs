@@ -13,7 +13,9 @@ pub const ESCALAS: (f32, f32) = (0.6, 2.0);
 /// Ningún dibujo del aviso se acerca a esto.
 const PIXELES_MAXIMOS: usize = 16 << 20;
 /// Cuántos diseños del aviso se pueden ofrecer.
-pub const DISENOS_MAXIMOS: usize = 12;
+pub const DISENOS_MAXIMOS: usize = 13;
+/// El último: la firma manuscrita de cada persona, que primero hay que cargar.
+pub const MI_FIRMA: usize = DISENOS_MAXIMOS - 1;
 
 /// Con qué contenido se abrió un archivo. Si después es otro, no es lo que la persona leyó.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -131,6 +133,8 @@ pub enum Orden {
     Con(Medio),
     /// Dibujar el aviso con ese diseño, contando desde cero en el orden de `Noticia::Disenos`.
     Diseno(usize),
+    /// Mostrar la ventana para cargar la firma manuscrita, o cambiarla.
+    MiFirma,
     /// Firmar con el aviso ahí.
     Firmar(Sitio),
     /// Mostrar su ventana mientras se espera el teléfono: corregir los datos, enviarla otra vez.
@@ -139,7 +143,7 @@ pub enum Orden {
     Desistir,
 }
 
-/// El aviso ya dibujado, en BGRA y opaco.
+/// El aviso ya dibujado sobre blanco, en BGRA. El cuarto byte es cuánto tapa lo que tiene debajo.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dibujo {
     pub ancho: usize,
@@ -186,6 +190,25 @@ impl Dibujo {
 }
 
 impl Dibujo {
+    pub fn opaco(&self) -> bool {
+        self.pixeles.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
+    }
+
+    /// Lo pone encima de `abajo`, que mide lo mismo.
+    pub fn sobre(&self, abajo: &mut [u8]) {
+        let (abajo, _) = abajo.as_chunks_mut::<4>();
+        for (b, d) in abajo.iter_mut().zip(self.pixeles.as_chunks::<4>().0) {
+            // Lo que puso el blanco se cambia por lo que hay.
+            let pasa = 255 - u32::from(d[3]);
+            for i in 0..3 {
+                let v = u32::from(d[i]) + (u32::from(b[i]) * pasa + 127) / 255;
+                b[i] = v.saturating_sub(pasa).min(255) as u8;
+            }
+        }
+    }
+}
+
+impl Dibujo {
     /// Los píxeles vienen después del renglón que dice cuánto mide.
     fn leer(r: &mut impl Read, ancho: &str, alto: &str) -> io::Result<Self> {
         let (ancho, alto): (usize, usize) = (valor(ancho)?, valor(alto)?);
@@ -203,6 +226,8 @@ pub enum Noticia {
     Medio(Medio),
     /// Cómo se llaman los diseños que hay.
     Disenos(Vec<String>),
+    /// Si ya cargó su firma manuscrita. Hasta entonces, `MI_FIRMA` no se puede elegir.
+    MiFirma(bool),
     /// Ya sabe quién firma. El aviso mide eso en puntos, y está hecho con ese diseño.
     Aviso { diseno: usize, medidas: (f32, f32), dibujo: Dibujo },
     /// Cómo se vería con ese diseño, en chico. Van llegando después del aviso.
@@ -274,6 +299,7 @@ impl Orden {
             Self::Leer => writeln!(w, "leer")?,
             Self::Con(m) => writeln!(w, "con\t{}", m.nombre())?,
             Self::Diseno(n) => writeln!(w, "diseno\t{n}")?,
+            Self::MiFirma => writeln!(w, "mifirma")?,
             Self::Opciones => writeln!(w, "opciones")?,
             Self::Desistir => writeln!(w, "desistir")?,
             Self::Firmar(s) => writeln!(w, "firmar\t{}\t{}\t{}\t{}", s.pagina, s.x, s.y, s.escala)?,
@@ -288,6 +314,7 @@ impl Orden {
             ["leer"] => Self::Leer,
             ["con", medio] => Self::Con(valor(medio)?),
             ["diseno", n] => Self::Diseno(diseno(n)?),
+            ["mifirma"] => Self::MiFirma,
             ["opciones"] => Self::Opciones,
             ["desistir"] => Self::Desistir,
             ["firmar", pagina, x, y, escala] => Self::Firmar(Sitio {
@@ -309,6 +336,7 @@ impl Noticia {
                 let nombres: Vec<String> = nombres.iter().map(|n| campo(n)).collect();
                 writeln!(w, "disenos\t{}", nombres.join("\t"))?
             }
+            Self::MiFirma(hay) => writeln!(w, "mifirma\t{hay}")?,
             Self::Aviso { diseno, medidas: (a, b), dibujo: d } => {
                 writeln!(w, "aviso\t{diseno}\t{a}\t{b}\t{}\t{}", d.ancho, d.alto)?;
                 w.write_all(&d.pixeles)?;
@@ -334,6 +362,7 @@ impl Noticia {
             ["disenos", ref nombres @ ..] if nombres.len() <= DISENOS_MAXIMOS => {
                 Self::Disenos(nombres.iter().map(|n| n.to_string()).collect())
             }
+            ["mifirma", hay] => Self::MiFirma(valor(hay)?),
             ["aviso", n, a, b, ancho, alto] => {
                 let (diseno, medidas) = (diseno(n)?, (medida(a)?, medida(b)?));
                 let dibujo = Dibujo::leer(r, ancho, alto)?;
@@ -365,7 +394,8 @@ mod pruebas {
             Orden::Leer,
             Orden::Con(Medio::Telefono),
             Orden::Con(Medio::Tarjeta),
-            Orden::Diseno(11),
+            Orden::Diseno(MI_FIRMA),
+            Orden::MiFirma,
             Orden::Opciones,
             Orden::Desistir,
             Orden::Firmar(Sitio { pagina: 7, x: 0.1, y: 612.75, escala: 1.333_333_4 }),
@@ -384,6 +414,7 @@ mod pruebas {
             Noticia::Medio(Medio::default()),
             Noticia::Medio(Medio::default().otro()),
             Noticia::Disenos(vec!["Roseta".into(), "Línea".into()]),
+            Noticia::MiFirma(true),
             Noticia::Aviso {
                 diseno: 1,
                 medidas: (266.0, 96.0),
@@ -444,6 +475,21 @@ mod pruebas {
     }
 
     #[test]
+    fn lo_transparente_deja_ver_la_pagina() {
+        // Tinta azul que tapa todo, la mitad y nada, dibujada sobre blanco.
+        let pixeles = vec![200, 0, 0, 255, 227, 127, 127, 128, 255, 255, 255, 0];
+        let d = Dibujo { ancho: 3, alto: 1, pixeles };
+        assert!(!d.opaco());
+        for (pagina, medio) in [(255, [227, 127, 127]), (0, [100, 0, 0])] {
+            let mut abajo = vec![pagina; 12];
+            d.sobre(&mut abajo);
+            assert_eq!(abajo[..3], [200, 0, 0]);
+            assert_eq!(abajo[4..7], medio);
+            assert_eq!(abajo[8..11], [pagina; 3]);
+        }
+    }
+
+    #[test]
     fn cambia_de_tamano() {
         let gris = |v: &[u8]| v.iter().flat_map(|&g| [g, g, g, 255]).collect::<Vec<u8>>();
         let d = Dibujo { ancho: 4, alto: 2, pixeles: gris(&[0, 100, 200, 200, 100, 200, 0, 0]) };
@@ -462,7 +508,7 @@ mod pruebas {
             "",
             "otra\n",
             "con\tfax\n",
-            "diseno\t12\n",
+            "diseno\t13\n",
             "diseno\t-1\n",
             "firmar\t1\n",
             "firmar\t1\tNaN\t0\t1\n",
@@ -477,9 +523,9 @@ mod pruebas {
             "aviso\t0\t1\t1\t0\t5\n",
             "aviso\t0\t0\t1\t1\t1\n    ",
             "aviso\t0\t1\t1\t2\t2\ncorto",
-            "aviso\t12\t1\t1\t1\t1\n    ",
+            "aviso\t13\t1\t1\t1\t1\n    ",
             "muestra\t0\t2\t2\ncorto",
-            "disenos\t1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12\t13\n",
+            "disenos\t1\t2\t3\t4\t5\t6\t7\t8\t9\t10\t11\t12\t13\t14\n",
             "firmado\n",
         ] {
             assert!(Noticia::leer(&mut s.as_bytes()).is_err(), "{s:?}");

@@ -70,14 +70,6 @@ pub struct Letras {
     por_revelar: Option<(usize, Range<usize>)>,
 }
 
-/// Qué pasó al copiar.
-pub enum Copia {
-    Nada,
-    NoSePuede,
-    Lista(String),
-    EnCamino,
-}
-
 impl App {
     /// Se abrió otro documento.
     pub(super) fn olvidar_texto(&mut self) {
@@ -248,22 +240,16 @@ impl App {
         }
     }
 
-    pub fn copiar(&mut self) -> Copia {
-        let Some(r) = self.letras.seleccion.as_ref().map(Seleccion::rango) else {
-            return Copia::Nada;
-        };
-        let Some(d) = self.doc.as_ref().filter(|_| !r.is_empty()) else { return Copia::Nada };
-        if !d.copiable {
-            return Copia::NoSePuede;
+    /// Pide lo elegido, que llega después: cómo está escrito lo sabe el hilo de PDFium. Devuelve `false`
+    /// si quien hizo el documento no deja copiarlo.
+    pub fn copiar(&mut self) -> bool {
+        let r = self.letras.seleccion.as_ref().map(Seleccion::rango).filter(|r| !r.is_empty());
+        let (Some(r), Some(d)) = (r, &self.doc) else { return true };
+        if d.copiable {
+            self.letras.copiando = true;
+            self.trabajador.copiar(r);
         }
-        if r.start.0 == r.end.0
-            && let Some(t) = self.letras.textos.get(&r.start.0)
-        {
-            return Copia::Lista(t.copiar(r.start.1..r.end.1));
-        }
-        self.letras.copiando = true;
-        self.trabajador.copiar(r);
-        Copia::EnCamino
+        d.copiable
     }
 
     /// Si falta que llegue lo que se mandó a copiar.

@@ -1,6 +1,6 @@
 //! La ventana de Windows: la crea, traduce mensajes en acciones y decide cuándo aparece.
 
-use crate::app::{Accion, App, Copia, Sigue, Unidad, area_de, primer_pedido};
+use crate::app::{Accion, App, Sigue, Unidad, area_de, primer_pedido};
 use crate::firmas::Firmante;
 use crate::imprimir::EnWindows;
 use crate::lienzo::Lienzo;
@@ -11,6 +11,7 @@ use crate::{
 };
 use pidi_nucleo::complemento::{Medio, Noticia};
 use pidi_nucleo::firmas::Dictamen;
+use pidi_nucleo::formato::Copiado;
 use pidi_nucleo::texto::Destino;
 use pidi_nucleo::tiempos::{self, marcar};
 use pidi_nucleo::{Respuesta, Salida, Trabajador};
@@ -70,7 +71,7 @@ thread_local! {
     /// De qué punto de la pantalla sale la página, si se quiere el efecto.
     static EFECTO: Cell<Option<POINT>> = const { Cell::new(None) };
     /// Lo que llegó para copiar.
-    static COPIADO: RefCell<Option<Option<String>>> = const { RefCell::new(None) };
+    static COPIADO: RefCell<Option<Option<Copiado>>> = const { RefCell::new(None) };
     /// Cómo salió la última impresión, si no salió bien.
     static FALLO_IMPRESION: Cell<Option<Salida>> = const { Cell::new(None) };
     static VISIBLE: Cell<bool> = const { Cell::new(false) };
@@ -531,9 +532,10 @@ fn recibir(hwnd: HWND) {
             anotar(hwnd);
         }
     }
-    if let Some(texto) = COPIADO.take() {
-        match texto {
-            Some(texto) => dejar_copiado(hwnd, &texto),
+    if let Some(copiado) = COPIADO.take() {
+        match copiado {
+            Some(c) if portapapeles::poner(hwnd, &c).is_ok() => {}
+            Some(_) => decir(hwnd, textos::no_se_copio()),
             None => decir(hwnd, textos::demasiado_para_copiar()),
         }
         if CERRAR_AL_COPIAR.get() {
@@ -574,9 +576,9 @@ fn atender(a: Aviso) -> bool {
             }
             false
         }
-        Aviso::Motor(Respuesta::Copia { turno, texto }) => {
+        Aviso::Motor(Respuesta::Copia { turno, copiado }) => {
             if con_app(|a| a.llego_copia(turno)) == Some(true) {
-                COPIADO.set(Some(texto));
+                COPIADO.set(Some(copiado));
             }
             false
         }
@@ -591,12 +593,6 @@ fn atender(a: Aviso) -> bool {
             }
             listo
         }
-    }
-}
-
-fn dejar_copiado(hwnd: HWND, texto: &str) {
-    if portapapeles::poner(hwnd, texto).is_err() {
-        decir(hwnd, textos::no_se_copio());
     }
 }
 
@@ -746,7 +742,10 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
         }
     }
     if let Some(n) = disenos::con_flecha(hwnd, tecla) {
-        hacer(hwnd, Accion::Diseno(n));
+        // Con las flechas se mira: para cargar la firma hay que apretar.
+        if disenos::se_puede(n) {
+            hacer(hwnd, Accion::Diseno(n));
+        }
         return true;
     }
     if m.hwnd != hwnd && !en_campo && matches!(tecla, VK_SPACE | VK_RETURN) {
@@ -823,11 +822,11 @@ fn hacer(hwnd: HWND, a: Accion) {
             unsafe { _ = SetFocus(Some(hwnd)) };
         }
         Accion::Imprimir => mandar_a_imprimir(hwnd),
-        Accion::Copiar => match con_app(App::copiar) {
-            Some(Copia::Lista(texto)) => dejar_copiado(hwnd, &texto),
-            Some(Copia::NoSePuede) => decir(hwnd, textos::no_copiable()),
-            _ => {}
-        },
+        Accion::Copiar => {
+            if con_app(App::copiar) == Some(false) {
+                decir(hwnd, textos::no_copiable());
+            }
+        }
         Accion::Buscar => abrir_buscador(hwnd),
         // F3 sin haber buscado nada empieza a buscar.
         Accion::HallazgoSiguiente | Accion::HallazgoAnterior if !buscador::abierto(hwnd) => {
@@ -851,6 +850,7 @@ fn hacer(hwnd: HWND, a: Accion) {
                 firmar_de_nuevo(hwnd);
             }
         }
+        Accion::CargarFirma => _ = con_app(App::cargar_firma),
         Accion::Disenos => _ = con_app(App::alternar_disenos),
         Accion::Diseno(n) => _ = con_app(|a| a.elegir_diseno(n)),
         Accion::OpcionesDeFirma => _ = con_app(App::opciones_de_firma),
@@ -1189,6 +1189,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 barra::CON_TELEFONO => Accion::ConMedio(Medio::Telefono),
                 barra::CON_TARJETA => Accion::ConMedio(Medio::Tarjeta),
                 barra::DISENO => Accion::Disenos,
+                barra::CARGAR_FIRMA => Accion::CargarFirma,
                 barra::OPCIONES => Accion::OpcionesDeFirma,
                 barra::DESISTIR => Accion::DejarDeFirmar,
                 id @ barra::PRIMER_DISENO..=barra::ULTIMO_DISENO => {

@@ -2,10 +2,12 @@
 //! autoridad encendida no hay nada que probar.
 #![cfg(all(feature = "pruebas", target_os = "linux"))]
 
+use esign_motor::aviso::{Ajustes, FirmaPropia};
 use pidi_firma::dibujo::Aviso;
 use pidi_firma::disenos::{self, cual};
 use pidi_firma::firma::{Documento, Fallo, Intentos, destino_para, firmar, leer_tarjeta};
 use pidi_firma::textos;
+use pidi_firma::trazo::{AZUL, Trazos};
 use pidi_nucleo::complemento::Sitio;
 use std::cell::RefCell;
 use std::fs;
@@ -151,6 +153,14 @@ fn dibuja_el_aviso() {
     for (x, y) in [(0, 0), (a.ancho - 1, 0), (a.ancho - 1, a.alto - 1)] {
         assert_ne!(punto(x, y), [255; 3], "{x} {y}");
     }
+    // La roseta tapa la página; el trazo solo tiene tinta, y lo demás se va a seguir leyendo.
+    let tapa = |d: &pidi_nucleo::complemento::Dibujo| {
+        d.pixeles.as_chunks::<4>().0.iter().filter(|p| p[3] == 255).count() * 100
+            / (d.ancho * d.alto)
+    };
+    let (_, trazo) = aviso.dibujar(Path::new(&pdfium), 3).unwrap();
+    assert!(a.opaco() && tapa(&trazo) < 40, "{} {}", tapa(&a), tapa(&trazo));
+    assert_eq!(trazo.pixeles[trazo.pixeles.len() - 4..], [255, 255, 255, 0]);
     // Para mirarlo.
     let mut ppm = format!("P6 {} {} 255\n", a.ancho, a.alto).into_bytes();
     a.pixeles.as_chunks::<4>().0.iter().for_each(|p| ppm.extend([p[2], p[1], p[0]]));
@@ -171,7 +181,17 @@ fn dibuja_el_aviso() {
 fn firma_con_cualquier_diseno() {
     let Some(m) = Mesa::nueva() else { return };
     let l = leer_tarjeta().unwrap();
-    for n in 0..disenos::CUANTOS {
+    // También con la firma manuscrita de cada persona, que acá es una onda.
+    let mut mano = Trazos::default();
+    mano.empezar((40.0, 80.0), 0);
+    (1..80).for_each(|i| {
+        let x = i as f32 * 4.0;
+        mano.seguir((40.0 + x, 80.0 + (x / 15.0).sin() * 40.0), i * 8);
+    });
+    let png = mano.imagen().unwrap().png(AZUL).unwrap();
+    disenos::poner_mia(Some(FirmaPropia::nueva(png, Ajustes::default()).unwrap()));
+    assert_eq!(disenos::hay().count(), disenos::CUANTOS + 1);
+    for n in disenos::hay() {
         let ruta = m.copia("factura.pdf", &format!("diseno-{}.pdf", disenos::clave(n)));
         let d = Documento::leer(&ruta, None, "").unwrap();
         firmar(&d, &l, "123456", &cual(n), SITIO, &destino_para(&ruta), &|_| ()).unwrap();

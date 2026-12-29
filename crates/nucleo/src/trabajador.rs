@@ -5,6 +5,7 @@
 
 use crate::complemento::Edicion;
 use crate::firmas::Firma;
+use crate::formato::Copiado;
 use crate::motor::{Documento, Fallo, Mapa, Motor};
 use crate::texto::{Lugar, Plegado, Texto};
 use crate::tiempos::marcar;
@@ -25,6 +26,7 @@ const LETRAS_RECORDADAS: usize = 8 << 20;
 /// Cuánto se copia de una vez, en bytes. Miles de páginas pueden compartir el mismo texto: el archivo
 /// es chico y la copia, no.
 const COPIA_MAXIMA: usize = 32 << 20;
+const CON_FORMATO_MAXIMO: usize = 64 << 20;
 /// Lo que se recuerda de una búsqueda.
 const HALLAZGOS_MAXIMOS: usize = 200_000;
 
@@ -139,10 +141,10 @@ pub enum Respuesta {
         letras: Vec<Range<usize>>,
         fin: Option<Fin>,
     },
-    /// El texto elegido, listo para copiar. `None` si es demasiado.
+    /// Lo elegido, listo para copiar. `None` si es demasiado.
     Copia {
         turno: u64,
-        texto: Option<String>,
+        copiado: Option<Copiado>,
     },
     Fallo {
         turno: u64,
@@ -369,7 +371,8 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
                     buscando = b.map(Buscando::nueva);
                 }
                 if let Some(c) = p.copiar.take() {
-                    copiando = Some(Copiando { que: c, texto: String::new() });
+                    copiando =
+                        Some(Copiando { que: c, copiado: Copiado::default(), con_formato: true });
                 }
             }
             // Lo que se está leyendo va primero. De lo demás, un paso por vuelta.
@@ -402,8 +405,8 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
             Tarea::Copiar => {
                 let c = copiando.as_mut().unwrap();
                 if abierto.as_mut().is_none_or(|d| c.otra(d)) {
-                    let texto = copiando.take().and_then(|c| c.entero());
-                    avisar(Respuesta::Copia { turno, texto });
+                    let copiado = copiando.take().and_then(|c| c.entero());
+                    avisar(Respuesta::Copia { turno, copiado });
                 }
                 continue;
             }
@@ -555,28 +558,40 @@ impl Buscando {
 struct Copiando {
     /// Lo que falta.
     que: Range<Lugar>,
-    texto: String,
+    copiado: Copiado,
+    con_formato: bool,
 }
 
 impl Copiando {
     /// Un pedazo sin avisar sería peor que nada.
-    fn entero(self) -> Option<String> {
-        (self.texto.len() <= COPIA_MAXIMA).then_some(self.texto)
+    fn entero(self) -> Option<Copiado> {
+        (self.copiado.texto.len() <= COPIA_MAXIMA).then_some(self.copiado)
     }
 
     /// Agrega una página. Devuelve si era la última.
     fn otra(&mut self, d: &mut Documento) -> bool {
         let (n, desde) = self.que.start;
         let ultima = self.que.end.0.min(d.paginas() - 1);
-        if n > ultima || self.texto.len() > COPIA_MAXIMA {
+        let Copiado { texto, html } = &mut self.copiado;
+        if n > ultima || texto.len() > COPIA_MAXIMA {
             return true;
         }
-        if let Ok(t) = d.texto(n) {
-            let hasta = if n == self.que.end.0 { self.que.end.1 } else { t.largo() };
-            self.texto.push_str(&t.copiar(desde..hasta));
+        let hasta = |largo| if n == self.que.end.0 { self.que.end.1 } else { largo };
+        if self.con_formato {
+            if let Ok(e) = d.escrito(n) {
+                let suyo = e.copiar(desde..hasta(e.texto.largo()));
+                texto.push_str(&suyo.texto);
+                html.push_str(&suyo.html);
+            }
+        } else if let Ok(t) = d.texto(n) {
+            texto.push_str(&t.copiar(desde..hasta(t.largo())));
         }
-        if n < ultima && !self.texto.is_empty() && !self.texto.ends_with('\n') {
-            self.texto.push_str("\r\n");
+        // El formato pesa varias veces más que el texto: si es demasiado, queda solo el texto.
+        if html.len() > CON_FORMATO_MAXIMO {
+            (self.con_formato, *html) = (false, String::new());
+        }
+        if n < ultima && !texto.is_empty() && !texto.ends_with('\n') {
+            texto.push_str("\r\n");
         }
         self.que.start = (n + 1, 0);
         n == ultima

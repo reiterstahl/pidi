@@ -26,6 +26,7 @@ It is optional and off by default in the installer. It goes online only when you
 
 - **Pidi's preferences,** such as page layout, in your Windows user account (`HKCU\Software\Pidi`).
 - **With the add-on,** your name, ID type and number, your last design and whether you used card or phone, in `HKCU\Software\Pidi\Firma`.
+- **If you add your handwritten signature,** its image and how you placed it, in `%LOCALAPPDATA%\Pidi\Firma`. The image is saved without the data a photo carries, such as place or date. **Remove** deletes it. Every document you sign with it carries the image in its signed copy.
 - **When signing by phone,** a temporary copy in `%LOCALAPPDATA%\Pidi\GAUDI`. It is deleted when signing ends. If you cancel, it can stay for a day.
 
 Pidi keeps no list of the documents you open, although Windows may keep its own in "Recent". Document passwords stay in memory only while the document is open. Uninstalling removes everything in this section that Pidi saved.

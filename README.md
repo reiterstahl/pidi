@@ -66,7 +66,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 - **Opening effect, if you want it:** the page grows from where you double-clicked. It's off by default, because reading comes first.
 - **Find** with <kbd>Ctrl</kbd>+<kbd>F</kbd>, across the whole document and as you type. Accents and capitals don't matter, and it also finds words split between two lines.
 - **Follow links** with a click, also web addresses that are only written in the text. The corner of the window says where each one goes.
-- **Select and copy** with the mouse, even from one page to the next. Double-click picks a word; triple-click, a line.
+- **Select and copy** with the mouse, even from one page to the next. Double-click picks a word; triple-click, a line. Pasting into Word or an email keeps the font, size, bold, colors and links.
 - **Print** with <kbd>P</kbd>, using the Windows dialog. You can keep reading while it prints.
 - **Long documents:** jump to any page. The file is read in parts instead of being loaded whole.
 - **Any page:** different sizes in the same document, rotated pages and filled-in forms.
@@ -134,14 +134,15 @@ A document with no signature shows nothing. If it has one, Pidi checks it after 
 This is an optional add-on for people who have Costa Rica's digital signature. You choose it when installing; to add or remove it later, run the installer again. You don't need to install [eSign](https://github.com/reiterstahl/esign): its engine is already inside.
 
 1. Press **Sign** in the toolbar.
-2. Choose **card** or **phone** and one of the twelve designs for the visible signature, then drag it into place.
+2. Choose **card** or **phone** and one of the twelve designs for the visible signature, or your own, then drag it into place.
 3. Press **Sign here**. With the card, type your PIN; with the phone, approve the signature in GAUDI.
 
 - **A signed copy is saved.** The original is not touched.
 - **What you need:** for the card, the reader and the Firma Digital software you already use; for the phone, the Central Bank's GAUDI Agent.
 - **Your PIN** goes straight to the card. It isn't saved, and Pidi never retries it on its own.
 - **What is shared:** with the card, the timestamp and the certificate's status are requested online, but the document stays on your computer. With the phone, the copy is handed to the GAUDI Agent, which does the signing.
-- **What it remembers:** your ID number, your name and the last design, only in your Windows user account. Removing the add-on erases them.
+- **Your own handwriting:** draw it with the mouse, a pen or your finger, upload an image, or type it. It is only the picture in the visible signature: what counts is the digital signature, and the name, ID and date always come from it.
+- **What it remembers:** your ID number, your name, the last design and your handwritten signature, if you added one, only in your Windows user account. Removing the add-on erases them.
 - **Password-protected documents:** Pidi doesn't ask for the password again, and the signed copy keeps it. If whoever protected the document doesn't allow changes, it can't be signed.
 - **What it can't do yet:** use the phone to sign a document that has a password or is already signed. The card works for both.
 
@@ -191,7 +192,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Printing | Really prints to a PDF and compares it with the original: invoice, filled-in form, a document with a password, and pages of different sizes and rotations | Pass on Windows Server. Also tried on paper |
 | Flicker | Records every frame on screen while opening: none half drawn | Pass over 54 openings on Windows 11. On Windows Server with no graphics card, about 6 in 100 show one, the same as 0.3.1 |
 | Smooth movement | Measures how often a frame comes out while the wheel turns, at 4K and 240 Hz | Median of 4.2 ms, one for every screen frame |
-| Signing | With a made-up card and a made-up GAUDI: the twelve designs, a wrong PIN, cancelling, signing twice, and documents with a password. Another program, pyHanko, validates the result | Pass on Linux, under Wine and on Windows Server. Also tried with a real card and a real phone |
+| Signing | With a made-up card and a made-up GAUDI: the twelve designs, the handwritten one, a wrong PIN, cancelling, signing twice, and documents with a password. Another program, pyHanko, validates the result | Pass on Linux, under Wine and on Windows Server. Also tried with a real card and a real phone |
 | Installer | Installs, opens a PDF by file type, adds and removes signing, updates while Pidi is open, and uninstalls without leaving traces or touching other readers | Pass under Wine and on Windows Server |
 | The benchmark itself | Recognizes the sample documents at five zoom levels, and rejects a blurry preview or a page without text | Pass |
 | Real Windows | Opens, navigates, zooms, maximizes and closes on Windows 11, at 4K and 150% scaling | Passes |
@@ -255,8 +256,8 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Following links
 - [x] Signing with Costa Rica's digital signature, as an add-on
 - [x] Signing password-protected PDFs
-- [ ] Your own signature design
-- [ ] Copying text with its formatting
+- [x] Your handwritten signature in the visible one
+- [x] Copying text with its formatting
 - [ ] macOS version
 
 ## License

@@ -1,5 +1,6 @@
 //! Pruebas con PDFium de verdad y los PDF de muestras/. Antes: tools/pdfium.sh
 
+use pidi_nucleo::formato::Copiado;
 use pidi_nucleo::texto::Destino;
 use pidi_nucleo::vista::{
     Ajuste, Area, Encuadre, Posicion, Presentacion, Puesto, disponer, encuadrar, faltantes,
@@ -352,18 +353,74 @@ fn copia_de_varias_paginas() {
     let (tx, rx) = mpsc::channel();
     let t = Trabajador::nuevo(pdfium(), move |r| _ = tx.send(r));
     let copia = || loop {
-        if let Respuesta::Copia { texto, .. } = rx.recv_timeout(ESPERA).unwrap() {
-            return texto.unwrap();
+        if let Respuesta::Copia { copiado, .. } = rx.recv_timeout(ESPERA).unwrap() {
+            return copiado.unwrap();
         }
     };
     t.abrir(Apertura::from(muestra("largo.pdf")), pedido(0));
     t.copiar((9, 0)..(11, 13));
-    let s = copia();
+    let Copiado { texto: s, html } = copia();
+    assert!(html.contains(">Página 10 de 800</span></p>") && html.contains(">Página 12 de "));
     assert!(s.starts_with("Página 10 de 800\r\n") && s.ends_with("Página 12 de "), "{s}");
     assert!(s.contains("\r\nPágina 11 de 800\r\n") && !s.contains('\u{2}'));
     t.copiar((0, 0)..(usize::MAX, usize::MAX));
-    let todo = copia();
+    let todo = copia().texto;
     assert!(todo.contains("Página 1 de 800") && todo.contains("Página 800 de 800"));
+}
+
+#[test]
+fn lo_copiado_conserva_su_formato() {
+    let m = motor();
+    let mut d = m.abrir(&muestra("factura.pdf"), None).unwrap();
+    let html = d.escrito(0).unwrap().html(0..usize::MAX);
+    let con =
+        |letra: &str| format!("<span style=\"font-family:'DejaVu Sans',sans-serif;{letra}\">");
+    assert!(
+        html.contains(&(con("font-size:22pt;font-weight:bold") + "FACTURA 000-123</span>")),
+        "{html}"
+    );
+    assert!(html.contains(&(con("font-size:9pt") + "Cliente: Ñandú &amp; Asociados")), "{html}");
+    // Los colores, y los enlaces.
+    let mut d = m.abrir(&muestra("enlaces.pdf"), None).unwrap();
+    let html = d.escrito(0).unwrap().html(0..usize::MAX);
+    assert!(html.contains("<a href=\"https://ejemplo.com/a?b=1&amp;c=%22d%20e%22\">"), "{html}");
+    assert!(
+        html.contains("<a href=\"https://ejemplo.com/escrito\">") && !html.contains("javascript"),
+        "{html}"
+    );
+}
+
+/// El tamaño de la letra puede estar en la letra, en el lugar o repartido entre los dos.
+#[test]
+fn el_tamano_es_el_que_se_ve() {
+    let letras = "BT /F 1 Tf 12 0 0 12 50 700 Tm (uno) Tj ET BT /F 6 Tf 0.8 0 0 rg 0 2 -2 0 300 500 Tm (dos) Tj ET \
+                  q 0.5 0 0 0.5 0 0 cm BT /F 30 Tf 1 g 100 800 Td (tres) Tj ET Q";
+    let ruta = std::env::temp_dir().join(format!("pidi-tamano-{}.pdf", std::process::id()));
+    let mut b = b"%PDF-1.4\n".to_vec();
+    for (i, o) in [
+        "<</Type/Catalog/Pages 2 0 R>>".into(),
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>".into(),
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Contents 4 0 R/Resources<</Font<</F 5 0 R>>>>>>".into(),
+        format!("<</Length {}>>\nstream\n{letras}\nendstream", letras.len()),
+        "<</Type/Font/Subtype/Type1/BaseFont/Times-BoldItalic>>".into(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        b.extend(format!("{} 0 obj\n{o}\nendobj\n", i + 1).bytes());
+    }
+    b.extend(b"trailer\n<</Root 1 0 R/Size 6>>\n%%EOF");
+    std::fs::write(&ruta, b).unwrap();
+    let html = motor().abrir(&ruta, None).unwrap().escrito(0).unwrap().html(0..99);
+    std::fs::remove_file(&ruta).unwrap();
+    let letra = |t: &str| {
+        format!("font-family:'Times New Roman',serif;font-size:{t};font-style:italic")
+            .replace(";font-style", ";font-weight:bold;font-style")
+    };
+    assert!(html.contains(&format!("{}\">uno<", letra("12pt"))), "{html}");
+    assert!(html.contains(&format!("{};color:#cc0000\">", letra("12pt"))), "{html}");
+    // Blanca sobre blanco no se vería: va sin color.
+    assert!(html.contains(&format!("{}\">tres<", letra("15pt"))), "{html}");
 }
 
 #[test]

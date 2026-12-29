@@ -47,6 +47,18 @@ pub struct Rectangulo {
     pub abajo: c_float,
 }
 
+/// `FS_MATRIX`.
+#[repr(C)]
+#[derive(Default)]
+pub struct Matriz {
+    pub a: c_float,
+    pub b: c_float,
+    pub c: c_float,
+    pub d: c_float,
+    pub e: c_float,
+    pub f: c_float,
+}
+
 /// `FPDF_FORMFILLINFO` con todas las funciones en nulo: Pidi muestra los formularios, pero no
 /// ofrece a un documento forma alguna de enviar datos o ejecutar acciones. Los enlaces los abre la
 /// persona, y Pidi revisa antes a dónde llevan.
@@ -87,6 +99,13 @@ pub const ERROR_SEGURIDAD: c_ulong = 5;
 /// Tipos de acción: ir a un lugar del documento, y abrir una dirección.
 pub const ACCION_IR: c_ulong = 1;
 pub const ACCION_DIRECCION: c_ulong = 3;
+/// Cómo es una letra, según el PDF.
+pub const LETRA_PAREJA: c_int = 1;
+pub const LETRA_CON_REMATES: c_int = 1 << 1;
+pub const LETRA_CURSIVA: c_int = 1 << 6;
+pub const LETRA_NEGRITA: c_int = 1 << 18;
+/// El texto que un reconocedor de letras pone detrás de una foto.
+pub const TEXTO_INVISIBLE: c_int = 3;
 pub const DIBUJO_SIGUE: c_int = 1;
 pub const DIBUJO_LISTO: c_int = 2;
 
@@ -136,6 +155,14 @@ funciones! {
     FPDFText_GetUnicode: fn(Puntero, c_int) -> c_uint;
     FPDFText_IsHyphen: fn(Puntero, c_int) -> c_int;
     FPDFText_GetLooseCharBox: fn(Puntero, c_int, *mut Rectangulo) -> c_int;
+    FPDFText_GetTextObject: fn(Puntero, c_int) -> Puntero;
+    FPDFText_GetFontInfo: fn(Puntero, c_int, *mut u8, c_ulong, *mut c_int) -> c_ulong;
+    FPDFText_GetFontSize: fn(Puntero, c_int) -> c_double;
+    FPDFText_GetFontWeight: fn(Puntero, c_int) -> c_int;
+    FPDFText_GetMatrix: fn(Puntero, c_int, *mut Matriz) -> c_int;
+    FPDFText_GetFillColor:
+        fn(Puntero, c_int, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_int;
+    FPDFTextObj_GetTextRenderMode: fn(Puntero) -> c_int;
     FPDFLink_Enumerate: fn(Puntero, *mut c_int, *mut Puntero) -> c_int;
     FPDFLink_GetAnnotRect: fn(Puntero, *mut Rectangulo) -> c_int;
     FPDFLink_GetDest: fn(Puntero, Puntero) -> Puntero;
