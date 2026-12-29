@@ -24,7 +24,7 @@ La [revisión de seguridad al abrir PDF](seguridad-pdf.md) propone cómo aislar 
 
 ## Ventana Win32 directa
 
-Como en Zas: sin framework, para cuidar el arranque. Los botones y el campo son controles de Windows, así que funcionan con lectores de pantalla y teclado. En macOS se usará AppKit con el mismo núcleo.
+Como en Zas: sin framework, para cuidar el arranque. Los botones y el campo son controles de Windows, así que funcionan con lectores de pantalla y teclado. En macOS se usa AppKit con el mismo núcleo: ver [macOS](#macos).
 
 ## Orden de arranque
 
@@ -262,6 +262,23 @@ El agente es un programa del Banco Central que firma archivos. No tiene una mane
 - **Los datos del aviso no se pueden tocar,** y la imagen nunca los tapa. Una imagen no prueba nada; la firma digital sí.
 - **Para escribirla se usan las letras manuscritas que ya trae Windows.** Si no hay ninguna, esa opción queda apagada.
 - **Vive en `%LOCALAPPDATA%\Pidi\Firma`,** y se borra con el complemento.
+
+## macOS
+
+`crates/mac` es una app aparte, con controles de macOS. Lo que decide qué se ve (hojas, zoom, texto elegido, búsqueda, índice, avisos) está en `nucleo/src/lector.rs`, que no conoce ninguna ventana y se prueba en Linux. Pidi para Windows todavía tiene su propia versión de esa parte: pasarla a la común es un cambio sin nada nuevo a la vista, y va aparte.
+
+- **Las hojas van una debajo de la otra de fábrica.** En una Mac se lee deslizando dos dedos. En Windows sigue siendo hoja a hoja. Se cambia con el clic derecho y se recuerda.
+- **Donde macOS tiene una costumbre, manda la costumbre** (Rolando, 29/12/2026), aunque Pidi para Windows haga otra cosa.
+- **Un solo Pidi, con una ventana por documento.** Sigue abierto al cerrar la última, y ⌘Q sale. Un documento que ya está abierto trae su ventana, y soltar un PDF abre otra. Las pestañas dependen del ajuste de macOS. En Windows, en cambio, cada documento es otro proceso.
+- **PDFium atiende a un documento por vez.** Es uno por proceso y no admite varios hilos, así que los documentos hacen fila entre una tarea y la siguiente (`Motor::descansar`). El costo: si un PDF hace caer a PDFium, se cierran todas las ventanas. Para separarlos está el aislamiento, que en macOS sería un proceso aparte por documento.
+- **Los menús son los de siempre,** con «Abrir recientes», «Servicios» y «Ayuda». Los números de «Ver» y ⌥⌘3 para el índice son los de Vista Previa; ⌘M minimiza. El menú del clic derecho es corto y sin teclas. Las letras solas también valen y siguen al idioma, igual que en Windows.
+- **El campo de buscar está siempre a la vista y no se encoge.** El que se vuelve un botón en las ventanas angostas (`NSSearchToolbarItem`) se abre y se cierra a destiempo en macOS 15, y las teclas terminaban en el lugar equivocado.
+- **PDFium va dentro de la app y se carga por su ruta completa.**
+- **El menú Servicios se conecta al abrir el menú de Pidi.** Si macOS lo conoce desde el arranque, lo llena con la primera tecla, por si es un atajo de un servicio: en un equipo de GitHub, Pidi se quedaba quieto tres segundos. A cambio, los atajos propios de los servicios valen recién después de abrir ese menú una vez.
+- **Imprimir lo hace PDFKit,** que es parte de macOS y se carga recién al pedirlo. Antes se revisa que el archivo no haya cambiado.
+- **Las firmas no se comprueban todavía.** La franja avisa que el documento tiene una firma y que Pidi para Mac aún no puede comprobarla. No usa ni verde ni rojo: sería decir algo que no se sabe.
+- **La firma de la app es local.** El modo reforzado queda encendido, con una excepción (`disable-library-validation`) para poder cargar PDFium. Con una firma de Apple, esa excepción se quita. Hasta entonces macOS bloquea la primera apertura, y el LEEME del dmg dice qué hacer.
+- **Sirve desde macOS 13, en Apple Silicon y en Intel:** es lo que pide PDFium. `probar-mac` la usa con teclado y ratón en los equipos de GitHub, a partir del mismo dmg que se reparte.
 
 ## Las versiones se compilan en GitHub
 

@@ -371,15 +371,20 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
     let mut indice: Option<LeyendoIndice> = None;
     let mut recordado = Recordado::default();
     loop {
+        let ocupado =
+            imprimiendo.is_some() || buscando.is_some() || copiando.is_some() || indice.is_some();
+        // Entre una cosa y la siguiente, PDFium queda libre para los otros documentos. La mesa se
+        // suelta antes de volver a la fila: si no, la ventana tendría que esperar para pedir algo.
+        let esperar = || {
+            let p = mesa.pendiente.lock().unwrap();
+            drop(mesa.hay.wait_while(p, |p| !p.fin && !ocupado && p.quieto()).unwrap());
+        };
+        match &motor {
+            Ok(m) => m.descansar(esperar),
+            Err(_) => esperar(),
+        }
         let (abrir, pintar, turno, tarea) = {
             let mut p = mesa.pendiente.lock().unwrap();
-            let ocupado = imprimiendo.is_some()
-                || buscando.is_some()
-                || copiando.is_some()
-                || indice.is_some();
-            while !p.fin && !ocupado && p.quieto() {
-                p = mesa.hay.wait(p).unwrap();
-            }
             if p.fin {
                 return;
             }

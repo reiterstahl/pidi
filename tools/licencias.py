@@ -22,9 +22,9 @@ def se_cumple(expresion):
     return eval(" ".join(p.lower() if p in ("OR", "AND") else p if p in "()" else str(p in ACEPTADAS) for p in partes))
 
 
-def reunir(espacio, programas):
+def reunir(espacio, programas, objetivo="x86_64-pc-windows-gnu"):
     """Los títulos y los textos de lo que llevan esos programas del workspace, sin repetir."""
-    orden = ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", "x86_64-pc-windows-gnu"]
+    orden = ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", objetivo]
     datos = json.loads(subprocess.run(orden, cwd=espacio, check=True, stdout=subprocess.PIPE).stdout)
     paquetes = {p["id"]: p for p in datos["packages"]}
     nodos = {n["id"]: n for n in datos["resolve"]["nodes"]}

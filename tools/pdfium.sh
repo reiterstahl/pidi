@@ -1,25 +1,27 @@
 #!/usr/bin/env bash
 # Baja PDFium a terceros/pdfium/<plataforma>, siempre la misma versión y con la huella comprobada.
-# Uso: tools/pdfium.sh [win-x64] [linux-x64] [mac-arm64]   (sin nada: las dos primeras)
+# Uso: tools/pdfium.sh [win-x64] [linux-x64] [mac-univ]   (sin nada: las dos primeras)
 #
 # Son los binarios sin V8 ni XFA: el JavaScript de un PDF no tiene con qué ejecutarse.
+# También corre en macOS, que trae un bash viejo y no siempre sha256sum, y en Windows, que no tiene shasum.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+sumas() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 VERSION=8230
-declare -A HUELLAS=(
-  [win-x64]=87e9e231c61305fb571cd18e2fa19f9d95a2f3604bd2214a82153da9bfaebdfa
-  [linux-x64]=c6574db9540041abed514ec5ab51a764a281b9c36bee764b81397ac39ead63a8
-  [mac-arm64]=ff40366e606f1e8fc60a1bc263794f386ec6ce0c891f714d87f2e7c38e324110
-)
 (($#)) || set -- win-x64 linux-x64
 for p in "$@"; do
-  huella=${HUELLAS[$p]:?plataforma desconocida: $p}
+  case $p in
+    win-x64) huella=87e9e231c61305fb571cd18e2fa19f9d95a2f3604bd2214a82153da9bfaebdfa ;;
+    linux-x64) huella=c6574db9540041abed514ec5ab51a764a281b9c36bee764b81397ac39ead63a8 ;;
+    mac-univ) huella=e22a14f8bc8e4f735d1884f003d080da5bb61a1af7d23b6a899f9951a6a8dec0 ;;
+    *) echo "plataforma desconocida: $p" >&2; exit 1 ;;
+  esac
   destino=terceros/pdfium/$p
   [[ -f $destino/.huella && $(<"$destino/.huella") == "$huella" ]] && continue
   tgz=$(mktemp)
   curl -sfL -m 300 -o "$tgz" \
     "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F$VERSION/pdfium-$p.tgz"
-  echo "$huella  $tgz" | sha256sum -c --quiet
+  echo "$huella  $tgz" | sumas -c - >/dev/null || { echo "la huella de PDFium para $p no coincide" >&2; exit 1; }
   rm -rf "$destino"; mkdir -p "$destino"
   tar xzf "$tgz" -C "$destino"; rm -f "$tgz"
   echo "$huella" >"$destino/.huella"
