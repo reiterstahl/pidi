@@ -65,6 +65,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 - **Movimiento suave:** la rueda y las flechas deslizan las hojas en lugar de saltar. Se apaga con clic derecho.
 - **Efecto de apertura, si lo querés:** la hoja crece desde donde hiciste doble clic. Viene apagado, porque lo primero es leer.
 - **Buscar** con <kbd>Ctrl</kbd>+<kbd>F</kbd>, en todo el documento y mientras escribís. No importan las tildes ni las mayúsculas, y encuentra también lo que quedó cortado entre dos renglones.
+- **Marcadores:** si el documento trae un índice, un botón lo muestra al lado de la página. Con un clic vas a cada parte, y la que estás leyendo queda resaltada mientras avanzás.
 - **Seguir enlaces** con un clic, también las direcciones web que solo están escritas en el texto. La esquina de la ventana dice a dónde lleva cada uno.
 - **Seleccionar y copiar** con el ratón, incluso de una página a otra. Un doble clic elige la palabra; tres, el renglón. Al pegar en Word o en un correo se conservan la letra, el tamaño, las negritas, los colores y los enlaces.
 - **Imprimir** con <kbd>P</kbd>, con el diálogo de Windows. Mientras sale, podés seguir leyendo.
@@ -99,6 +100,8 @@ El instalador no tiene firma digital, así que SmartScreen puede mostrar una adv
 | Primera / última página | <kbd>Inicio</kbd> / <kbd>Fin</kbd> | |
 | Ir a una página | <kbd>Ctrl</kbd>+<kbd>G</kbd>, número, <kbd>Enter</kbd> | Clic en el número de página |
 | Buscar / resultado siguiente / anterior | <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> / <kbd>Mayús</kbd>+<kbd>F3</kbd> | Botón Buscar |
+| Mostrar o esconder los marcadores, si hay | <kbd>M</kbd> | Botón Marcadores |
+| Moverse por los marcadores / abrir o cerrar una parte / ir | <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>→</kbd> <kbd>←</kbd> / <kbd>Enter</kbd> | Clic en el título o en su flechita |
 | Copiar | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Arrastrar sobre el texto y clic derecho |
 | Seleccionar todo | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Clic derecho |
 | Zoom | <kbd>+</kbd> <kbd>-</kbd> | <kbd>Ctrl</kbd>+rueda |
@@ -184,7 +187,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | Ráfagas | Decenas de cambios seguidos de página y de documento: siempre queda el último | Pasa |
 | Fuentes | Con la lista de fuentes de Windows y sin ella, las páginas salen idénticas, píxel por píxel | Pasa en Wine |
 | Firmas | Dieciséis documentos: válidos, de largo plazo, alterados, falsificados, con agregados, vencidos, anulados y de una autoridad desconocida | Pasa en Windows Server |
-| Documentos hostiles | Páginas de medidas absurdas, cientos de miles de enlaces, miles de páginas con el mismo texto, un archivo que cambia antes de imprimirse: Pidi siempre responde, y abre el siguiente | Pasa |
+| Documentos hostiles | Páginas de medidas absurdas, cientos de miles de enlaces, miles de páginas con el mismo texto, índices que vuelven sobre sí mismos, un archivo que cambia antes de imprimirse: Pidi siempre responde, y abre el siguiente | Pasa |
 | Cambios disfrazados | Más de veinte maneras de cambiar un documento firmado y hacerlo pasar por un sello: ninguna sale en verde | Pasa |
 | Consulta en línea | Con un emisor de prueba en la misma computadora: vigente, anulado, lento y sin respuesta. A una autoridad desconocida no se le pide nada | Pasa en Windows Server. Falta comprobar que se actualice la lista de autoridades |
 | Como una persona, en Wine | Abre rutas con espacios y Unicode, navega, amplía, busca, selecciona y copia, escribe contraseñas, se recupera de errores, cambia la presentación, arrastra y se usa solo con el teclado | Pasa |
@@ -252,6 +255,7 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 - [x] Interfaz en inglés
 - [x] Lector predeterminado
 - [x] Seguir enlaces
+- [x] Marcadores
 - [x] Firmar con la firma digital de Costa Rica, como complemento
 - [x] Firmar los PDF con contraseña
 - [x] Tu firma de puño y letra en el aviso

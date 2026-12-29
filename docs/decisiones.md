@@ -149,6 +149,19 @@ En memoria hay un documento, hasta seis páginas interpretadas y los pedazos dib
 - **Llegan junto con el texto de las hojas que se ven,** así que no demoran la primera página ni la búsqueda.
 - **Un enlace se puede elegir y copiar como cualquier texto:** se sigue al soltar el botón, si el ratón no se movió.
 
+## Marcadores
+
+- **Solo aparecen si el documento los trae.** En los demás no hay botón, ni renglón en el menú, ni la tecla M hace nada.
+- **No demoran la primera página.** Al abrir se mira solo si hay un primer marcador, porque el panel le quita ancho a la página y hay que saberlo antes de dibujarla. El índice se lee después, de a tramos de 4 ms, con las páginas y el texto primero.
+- **Viene cerrado,** y Pidi recuerda si se lo dejó abierto. Si estaba abierto, la página ya sale en su lugar definitivo.
+- **No se confía en el índice.** Puede volver sobre sí mismo, no terminar nunca o apuntar a cualquier lado: se leen 10 000 marcadores como mucho, cada uno una sola vez, y a los títulos se les quitan los signos que no se ven.
+- **Un marcador solo lleva a una página del mismo documento.** Los que abrirían una dirección, un archivo o un programa se ven más suaves y no hacen nada.
+- **La lista es la común de Windows,** dibujada por Pidi. Así la entienden los lectores de pantalla, y se maneja con las teclas de siempre.
+- **La parte que se lee es la que está a un cuarto de la altura,** no la del medio: es donde queda un título al ir a él. Después de elegir un marcador, ese queda resaltado hasta que la página se mueva, aunque esté al final de la hoja y no pueda llegar arriba.
+- **Si la parte está dentro de un capítulo cerrado,** se resalta el capítulo: el panel no abre ni cierra nada por su cuenta. Tampoco se desplaza solo mientras tiene el ratón encima o el teclado.
+- **Un título largo ocupa dos renglones** y termina en puntos suspensivos. No hay desplazamiento hacia los costados.
+- **Lo que no toca Windows está en `nucleo/src/indice.rs`,** para que la versión de macOS use lo mismo.
+
 ## Contraseñas
 
 - Se piden en la misma ventana, en el lugar de la página.

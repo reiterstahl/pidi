@@ -65,6 +65,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 - **Smooth movement:** the wheel and the arrow keys glide through pages instead of jumping. Right-click to turn it off.
 - **Opening effect, if you want it:** the page grows from where you double-clicked. It's off by default, because reading comes first.
 - **Find** with <kbd>Ctrl</kbd>+<kbd>F</kbd>, across the whole document and as you type. Accents and capitals don't matter, and it also finds words split between two lines.
+- **Bookmarks:** if the document has a table of contents, a button shows it beside the page. Click a section to go there; the one you are reading stays highlighted as you move.
 - **Follow links** with a click, also web addresses that are only written in the text. The corner of the window says where each one goes.
 - **Select and copy** with the mouse, even from one page to the next. Double-click picks a word; triple-click, a line. Pasting into Word or an email keeps the font, size, bold, colors and links.
 - **Print** with <kbd>P</kbd>, using the Windows dialog. You can keep reading while it prints.
@@ -99,6 +100,8 @@ The installer is not code-signed, so SmartScreen may show a warning: "More info"
 | First / last page | <kbd>Home</kbd> / <kbd>End</kbd> | |
 | Go to a page | <kbd>Ctrl</kbd>+<kbd>G</kbd>, number, <kbd>Enter</kbd> | Click the page number |
 | Find / next result / previous | <kbd>Ctrl</kbd>+<kbd>F</kbd> / <kbd>F3</kbd> / <kbd>Shift</kbd>+<kbd>F3</kbd> | Find button |
+| Show or hide bookmarks, if there are any | <kbd>M</kbd> | Bookmarks button |
+| Move through the bookmarks / open or close a section / go there | <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>→</kbd> <kbd>←</kbd> / <kbd>Enter</kbd> | Click the title or its arrow |
 | Copy | <kbd>Ctrl</kbd>+<kbd>C</kbd> | Drag over the text and right-click |
 | Select all | <kbd>Ctrl</kbd>+<kbd>A</kbd> | Right-click |
 | Zoom | <kbd>+</kbd> <kbd>-</kbd> | <kbd>Ctrl</kbd>+wheel |
@@ -184,7 +187,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | Bursts | Dozens of page and document changes in a row: the last one always wins | Pass |
 | Fonts | With and without the Windows font list, pages come out identical, pixel by pixel | Pass under Wine |
 | Signatures | Sixteen documents: valid, long-term, altered, forged, with additions, expired, revoked, and from an unknown authority | Pass on Windows Server |
-| Hostile documents | Absurd page sizes, hundreds of thousands of links, thousands of pages sharing the same text, a file that changes before printing: Pidi always answers, and opens the next one | Pass |
+| Hostile documents | Absurd page sizes, hundreds of thousands of links, thousands of pages sharing the same text, bookmarks that loop back on themselves, a file that changes before printing: Pidi always answers, and opens the next one | Pass |
 | Disguised changes | More than twenty ways to change a signed document and pass it off as a timestamp: none turns green | Pass |
 | Online check | With a test issuer on the same computer: valid, revoked, slow and not answering. Nothing is requested from an unknown authority | Pass on Windows Server. Updating the list of authorities still has to be tested |
 | Like a person, under Wine | Opens paths with spaces and Unicode, navigates, zooms, searches, selects and copies, types passwords, recovers from errors, changes the page layout, drags, uses only the keyboard | Pass |
@@ -254,6 +257,7 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Interface in English
 - [x] Default reader
 - [x] Following links
+- [x] Bookmarks
 - [x] Signing with Costa Rica's digital signature, as an add-on
 - [x] Signing password-protected PDFs
 - [x] Your handwritten signature in the visible one
