@@ -1,6 +1,6 @@
 //! Donde se ven las hojas. Las compone la tarjeta gráfica: moverse es solo cambiarlas de lugar.
 
-use crate::app::{self, con, ver};
+use crate::app::{self, Id, con, ver};
 use crate::{imagen, menu, tema};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -34,6 +34,7 @@ struct Puesta {
 }
 
 pub struct Partes {
+    id: Id,
     raiz: Retained<CALayer>,
     puestas: RefCell<HashMap<usize, Puesta>>,
     marcas: RefCell<Vec<Retained<CALayer>>>,
@@ -69,14 +70,14 @@ define_class!(
             v.apretado.set(e.locationInWindow());
             let mayus = e.modifierFlags().contains(NSEventModifierFlags::Shift);
             let clics = e.clickCount();
-            let enlace = ver(|l| l.enlace_en(x, y).cloned()).flatten();
+            let enlace = ver(self.ivars().id, |l| l.enlace_en(x, y).cloned()).flatten();
             v.enlace.replace(enlace.filter(|_| clics == 1 && !mayus));
             let unidad = match clics {
                 ..=1 => Unidad::Letra,
                 2 => Unidad::Palabra,
                 _ => Unidad::Renglon,
             };
-            let elige = con(|l| {
+            let elige = con(self.ivars().id, |l| {
                 l.frenar();
                 let texto = l.sobre_texto(x, y) || mayus && l.hay_seleccion();
                 if !texto {
@@ -84,7 +85,7 @@ define_class!(
                 }
                 texto && l.empezar_seleccion(x, y, unidad, mayus)
             });
-            let se_mueve = ver(|l| l.se_mueve()) == Some(true);
+            let se_mueve = ver(self.ivars().id, |l| l.se_mueve()) == Some(true);
             v.arrastre.replace(match elige {
                 Some(true) => Some(Arrastre::Texto),
                 _ if se_mueve => Some(Arrastre::Hoja(e.locationInWindow())),
@@ -109,9 +110,9 @@ define_class!(
                 }
                 Some(Arrastre::Texto) => {
                     let (x, y) = self.punto(e);
-                    if con(|l| l.perseguir(x, y)) == Some(true) {
+                    if con(self.ivars().id, |l| l.perseguir(x, y)) == Some(true) {
                         v.afuera.set(Some((x, y)));
-                        app::andar();
+                        app::andar(v.id);
                     } else {
                         v.afuera.set(None);
                     }
@@ -126,8 +127,8 @@ define_class!(
             v.arrastre.take();
             v.afuera.set(None);
             if let Some(d) = v.enlace.take() {
-                con(|l| l.soltar_seleccion());
-                app::seguir(&d);
+                con(self.ivars().id, |l| l.soltar_seleccion());
+                app::seguir(v.id, &d);
             }
             self.apuntar(e);
         }
@@ -145,12 +146,12 @@ define_class!(
 
         #[unsafe(method(mouseExited:))]
         fn irse(&self, _: &NSEvent) {
-            app::partes(|p| p.contenido.decir_destino(None));
+            app::partes(self.ivars().id, |p| p.contenido.decir_destino(None));
         }
 
         #[unsafe(method_id(menuForEvent:))]
         fn menu(&self, _: &NSEvent) -> Option<Retained<NSMenu>> {
-            Some(menu::del_clic(self.mtm()))
+            Some(menu::del_clic(self.ivars().id, self.mtm()))
         }
 
         #[unsafe(method(scrollWheel:))]
@@ -171,7 +172,7 @@ define_class!(
             let inercia = !e.momentumPhase().is_empty();
             let (x, y) = self.enteros(dx, dy);
             if (x, y) != (0, 0) {
-                con(|l| l.rodar(x, y, inercia));
+                con(self.ivars().id, |l| l.rodar(x, y, inercia));
                 self.apuntar(e);
             }
         }
@@ -185,8 +186,8 @@ define_class!(
         /// Doble toque con dos dedos: a todo el ancho, y de vuelta a la hoja entera.
         #[unsafe(method(smartMagnifyWithEvent:))]
         fn doble_toque(&self, _: &NSEvent) {
-            let ancho = ver(|l| l.estado().al_ancho) == Some(true);
-            con(|l| l.hacer(if ancho { Paso::Pagina } else { Paso::Ancho }));
+            let ancho = ver(self.ivars().id, |l| l.estado().al_ancho) == Some(true);
+            con(self.ivars().id, |l| l.hacer(if ancho { Paso::Pagina } else { Paso::Ancho }));
         }
 
         /// Un gesto de tres dedos.
@@ -194,17 +195,18 @@ define_class!(
         fn pasar_de_hoja(&self, e: &NSEvent) {
             let hacia = if e.deltaX() > 0.0 { Paso::Anterior } else { Paso::Siguiente };
             if e.deltaX() != 0.0 {
-                con(|l| l.hacer(hacia));
+                con(self.ivars().id, |l| l.hacer(hacia));
             }
         }
     }
 );
 
 impl Hoja {
-    pub fn nueva(hilo: MainThreadMarker) -> Retained<Self> {
+    pub fn nueva(id: Id, hilo: MainThreadMarker) -> Retained<Self> {
         let raiz = CALayer::layer();
         raiz.setMasksToBounds(true);
         let este = Self::alloc(hilo).set_ivars(Partes {
+            id,
             raiz: raiz.clone(),
             puestas: RefCell::default(),
             marcas: RefCell::default(),
@@ -265,24 +267,26 @@ impl Hoja {
 
     fn mover(&self, dx: f64, dy: f64) {
         let (x, y) = self.enteros(dx, dy);
-        con(|l| l.mover(x, y));
+        con(self.ivars().id, |l| l.mover(x, y));
     }
 
     fn acercar(&self, factor: f64, e: &NSEvent) {
         let (x, y) = self.punto(e);
-        con(|l| l.acercar(factor as f32, (x as f32, y as f32)));
+        con(self.ivars().id, |l| l.acercar(factor as f32, (x as f32, y as f32)));
     }
 
     /// Un paso más de lo que se está eligiendo fuera de la página. Devuelve si hay que seguir.
     pub fn perseguir(&self) -> bool {
         let Some((x, y)) = self.ivars().afuera.get() else { return false };
-        con(|l| l.perseguir(x, y)) == Some(true)
+        con(self.ivars().id, |l| l.perseguir(x, y)) == Some(true)
     }
 
     /// Pone el cursor que corresponde, y dice a dónde lleva lo que hay debajo.
     fn apuntar(&self, e: &NSEvent) {
         let (x, y) = self.punto(e);
-        let hay = ver(|l| (l.enlace_en(x, y).cloned(), l.sobre_texto(x, y), l.se_mueve()));
+        let hay = ver(self.ivars().id, |l| {
+            (l.enlace_en(x, y).cloned(), l.sobre_texto(x, y), l.se_mueve())
+        });
         let Some((enlace, texto, se_mueve)) = hay else { return };
         match (&enlace, texto, se_mueve) {
             (Some(_), ..) => NSCursor::pointingHandCursor(),
@@ -291,7 +295,7 @@ impl Hoja {
             _ => NSCursor::arrowCursor(),
         }
         .set();
-        app::partes(|p| p.contenido.decir_destino(enlace.as_ref()));
+        app::partes(self.ivars().id, |p| p.contenido.decir_destino(enlace.as_ref()));
     }
 
     /// Lleva a las capas lo que dice el lector.
@@ -308,7 +312,7 @@ impl Hoja {
         CATransaction::begin();
         // Sin esto, macOS anima cada cambio de lugar.
         CATransaction::setDisableActions(true);
-        ver(|l| {
+        ver(self.ivars().id, |l| {
             let hojas = l.por_pintar();
             puestas.retain(|pagina, p| {
                 let sigue = hojas.iter().any(|h| h.pagina == *pagina);

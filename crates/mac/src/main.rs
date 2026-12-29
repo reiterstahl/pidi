@@ -1,7 +1,8 @@
 //! Pidi para Mac.
 //!
 //! macOS no pasa el documento como argumento: abre el programa y después le manda un mensaje. La
-//! ventana aparece cuando ya hay algo que mostrar.
+//! ventana aparece cuando ya hay algo que mostrar. Hay un solo Pidi, con una ventana por documento, y
+//! sigue abierto cuando se cierra la última.
 //!
 //! `-PidiIdioma es|en` reemplaza al idioma del sistema. Va con un solo guion porque AppKit intenta
 //! abrir como documento cualquier otro argumento.
@@ -32,6 +33,8 @@ mod preferencias;
 mod tema;
 #[cfg(target_os = "macos")]
 mod textos;
+#[cfg(target_os = "macos")]
+mod ventana;
 
 #[cfg(target_os = "macos")]
 fn main() {

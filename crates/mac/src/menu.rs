@@ -1,9 +1,10 @@
 //! El menú del clic derecho y la barra de menú.
 
-use crate::app::ver;
+use crate::app::{self, Id, ver};
+use crate::delegado::Delegado;
 use crate::textos::{self, sin_atajo};
 use objc2::rc::Retained;
-use objc2::runtime::Sel;
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::*;
 use objc2_foundation::*;
@@ -38,7 +39,8 @@ pub fn etiqueta(p: Paso) -> isize {
 const NADA: NSEventModifierFlags = NSEventModifierFlags::empty();
 const CMD: NSEventModifierFlags = NSEventModifierFlags::Command;
 
-/// Sin destinatario fijo: macOS se lo ofrece a quien tenga el teclado y, al final, al delegado.
+/// Sin destinatario fijo: macOS se lo ofrece a quien tenga el teclado, a la ventana y, al final, a la
+/// aplicación.
 fn renglon(
     m: &NSMenu,
     texto: &str,
@@ -67,66 +69,95 @@ fn separar(m: &NSMenu) {
     m.addItem(&NSMenuItem::separatorItem(m.mtm()));
 }
 
-fn version() -> String {
-    format!("Pidi {} · {}", env!("CARGO_PKG_VERSION"), textos::ver_si_hay_nueva())
-}
-
 fn paso(m: &NSMenu, texto: &str, p: Paso, tecla: &str, con: NSEventModifierFlags) {
     renglon(m, texto, sel!(pidiPaso:), tecla, con).setTag(etiqueta(p));
 }
 
-/// Cómo se ven las hojas. Las marcas las pone el delegado al mostrarlo.
-fn presentaciones(m: &NSMenu) {
+/// Cómo se ven las hojas. Las marcas las pone la ventana al mostrarlo. Los números son los de Vista
+/// Previa.
+fn presentaciones(m: &NSMenu, con_teclas: bool) {
+    const NUMEROS: [&str; 4] = ["2", "1", "", "3"];
     for (i, texto) in textos::presentaciones().into_iter().enumerate() {
-        renglon(m, texto, sel!(pidiPresentar:), "", NADA).setTag(i as isize);
+        let tecla = if con_teclas { NUMEROS[i] } else { "" };
+        renglon(m, texto, sel!(pidiPresentar:), tecla, CMD).setTag(i as isize);
     }
-    separar(m);
-    renglon(m, textos::menu_suave(), sel!(pidiSuave:), "", NADA);
 }
 
-pub fn del_clic(hilo: MainThreadMarker) -> Retained<NSMenu> {
+/// Corto y sin teclas, como se acostumbra en macOS: lo demás está en la barra de menús.
+pub fn del_clic(id: Id, hilo: MainThreadMarker) -> Retained<NSMenu> {
     let m = nuevo(hilo, "Pidi");
-    let letra = |l: u8| (l as char).to_lowercase().to_string();
-    let letras = textos::letras();
-    renglon(&m, sin_atajo(textos::menu_abrir()), sel!(pidiAbrir:), "o", CMD);
-    renglon(&m, sin_atajo(textos::menu_imprimir()), sel!(pidiImprimir:), "p", NADA);
-    let buscar = letra(letras.buscar);
-    renglon(&m, sin_atajo(textos::menu_buscar()), sel!(pidiBuscar:), &buscar, NADA);
-    if ver(|l| l.estado().indice.is_some()) == Some(true) {
-        let marcadores = letra(letras.marcadores);
-        let texto = sin_atajo(textos::menu_marcadores());
-        renglon(&m, texto, sel!(pidiMarcadores:), &marcadores, NADA);
+    renglon(&m, sin_atajo(textos::menu_copiar()), sel!(copy:), "", NADA);
+    renglon(&m, sin_atajo(textos::menu_todo()), sel!(selectAll:), "", NADA);
+    separar(&m);
+    presentaciones(&m, false);
+    separar(&m);
+    if ver(id, |l| l.estado().indice.is_some()) == Some(true) {
+        renglon(&m, sin_atajo(textos::menu_marcadores()), sel!(pidiMarcadores:), "", NADA);
     }
-    separar(&m);
-    renglon(&m, sin_atajo(textos::menu_copiar()), sel!(copy:), "c", CMD);
-    renglon(&m, sin_atajo(textos::menu_todo()), sel!(selectAll:), "a", CMD);
-    separar(&m);
-    presentaciones(&m);
-    separar(&m);
-    renglon(&m, sin_atajo(textos::menu_cerrar()), sel!(performClose:), "w", CMD);
-    separar(&m);
-    renglon(&m, &version(), sel!(pidiVersion:), "", NADA);
+    renglon(&m, sin_atajo(textos::menu_buscar()), sel!(pidiBuscar:), "", NADA);
+    renglon(&m, sin_atajo(textos::menu_imprimir()), sel!(pidiImprimir:), "", NADA);
+    // Para la ventana del clic, aunque la activa sea otra.
+    app::partes(id, |p| {
+        for r in m.itemArray().iter() {
+            let del_texto = [Some(sel!(copy:)), Some(sel!(selectAll:))].contains(&r.action());
+            let a: &AnyObject = if del_texto { &p.contenido } else { &p.mando };
+            if r.action().is_some() {
+                unsafe { r.setTarget(Some(a)) };
+            }
+        }
+    });
     m
 }
 
+/// Los últimos documentos. La lista la lleva macOS, que también la muestra en el Dock.
+pub fn llenar_recientes(m: &NSMenu) {
+    m.removeAllItems();
+    let quien = NSDocumentController::sharedDocumentController(m.mtm());
+    let urls = quien.recentDocumentURLs();
+    for u in urls.iter() {
+        let nombre = u.lastPathComponent().map(|n| n.to_string()).unwrap_or_default();
+        let r = renglon(m, &nombre, sel!(pidiReciente:), "", NADA);
+        unsafe { r.setRepresentedObject(Some(&u)) };
+        if let Some(ruta) = u.path() {
+            r.setToolTip(Some(&ruta));
+        }
+    }
+    if !urls.is_empty() {
+        separar(m);
+    }
+    let r = renglon(m, textos::borrar_recientes(), sel!(clearRecentDocuments:), "", NADA);
+    unsafe { r.setTarget(Some(&quien)) };
+}
+
 /// La barra de arriba. Sin ella no funcionan ⌘Q, ⌘C ni ⌘V.
-pub fn poner_barra(app: &NSApplication) {
-    let hilo = app.mtm();
+pub fn poner_barra(delegado: &Delegado) {
+    let hilo = delegado.mtm();
+    let app = NSApplication::sharedApplication(hilo);
     let (mayus, opcion) = (CMD | NSEventModifierFlags::Shift, CMD | NSEventModifierFlags::Option);
     let b = textos::botones();
     let barra = nuevo(hilo, "");
 
     let m = nuevo(hilo, "Pidi");
-    renglon(&m, &version(), sel!(pidiVersion:), "", NADA);
+    renglon(&m, textos::acerca(), sel!(orderFrontStandardAboutPanel:), "", NADA);
+    renglon(&m, textos::ver_si_hay_nueva(), sel!(pidiVersion:), "", NADA);
+    separar(&m);
+    let servicios = nuevo(hilo, textos::servicios());
+    colgar(&m, &servicios);
+    app.setServicesMenu(Some(&servicios));
     separar(&m);
     renglon(&m, textos::ocultar(), sel!(hide:), "h", CMD);
     renglon(&m, textos::ocultar_los_demas(), sel!(hideOtherApplications:), "h", opcion);
+    renglon(&m, textos::mostrar_todo(), sel!(unhideAllApplications:), "", NADA);
     separar(&m);
     renglon(&m, textos::salir(), sel!(terminate:), "q", CMD);
     colgar(&barra, &m);
 
     let m = nuevo(hilo, textos::archivo());
     renglon(&m, sin_atajo(textos::menu_abrir()), sel!(pidiAbrir:), "o", CMD);
+    let recientes = nuevo(hilo, textos::recientes());
+    recientes.setDelegate(Some(ProtocolObject::from_ref(delegado)));
+    colgar(&m, &recientes);
+    separar(&m);
     renglon(&m, sin_atajo(textos::menu_cerrar()), sel!(performClose:), "w", CMD);
     separar(&m);
     renglon(&m, sin_atajo(textos::menu_imprimir()), sel!(pidiImprimir:), "p", CMD);
@@ -147,17 +178,17 @@ pub fn poner_barra(app: &NSApplication) {
     colgar(&barra, &m);
 
     let m = nuevo(hilo, textos::ver());
-    // ⌘M es minimizar en todos los programas: los marcadores llevan además la tecla Opción.
-    let letra = (textos::letras().marcadores as char).to_lowercase().to_string();
-    renglon(&m, sin_atajo(textos::menu_marcadores()), sel!(pidiMarcadores:), &letra, opcion);
+    presentaciones(&m, true);
+    renglon(&m, textos::menu_suave(), sel!(pidiSuave:), "", NADA);
     separar(&m);
-    presentaciones(&m);
+    // ⌘M es minimizar en todos los programas. Estas teclas son las de Vista Previa.
+    renglon(&m, sin_atajo(textos::menu_marcadores()), sel!(pidiMarcadores:), "3", opcion);
     separar(&m);
+    paso(&m, textos::tamano_real(), Paso::TamanoReal, "0", CMD);
+    paso(&m, b.pagina.0, Paso::Pagina, "9", CMD);
+    paso(&m, b.ancho.0, Paso::Ancho, "", NADA);
     paso(&m, b.acercar, Paso::Acercar, "+", CMD);
     paso(&m, b.alejar, Paso::Alejar, "-", CMD);
-    paso(&m, textos::tamano_real(), Paso::TamanoReal, "0", CMD);
-    paso(&m, b.ancho.0, Paso::Ancho, "8", CMD);
-    paso(&m, b.pagina.0, Paso::Pagina, "9", CMD);
     separar(&m);
     let completa = CMD | NSEventModifierFlags::Control;
     renglon(&m, textos::pantalla_completa(), sel!(toggleFullScreen:), "f", completa);
@@ -174,8 +205,16 @@ pub fn poner_barra(app: &NSApplication) {
 
     let m = nuevo(hilo, textos::ventana());
     renglon(&m, textos::minimizar(), sel!(performMiniaturize:), "m", CMD);
+    renglon(&m, "Zoom", sel!(performZoom:), "", NADA);
+    separar(&m);
+    renglon(&m, textos::todo_al_frente(), sel!(arrangeInFront:), "", NADA);
     colgar(&barra, &m);
     app.setWindowsMenu(Some(&m));
+
+    let m = nuevo(hilo, textos::ayuda());
+    renglon(&m, textos::la_web(), sel!(pidiWeb:), "", NADA);
+    colgar(&barra, &m);
+    app.setHelpMenu(Some(&m));
 
     app.setMainMenu(Some(&barra));
 }

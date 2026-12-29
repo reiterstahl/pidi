@@ -44,6 +44,7 @@ mod mac {
     const F: u16 = 3;
     const C: u16 = 8;
     const B: u16 = 11;
+    const Q: u16 = 12;
     const W: u16 = 13;
     const UNO: u16 = 18;
     const DOS: u16 = 19;
@@ -173,7 +174,11 @@ mod mac {
             self.ver("⌘ y rueda: más lejos", |b| b.mide(al_ancho.ancho))?;
             println!("  al abrir medía {:.0} puntos", ancho.ancho);
             self.con_cmd(W);
-            self.cerrada("⌘W: se cierra")
+            self.quedan("⌘W: se cierra la ventana y Pidi sigue", 0, 1)?;
+            self.lanzar(None)?;
+            self.quedan("abrirlo otra vez: la bienvenida", 1, 1)?;
+            self.con_cmd(Q);
+            self.quedan("⌘Q: sale", 0, 0)
         }
 
         fn texto(&mut self) -> Nada {
@@ -326,7 +331,7 @@ mod mac {
             // Cada menú de arriba, para mirarlo.
             self.clic((85.0, 12.0));
             std::thread::sleep(Duration::from_millis(500));
-            for que in ["Pidi", "Archivo", "Edición", "Ver", "Ir", "Ventana"] {
+            for que in ["Pidi", "Archivo", "Edición", "Ver", "Ir", "Ventana", "Ayuda"] {
                 self.capturar(&format!("menú {que}"));
                 self.tecla(DERECHA);
                 std::thread::sleep(Duration::from_millis(250));
@@ -385,13 +390,17 @@ mod mac {
             }
             self.ver("abajo: se corre", |v| v.y < b.y - 20.0 || !v.hay())?;
             self.abrir("factura.pdf")?;
-            let inicio = Instant::now();
-            while self.procesos() < 2 && inicio.elapsed() < Duration::from_secs(8) {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            std::thread::sleep(Duration::from_millis(1500));
-            let n = self.procesos();
-            self.anotar("otro documento: otro Pidi", n == 2, &format!("{n} abiertos"));
+            self.quedan("otro documento: otra ventana", 2, 1)?;
+            self.ver("se ve la factura", |b| b.hay())?;
+            self.abrir("largo.pdf")?;
+            std::thread::sleep(Duration::from_millis(800));
+            self.quedan("el que ya estaba: la misma ventana", 2, 1)?;
+            self.tecla(FIN);
+            self.ver("las teclas van a la que está adelante", |b| !b.hay())?;
+            self.con_cmd(W);
+            self.quedan("⌘W: queda la otra", 1, 1)?;
+            self.tecla(UNO);
+            self.ver("y sigue andando", |b| b.mide(200.0))?;
             Ok(())
         }
 
@@ -413,6 +422,23 @@ mod mac {
                 medidas.sort();
                 println!("  {cual}: {} ms ({medidas:?})", medidas[2]);
             }
+            // Lo más común en una Mac: Pidi ya estaba abierto.
+            self.con_cmd(W);
+            let mut medidas = vec![];
+            for _ in 0..5 {
+                std::thread::sleep(Duration::from_millis(700));
+                let inicio = Instant::now();
+                self.abrir("factura.pdf")?;
+                while !self.bloque()?.hay() {
+                    if inicio.elapsed() > Duration::from_secs(8) {
+                        return Err("factura.pdf no apareció con Pidi abierto".into());
+                    }
+                }
+                medidas.push(inicio.elapsed().as_millis());
+                self.con_cmd(W);
+            }
+            medidas.sort();
+            println!("  factura.pdf con Pidi ya abierto: {} ms ({medidas:?})", medidas[2]);
             Ok(())
         }
 
@@ -464,13 +490,24 @@ mod mac {
             self.anotar("corre la parte para Intel", si, linea.trim());
         }
 
-        fn cerrada(&mut self, que: &str) -> Nada {
+        /// Espera a que Pidi tenga esas ventanas y esos procesos.
+        fn quedan(&mut self, que: &str, ventanas: usize, procesos: usize) -> Nada {
             let inicio = Instant::now();
-            while self.procesos() > 0 && inicio.elapsed() < Duration::from_secs(6) {
+            loop {
+                let hay = (self.documentos()?, self.procesos());
+                let bien = hay == (ventanas, procesos);
+                if bien || inicio.elapsed() > Duration::from_secs(8) {
+                    std::thread::sleep(Duration::from_millis(500));
+                    self.anotar(que, bien, &format!("{} ventanas, {} procesos", hay.0, hay.1));
+                    return Ok(());
+                }
                 std::thread::sleep(Duration::from_millis(100));
             }
-            self.anotar(que, self.procesos() == 0, "");
-            Ok(())
+        }
+
+        /// Las ventanas grandes: no cuentan los avisos ni las ayudas.
+        fn documentos(&self) -> Result<usize, String> {
+            Ok(self.ventanas()?.iter().filter(|v| v.size.height > 200.0).count())
         }
 
         fn pegado(&mut self, que: &str, sirve: impl Fn(&str) -> bool) {

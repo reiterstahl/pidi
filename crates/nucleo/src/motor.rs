@@ -10,15 +10,57 @@ use crate::pdfium::*;
 use crate::texto::{Caja, Destino, Enlace, Letra, Texto, signo};
 use crate::tiempos::{marcar, marcar_en};
 use crate::vista::{Pieza, Puesto, medida};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CString, c_char, c_double, c_float, c_int, c_ulong, c_void};
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-/// PDFium guarda su estado en variables globales: hay uno por proceso.
-static UNICO: Mutex<()> = Mutex::new(());
+/// PDFium guarda su estado en variables globales: hay uno por proceso, y lo usa un hilo a la vez. Los
+/// demás hacen fila, y entran en el orden en que llegaron: el candado común puede darle siempre el
+/// paso al mismo.
+static FILA: Fila =
+    Fila { quienes: Mutex::new(Quienes { proximo: 0, pasa: 0, motores: 0 }), hay: Condvar::new() };
+
+struct Fila {
+    quienes: Mutex<Quienes>,
+    hay: Condvar,
+}
+
+struct Quienes {
+    /// El número del que llegue ahora, y el del que está usando PDFium.
+    proximo: u64,
+    pasa: u64,
+    /// Cuántos lo tienen cargado.
+    motores: usize,
+}
+
+/// Mientras exista, PDFium es de este hilo.
+struct Pase(std::marker::PhantomData<*const ()>);
+
+impl Pase {
+    fn mirar() -> MutexGuard<'static, Quienes> {
+        FILA.quienes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn tomar() -> Self {
+        let mut q = Self::mirar();
+        let numero = q.proximo;
+        q.proximo += 1;
+        let q = FILA.hay.wait_while(q, |q| q.pasa != numero);
+        drop(q.unwrap_or_else(PoisonError::into_inner));
+        Self(std::marker::PhantomData)
+    }
+}
+
+impl Drop for Pase {
+    fn drop(&mut self) {
+        Self::mirar().pasa += 1;
+        FILA.hay.notify_all();
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fallo {
@@ -51,32 +93,58 @@ pub struct Mapa {
 
 struct Biblioteca {
     api: Api,
-    _unico: MutexGuard<'static, ()>,
+    /// Vacío solo durante `Motor::descansar`.
+    pase: RefCell<Option<Pase>>,
 }
 
 impl Drop for Biblioteca {
     fn drop(&mut self) {
-        // SAFETY: cada documento tiene una referencia, así que ya no queda ninguno.
-        unsafe { (self.api.FPDF_DestroyLibrary)() }
+        let quedan = {
+            let mut q = Pase::mirar();
+            q.motores -= 1;
+            q.motores
+        };
+        if quedan == 0 {
+            // SAFETY: cada documento tiene una referencia a su motor, así que ya no queda ninguno. El
+            // pase se suelta después: nadie puede estar empezando a usarlo.
+            unsafe { (self.api.FPDF_DestroyLibrary)() }
+        }
     }
 }
 
 pub struct Motor(Rc<Biblioteca>);
 
 impl Motor {
+    /// Espera a que ningún otro hilo esté usando PDFium. Desde acá es de este, salvo que descanse.
     pub fn cargar(ruta: &Path) -> Result<Self, Fallo> {
-        let unico = UNICO.lock().unwrap_or_else(PoisonError::into_inner);
+        let pase = Pase::tomar();
         let api = Api::cargar(ruta).map_err(Fallo::Motor)?;
         marcar("motor_en_memoria");
-        let c = Configuracion {
-            version: 2,
-            fuentes: std::ptr::null(),
-            isolate: std::ptr::null_mut(),
-            ranura_v8: 0,
+        let primero = {
+            let mut q = Pase::mirar();
+            q.motores += 1;
+            q.motores == 1
         };
-        unsafe { (api.FPDF_InitLibraryWithConfig)(&c) };
-        fuentes::evitar_lista(&api);
-        Ok(Self(Rc::new(Biblioteca { api, _unico: unico })))
+        if primero {
+            let c = Configuracion {
+                version: 2,
+                fuentes: std::ptr::null(),
+                isolate: std::ptr::null_mut(),
+                ranura_v8: 0,
+            };
+            unsafe { (api.FPDF_InitLibraryWithConfig)(&c) };
+            fuentes::evitar_lista(&api);
+        }
+        Ok(Self(Rc::new(Biblioteca { api, pase: RefCell::new(Some(pase)) })))
+    }
+
+    /// Deja que otros usen PDFium mientras se hace otra cosa, y vuelve a la fila. Ahí adentro no se
+    /// puede tocar ningún documento: por eso el trabajo se recibe entero y no puede fallar a medias.
+    pub(crate) fn descansar<R>(&self, mientras: impl FnOnce() -> R) -> R {
+        drop(self.0.pase.take());
+        let r = mientras();
+        self.0.pase.replace(Some(Pase::tomar()));
+        r
     }
 
     pub fn abrir(&self, ruta: &Path, clave: Option<&str>) -> Result<Documento, Fallo> {

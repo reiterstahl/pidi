@@ -1,6 +1,6 @@
 //! El índice del documento, con la lista en árbol de macOS.
 
-use crate::app::con;
+use crate::app::{Id, con};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -39,6 +39,7 @@ impl Datos {
 }
 
 pub struct Partes {
+    id: Id,
     fondo: Retained<NSVisualEffectView>,
     marco: Retained<NSScrollView>,
     lista: Retained<NSOutlineView>,
@@ -126,7 +127,7 @@ fn cual(que: &AnyObject) -> Option<usize> {
 }
 
 impl Arbol {
-    pub fn nuevo(hilo: MainThreadMarker) -> Retained<Self> {
+    pub fn nuevo(id: Id, hilo: MainThreadMarker) -> Retained<Self> {
         let lista = NSOutlineView::new(hilo);
         let columna =
             NSTableColumn::initWithIdentifier(NSTableColumn::alloc(hilo), ns_string!("titulo"));
@@ -147,6 +148,7 @@ impl Arbol {
         fondo.addSubview(&marco);
         fondo.setHidden(true);
         let este = Self::alloc(hilo).set_ivars(Partes {
+            id,
             fondo,
             marco,
             lista,
@@ -173,7 +175,7 @@ impl Arbol {
         let hay = r.size.width >= 1.0;
         if !hay && !v.fondo.isHidden() {
             // Con el teclado en la lista escondida no se movería la página.
-            crate::app::partes(|p| {
+            crate::app::partes(self.ivars().id, |p| {
                 let en_lista = p.ventana.firstResponder().is_some_and(|f| {
                     std::ptr::addr_eq(Retained::as_ptr(&f), Retained::as_ptr(&v.lista))
                 });
@@ -227,7 +229,7 @@ impl Arbol {
         let i = self.en_renglon(renglon);
         let meta = i.and_then(|i| v.datos.borrow().indice.marcador(i)?.meta);
         if let Some(m) = meta {
-            con(|l| l.ir_al_marcador(m));
+            con(self.ivars().id, |l| l.ir_al_marcador(m));
         }
     }
 

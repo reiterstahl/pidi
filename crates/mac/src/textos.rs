@@ -14,6 +14,15 @@ frases! {
     ver: "Ver", "View";
     ir: "Ir", "Go";
     ventana: "Ventana", "Window";
+    acerca: "Acerca de Pidi", "About Pidi";
+    servicios: "Servicios", "Services";
+    mostrar_todo: "Mostrar todo", "Show All";
+    recientes: "Abrir recientes", "Open Recent";
+    borrar_recientes: "Borrar menú", "Clear Menu";
+    todo_al_frente: "Traer todo al frente", "Bring All to Front";
+    ayuda: "Ayuda", "Help";
+    la_web: "Pidi en la web", "Pidi on the Web";
+    pagina_web: "https://pidi.centeran.com/es/", "https://pidi.centeran.com/";
     ocultar: "Ocultar Pidi", "Hide Pidi";
     ocultar_los_demas: "Ocultar los demás", "Hide Others";
     salir: "Salir de Pidi", "Quit Pidi";

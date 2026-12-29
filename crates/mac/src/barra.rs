@@ -1,6 +1,6 @@
 //! La barra de herramientas, con los controles de macOS.
 
-use crate::app::{self, con, ver};
+use crate::app::{self, Id, con, ver};
 use crate::menu::etiqueta;
 use crate::textos;
 use objc2::rc::Retained;
@@ -31,6 +31,7 @@ const DE_BUSCAR: [&str; 3] = [CUENTA, PREVIO, PROXIMO];
 const ALTO: f64 = 24.0;
 
 pub struct Partes {
+    id: Id,
     barra: Retained<NSToolbar>,
     numero: Retained<NSTextField>,
     de_cuantas: Retained<NSTextField>,
@@ -95,8 +96,8 @@ fn es(a: Option<&AnyObject>, b: &AnyObject) -> bool {
 }
 
 /// Devuelve el teclado a la página.
-fn volver() {
-    app::partes(|p| p.ventana.makeFirstResponder(Some(&p.hoja)));
+fn volver(id: Id) {
+    app::partes(id, |p| p.ventana.makeFirstResponder(Some(&p.hoja)));
 }
 
 fn rotulo(hilo: MainThreadMarker, alineado: NSTextAlignment) -> Retained<NSTextField> {
@@ -130,7 +131,7 @@ fn caja(
 }
 
 impl Barra {
-    pub fn nueva(hilo: MainThreadMarker) -> Retained<Self> {
+    pub fn nueva(id: Id, hilo: MainThreadMarker) -> Retained<Self> {
         let barra =
             NSToolbar::initWithIdentifier(NSToolbar::alloc(hilo), ns_string!("pidi.principal"));
         barra.setDisplayMode(NSToolbarDisplayMode::IconOnly);
@@ -147,6 +148,7 @@ impl Barra {
         campo.setLabel(&buscar);
         campo.searchField().setPlaceholderString(Some(&buscar));
         let este = Self::alloc(hilo).set_ivars(Partes {
+            id,
             barra: barra.clone(),
             numero,
             de_cuantas: rotulo(hilo, NSTextAlignment::Left),
@@ -245,7 +247,7 @@ impl Barra {
         item.setToolTip(Some(&nombre));
         item.setBordered(true);
         item.setTag(tag);
-        // Sin destinatario fijo: le llega al delegado de la aplicación.
+        // Sin destinatario fijo: le llega al de su ventana.
         unsafe { item.setAction(Some(accion)) };
         Some(item)
     }
@@ -285,13 +287,13 @@ impl Barra {
         if es(Some(control), &v.numero) {
             let n: Option<usize> = v.numero.stringValue().to_string().trim().parse().ok();
             if let Some(n) = n.filter(|_| entrar) {
-                con(|l| l.saltar(n));
+                con(self.ivars().id, |l| l.saltar(n));
             }
             self.escribir_numero();
-            volver();
+            volver(self.ivars().id);
         } else if entrar {
             let mayus = NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Shift);
-            con(|l| l.otro_hallazgo(!mayus));
+            con(self.ivars().id, |l| l.otro_hallazgo(!mayus));
         } else {
             self.dejar_de_buscar();
         }
@@ -310,7 +312,7 @@ impl Barra {
     /// Lleva el teclado al campo, con lo elegido o lo último que se buscó.
     pub fn empezar_a_buscar(&self) {
         let campo = self.ivars().campo.searchField();
-        let que = ver(|l| l.para_buscar()).unwrap_or_default();
+        let que = ver(self.ivars().id, |l| l.para_buscar()).unwrap_or_default();
         self.ivars().campo.beginSearchInteraction();
         if !que.is_empty() {
             campo.setStringValue(&NSString::from_str(&que));
@@ -321,15 +323,15 @@ impl Barra {
 
     fn buscar(&self) {
         let que = self.ivars().campo.searchField().stringValue().to_string();
-        con(|l| if que.is_empty() { l.dejar_de_buscar() } else { l.buscar(que) });
+        con(self.ivars().id, |l| if que.is_empty() { l.dejar_de_buscar() } else { l.buscar(que) });
     }
 
     fn dejar_de_buscar(&self) {
         let campo = self.ivars().campo.clone();
         campo.searchField().setStringValue(&NSString::new());
         campo.endSearchInteraction();
-        con(|l| l.dejar_de_buscar());
-        volver();
+        con(self.ivars().id, |l| l.dejar_de_buscar());
+        volver(self.ivars().id);
     }
 
     pub fn contar(&self, cuenta: &str) {

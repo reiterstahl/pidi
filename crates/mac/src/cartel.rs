@@ -1,7 +1,7 @@
 //! Lo que ocupa el lugar de la página cuando no hay ninguna: la bienvenida, el pedido de contraseña o
 //! la explicación de lo que falló.
 
-use crate::app::{self, con, ver};
+use crate::app::{self, Id, con, ver};
 use crate::{imagen, tema, textos};
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub struct Partes {
+    id: Id,
     logo: Retained<NSImageView>,
     titulo: Retained<NSTextField>,
     detalle: Retained<NSTextField>,
@@ -49,7 +50,7 @@ define_class!(
         #[unsafe(method(mouseUp:))]
         fn soltar(&self, _: &NSEvent) {
             if self.en_bienvenida() {
-                app::elegir();
+                app::elegir(self.mtm());
             }
         }
 
@@ -59,14 +60,14 @@ define_class!(
             let clave = campo.stringValue().to_string();
             campo.setStringValue(&NSString::new());
             if !clave.is_empty() {
-                con(|l| l.entrar(clave));
+                con(self.ivars().id, |l| l.entrar(clave));
             }
         }
     }
 );
 
 impl Cartel {
-    pub fn nuevo(hilo: MainThreadMarker) -> Retained<Self> {
+    pub fn nuevo(id: Id, hilo: MainThreadMarker) -> Retained<Self> {
         let rotulo = |letra: &NSFont| {
             let r = NSTextField::wrappingLabelWithString(&NSString::new(), hilo);
             r.setFont(Some(letra));
@@ -76,6 +77,7 @@ impl Cartel {
             r
         };
         let este = Self::alloc(hilo).set_ivars(Partes {
+            id,
             logo: NSImageView::new(hilo),
             titulo: rotulo(&NSFont::boldSystemFontOfSize(17.0)),
             detalle: rotulo(&NSFont::systemFontOfSize(14.0)),
@@ -109,7 +111,7 @@ impl Cartel {
     }
 
     fn en_bienvenida(&self) -> bool {
-        ver(|l| l.en_bienvenida()) == Some(true)
+        ver(self.ivars().id, |l| l.en_bienvenida()) == Some(true)
     }
 
     pub fn mostrar(&self, que: Option<Aviso>) {
@@ -140,7 +142,7 @@ impl Cartel {
         // Lo que se escribe va al campo; al irse, el teclado vuelve a la página.
         let pedia = matches!(antes, Some(Aviso::Clave { .. }));
         if pide || pedia {
-            app::partes(|p| {
+            app::partes(self.ivars().id, |p| {
                 let a: &NSResponder = if pide { &v.clave } else { &p.hoja };
                 p.ventana.makeFirstResponder(Some(a));
             });
@@ -229,8 +231,9 @@ impl Cartel {
             return;
         }
         v.desde.set(Some(Instant::now()));
-        let paso = RcBlock::new(|r: NonNull<NSTimer>| {
-            let sigue = app::partes(|p| {
+        let id = v.id;
+        let paso = RcBlock::new(move |r: NonNull<NSTimer>| {
+            let sigue = app::partes(id, |p| {
                 p.cartel.dibujar_logo();
                 !p.cartel.ivars().logo.isHidden() && p.cartel.ivars().desde.get().is_some()
             });

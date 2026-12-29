@@ -35,6 +35,9 @@ y después «Cambiar todo...».
   Cmd+C                  copiar el texto elegido
   Clic derecho           opciones
 
+Cada PDF abre en su ventana. Al cerrar la última, Pidi sigue abierto, como los demás
+programas de Mac: Cmd+Q lo cierra.
+
 LO QUE FALTA EN LA BETA
 Avisa que un documento tiene firma digital, pero todavía no la comprueba. Tampoco firma.
 
@@ -78,6 +81,9 @@ In Finder: click a PDF, File > Get Info, "Open with": Pidi, then "Change All..."
   B                      bookmarks          P       print
   Cmd+C                  copy the selected text
   Right-click            options
+
+Each PDF opens in its own window. Closing the last one leaves Pidi running, like other
+Mac apps: Cmd+Q quits.
 
 NOT IN THE BETA YET
 It tells you when a document has a digital signature, but does not check it. It does not sign.

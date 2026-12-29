@@ -364,3 +364,29 @@ fn indices_absurdos() {
     }
     sigue_andando(&t, &rx, "después de los índices");
 }
+
+/// Dos ventanas en un mismo programa: ninguna deja esperando a la otra.
+#[test]
+fn varios_documentos_se_turnan() {
+    let (una, de_una) = trabajador();
+    let (otra, de_otra) = trabajador();
+    let largo = raiz().join("muestras/largo.pdf");
+    responde(&una, &de_una, &largo, pedido(Ajuste::Pagina, false, false), "el largo");
+    // Buscar en 800 páginas lleva un buen rato.
+    una.buscar(1, "página", 0);
+    let fin = |r| if let Respuesta::Hallado { fin: Some(f), .. } = r { Some(f) } else { None };
+    for _ in 0..5 {
+        sigue_andando(&otra, &de_otra, "mientras la otra busca");
+    }
+    let mut ya = false;
+    while let Ok(r) = de_una.try_recv() {
+        ya |= fin(r).is_some();
+    }
+    assert!(!ya, "la búsqueda terminó antes: así no se prueba nada");
+    // Cerrar una a mitad de camino no molesta a la otra.
+    drop(una);
+    sigue_andando(&otra, &de_otra, "después de cerrar la otra");
+    let (tercera, de_tercera) = trabajador();
+    sigue_andando(&tercera, &de_tercera, "una más");
+    sigue_andando(&otra, &de_otra, "con otra nueva");
+}

@@ -1,6 +1,6 @@
 //! Lo que hay dentro de la ventana y dónde va: el índice, la franja y la página. Recibe el teclado.
 
-use crate::app::{self, con, ver};
+use crate::app::{self, Id, con, ver};
 use crate::{tema, textos};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -15,6 +15,7 @@ use pidi_nucleo::vista::Area;
 const FRANJA: f64 = 34.0;
 
 pub struct Partes {
+    id: Id,
     franja: Retained<NSTextField>,
     /// A dónde lleva el enlace que está bajo el ratón.
     destino: Retained<NSTextField>,
@@ -48,7 +49,7 @@ define_class!(
 
         #[unsafe(method(keyDown:))]
         fn tecla(&self, e: &NSEvent) {
-            if !atender(e) {
+            if !self.atender(e) {
                 let _: () = unsafe { msg_send![super(self), keyDown: e] };
             }
         }
@@ -57,20 +58,20 @@ define_class!(
 
         #[unsafe(method(copy:))]
         fn copiar(&self, _: Option<&AnyObject>) {
-            if con(|l| l.copiar()) == Some(false) {
-                app::decir(textos::no_copiable());
+            if con(self.ivars().id, |l| l.copiar()) == Some(false) {
+                app::decir(self.ivars().id, textos::no_copiable());
             }
         }
 
         #[unsafe(method(selectAll:))]
         fn elegir_todo(&self, _: Option<&AnyObject>) {
-            con(|l| l.seleccionar_todo());
+            con(self.ivars().id, |l| l.seleccionar_todo());
         }
 
         #[unsafe(method(validateMenuItem:))]
         fn se_puede(&self, r: &NSMenuItem) -> bool {
             let copiar = r.action() == Some(objc2::sel!(copy:));
-            ver(|l| if copiar { l.hay_seleccion() } else { l.hay_documento() }) == Some(true)
+            ver(self.ivars().id, |l| if copiar { l.hay_seleccion() } else { l.hay_documento() }) == Some(true)
         }
 
         // --- Soltar un documento encima ---
@@ -84,7 +85,9 @@ define_class!(
         fn soltaron(&self, que: &ProtocolObject<dyn NSDraggingInfo>) -> bool {
             let url = archivo(que);
             if let Some(u) = &url {
-                app::abrir_aca(u);
+                #[allow(deprecated)] // La que la reemplaza existe recién desde macOS 14.
+                NSApplication::sharedApplication(self.mtm()).activateIgnoringOtherApps(true);
+                app::abrir(self.mtm(), u);
             }
             url.is_some()
         }
@@ -99,14 +102,14 @@ fn archivo(que: &ProtocolObject<dyn NSDraggingInfo>) -> Option<Retained<NSURL>> 
 }
 
 impl Contenido {
-    pub fn nuevo(hilo: MainThreadMarker) -> Retained<Self> {
+    pub fn nuevo(id: Id, hilo: MainThreadMarker) -> Retained<Self> {
         let rotulo = || {
             let r = NSTextField::labelWithString(&NSString::new(), hilo);
             r.setDrawsBackground(true);
             r.setHidden(true);
             r
         };
-        let este = Self::alloc(hilo).set_ivars(Partes { franja: rotulo(), destino: rotulo() });
+        let este = Self::alloc(hilo).set_ivars(Partes { id, franja: rotulo(), destino: rotulo() });
         let este: Retained<Self> = unsafe { msg_send![super(este), init] };
         let v = este.ivars();
         let gris = NSColor::windowBackgroundColor();
@@ -133,7 +136,7 @@ impl Contenido {
 
     fn medir(&self) {
         if self.window().is_some() {
-            con(|l| l.medir(self.marco()));
+            con(self.ivars().id, |l| l.medir(self.marco()));
         }
     }
 
@@ -141,14 +144,16 @@ impl Contenido {
     pub fn acomodar(&self) {
         let NSSize { width: ancho, height: alto } = self.frame().size;
         let k = self.window().map_or(1.0, |v| v.backingScaleFactor());
-        let Some((bordes, estado)) = ver(|l| (l.bordes(), l.estado())) else { return };
+        let Some((bordes, estado)) = ver(self.ivars().id, |l| (l.bordes(), l.estado())) else {
+            return;
+        };
         let (indice, franja) = (bordes.0 as f64 / k, bordes.1 as f64 / k);
         let rect = |x, y, w, h| NSRect::new(NSPoint::new(x, y), NSSize::new(w, h));
         let v = self.ivars();
         v.franja.setHidden(!estado.firmado);
         // El rótulo no centra a lo alto: el aire va adentro del texto.
         v.franja.setFrame(rect(0.0, alto - franja, ancho, franja));
-        app::partes(|p| {
+        app::partes(self.ivars().id, |p| {
             let pagina = rect(indice, 0.0, (ancho - indice).max(1.0), (alto - franja).max(1.0));
             let cambia = p.hoja.frame() != pagina;
             p.hoja.setFrame(pagina);
@@ -187,7 +192,7 @@ impl Contenido {
             t.appendAttributedString(&parte);
         }
         v.franja.setAttributedStringValue(&t);
-        app::partes(|p| {
+        app::partes(self.ivars().id, |p| {
             p.hoja.colorear(oscuro);
             p.cartel.colorear(oscuro);
         });
@@ -204,7 +209,7 @@ impl Contenido {
         };
         rotulo.setStringValue(&NSString::from_str(&texto));
         rotulo.sizeToFit();
-        let x = app::partes(|p| p.hoja.frame().origin.x).unwrap_or_default();
+        let x = app::partes(self.ivars().id, |p| p.hoja.frame().origin.x).unwrap_or_default();
         let mut r = rotulo.frame();
         r.origin = NSPoint::new(x, 0.0);
         r.size.width = r.size.width.min((self.frame().size.width - x) * 0.7);
@@ -218,68 +223,72 @@ pub fn marco(puntos: NSSize, k: f64) -> Marco {
     Marco { area, franja: px(FRANJA) }
 }
 
-/// Devuelve si esa tecla hace algo. Las que van con ⌘ son de los menús.
-fn atender(e: &NSEvent) -> bool {
-    const RETORNO: u16 = 36;
-    const ESPACIO: u16 = 49;
-    const ESC: u16 = 53;
-    const RETORNO_DE_NUMEROS: u16 = 76;
-    const F3: u16 = 99;
-    const INICIO: u16 = 115;
-    const RE_PAG: u16 = 116;
-    const FIN: u16 = 119;
-    const AV_PAG: u16 = 121;
-    const IZQUIERDA: u16 = 123;
-    const DERECHA: u16 = 124;
-    const ABAJO: u16 = 125;
-    const ARRIBA: u16 = 126;
-    let m = e.modifierFlags();
-    if m.intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control) {
-        return false;
-    }
-    let mayus = m.contains(NSEventModifierFlags::Shift);
-    let paso = match e.keyCode() {
-        RETORNO | RETORNO_DE_NUMEROS if ver(|l| l.en_bienvenida()) == Some(true) => {
-            app::elegir();
-            return true;
+impl Contenido {
+    /// Devuelve si esa tecla hace algo. Las que van con ⌘ son de los menús.
+    fn atender(&self, e: &NSEvent) -> bool {
+        const RETORNO: u16 = 36;
+        const ESPACIO: u16 = 49;
+        const ESC: u16 = 53;
+        const RETORNO_DE_NUMEROS: u16 = 76;
+        const F3: u16 = 99;
+        const INICIO: u16 = 115;
+        const RE_PAG: u16 = 116;
+        const FIN: u16 = 119;
+        const AV_PAG: u16 = 121;
+        const IZQUIERDA: u16 = 123;
+        const DERECHA: u16 = 124;
+        const ABAJO: u16 = 125;
+        const ARRIBA: u16 = 126;
+        let m = e.modifierFlags();
+        if m.intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control) {
+            return false;
         }
-        ESC => return con(|l| l.soltar_seleccion()) == Some(true),
-        F3 => return con(|l| l.otro_hallazgo(!mayus)).is_some(),
-        ESPACIO if mayus => Paso::PantallaArriba,
-        ESPACIO | AV_PAG => Paso::PantallaAbajo,
-        RE_PAG => Paso::PantallaArriba,
-        INICIO => Paso::Primera,
-        FIN => Paso::Ultima,
-        IZQUIERDA => Paso::Izquierda,
-        DERECHA => Paso::Derecha,
-        ABAJO => Paso::Bajar,
-        ARRIBA => Paso::Subir,
-        _ => {
-            // Por letra y no por lugar, para que valga en cualquier distribución de teclado.
-            let texto = e.charactersIgnoringModifiers().map(|t| t.to_string().to_uppercase());
-            let Some(&[letra]) = texto.as_ref().map(|t| t.as_bytes()) else { return false };
-            let letras = textos::letras();
-            match letra {
-                b'+' | b'=' => Paso::Acercar,
-                b'-' => Paso::Alejar,
-                b'0' => Paso::Pagina,
-                b'1' => Paso::TamanoReal,
-                b'2' => Paso::Ancho,
-                b'P' => {
-                    crate::imprimir::imprimir();
-                    return true;
-                }
-                l if l == letras.buscar => {
-                    app::partes(|p| p.barra.empezar_a_buscar());
-                    return true;
-                }
-                l if l == letras.marcadores => {
-                    app::alternar_indice();
-                    return true;
-                }
-                _ => return false,
+        let mayus = m.contains(NSEventModifierFlags::Shift);
+        let paso = match e.keyCode() {
+            RETORNO | RETORNO_DE_NUMEROS
+                if ver(self.ivars().id, |l| l.en_bienvenida()) == Some(true) =>
+            {
+                app::elegir(self.mtm());
+                return true;
             }
-        }
-    };
-    con(|l| l.hacer(paso)).is_some()
+            ESC => return con(self.ivars().id, |l| l.soltar_seleccion()) == Some(true),
+            F3 => return con(self.ivars().id, |l| l.otro_hallazgo(!mayus)).is_some(),
+            ESPACIO if mayus => Paso::PantallaArriba,
+            ESPACIO | AV_PAG => Paso::PantallaAbajo,
+            RE_PAG => Paso::PantallaArriba,
+            INICIO => Paso::Primera,
+            FIN => Paso::Ultima,
+            IZQUIERDA => Paso::Izquierda,
+            DERECHA => Paso::Derecha,
+            ABAJO => Paso::Bajar,
+            ARRIBA => Paso::Subir,
+            _ => {
+                // Por letra y no por lugar, para que valga en cualquier distribución de teclado.
+                let texto = e.charactersIgnoringModifiers().map(|t| t.to_string().to_uppercase());
+                let Some(&[letra]) = texto.as_ref().map(|t| t.as_bytes()) else { return false };
+                let letras = textos::letras();
+                match letra {
+                    b'+' | b'=' => Paso::Acercar,
+                    b'-' => Paso::Alejar,
+                    b'0' => Paso::Pagina,
+                    b'1' => Paso::TamanoReal,
+                    b'2' => Paso::Ancho,
+                    b'P' => {
+                        crate::imprimir::imprimir(self.ivars().id);
+                        return true;
+                    }
+                    l if l == letras.buscar => {
+                        app::partes(self.ivars().id, |p| p.barra.empezar_a_buscar());
+                        return true;
+                    }
+                    l if l == letras.marcadores => {
+                        app::alternar_indice(self.ivars().id);
+                        return true;
+                    }
+                    _ => return false,
+                }
+            }
+        };
+        con(self.ivars().id, |l| l.hacer(paso)).is_some()
+    }
 }

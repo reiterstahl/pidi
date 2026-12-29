@@ -268,8 +268,10 @@ El agente es un programa del Banco Central que firma archivos. No tiene una mane
 `crates/mac` es una app aparte, con controles de macOS. Lo que decide qué se ve (hojas, zoom, texto elegido, búsqueda, índice, avisos) está en `nucleo/src/lector.rs`, que no conoce ninguna ventana y se prueba en Linux. Pidi para Windows todavía tiene su propia versión de esa parte: pasarla a la común es un cambio sin nada nuevo a la vista, y va aparte.
 
 - **Las hojas van una debajo de la otra de fábrica.** En una Mac se lee deslizando dos dedos. En Windows sigue siendo hoja a hoja. Se cambia con el clic derecho y se recuerda.
-- **Un documento por ventana, y cada ventana es otro Pidi.** Es lo mismo que en Windows, y uno que se cae no se lleva a los demás. Soltar un PDF encima reemplaza al que está.
-- **Los atajos con ⌘ son los de siempre en macOS.** ⌘F busca en los dos idiomas y ⌘M minimiza. Las letras solas siguen al idioma, igual que en Windows.
+- **Donde macOS tiene una costumbre, manda la costumbre** (Rolando, 29/12/2026), aunque Pidi para Windows haga otra cosa.
+- **Un solo Pidi, con una ventana por documento.** Sigue abierto al cerrar la última, y ⌘Q sale. Un documento que ya está abierto trae su ventana, y soltar un PDF abre otra. Las pestañas dependen del ajuste de macOS. En Windows, en cambio, cada documento es otro proceso.
+- **PDFium atiende a un documento por vez.** Es uno por proceso y no admite varios hilos, así que los documentos hacen fila entre una tarea y la siguiente (`Motor::descansar`). El costo: si un PDF hace caer a PDFium, se cierran todas las ventanas. Para separarlos está el aislamiento, que en macOS sería un proceso aparte por documento.
+- **Los menús son los de siempre,** con «Abrir recientes», «Servicios» y «Ayuda». Los números de «Ver» y ⌥⌘3 para el índice son los de Vista Previa; ⌘M minimiza. El menú del clic derecho es corto y sin teclas. Las letras solas también valen y siguen al idioma, igual que en Windows.
 - **PDFium va dentro de la app y se carga por su ruta completa.**
 - **Imprimir lo hace PDFKit,** que es parte de macOS y se carga recién al pedirlo. Antes se revisa que el archivo no haya cambiado.
 - **Las firmas no se comprueban todavía.** La franja avisa que el documento tiene una firma y que Pidi para Mac aún no puede comprobarla. No usa ni verde ni rojo: sería decir algo que no se sabe.
