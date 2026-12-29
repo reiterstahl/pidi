@@ -11,7 +11,7 @@ publish.workspace = true
 pruebas = []
 
 [dependencies]
-esign-motor = { git = "https://github.com/reiterstahl/esign", rev = "d7ddc1cbc43f096e91e1672375e65829fd687a95" }
+esign-motor = { git = "https://github.com/reiterstahl/esign", rev = "d81be077dae2fdc3e6fa07b779db9da40bd4f97d" }
 # La misma que usa el motor, para armar el PNG de la firma manuscrita.
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 lopdf = { version = "0.48", default-features = false }

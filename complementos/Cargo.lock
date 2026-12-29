@@ -458,7 +458,7 @@ dependencies = [
 [[package]]
 name = "esign-motor"
 version = "0.1.0"
-source = "git+https://github.com/reiterstahl/esign?rev=d7ddc1cbc43f096e91e1672375e65829fd687a95#d7ddc1cbc43f096e91e1672375e65829fd687a95"
+source = "git+https://github.com/reiterstahl/esign?rev=d81be077dae2fdc3e6fa07b779db9da40bd4f97d#d81be077dae2fdc3e6fa07b779db9da40bd4f97d"
 dependencies = [
  "cms",
  "const-oid 0.9.6",
