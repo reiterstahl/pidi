@@ -45,6 +45,11 @@ impl Area {
         Self { alto: self.alto.saturating_sub(alto), ..self }
     }
 
+    /// Sin los que ocupa algo a su izquierda.
+    pub fn sin_costado(self, ancho: u32) -> Self {
+        Self { ancho: self.ancho.saturating_sub(ancho).max(1), ..self }
+    }
+
     /// Píxeles por punto al 100 %.
     pub fn natural(self) -> f32 {
         self.ppp as f32 / 72.0

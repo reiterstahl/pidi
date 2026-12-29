@@ -167,6 +167,12 @@ funciones! {
     FPDFLink_GetAnnotRect: fn(Puntero, *mut Rectangulo) -> c_int;
     FPDFLink_GetDest: fn(Puntero, Puntero) -> Puntero;
     FPDFLink_GetAction: fn(Puntero) -> Puntero;
+    FPDFBookmark_GetFirstChild: fn(Puntero, Puntero) -> Puntero;
+    FPDFBookmark_GetNextSibling: fn(Puntero, Puntero) -> Puntero;
+    FPDFBookmark_GetTitle: fn(Puntero, *mut c_void, c_ulong) -> c_ulong;
+    FPDFBookmark_GetCount: fn(Puntero) -> c_int;
+    FPDFBookmark_GetDest: fn(Puntero, Puntero) -> Puntero;
+    FPDFBookmark_GetAction: fn(Puntero) -> Puntero;
     FPDFAction_GetType: fn(Puntero) -> c_ulong;
     FPDFAction_GetDest: fn(Puntero, Puntero) -> Puntero;
     FPDFAction_GetURIPath: fn(Puntero, Puntero, *mut c_char, c_ulong) -> c_ulong;

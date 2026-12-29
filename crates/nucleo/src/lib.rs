@@ -8,6 +8,7 @@ pub mod complemento;
 pub mod firmas;
 pub mod formato;
 mod fuentes;
+pub mod indice;
 pub mod marca;
 mod motor;
 mod pdfium;
@@ -16,7 +17,7 @@ pub mod tiempos;
 mod trabajador;
 pub mod vista;
 
-pub use motor::{Documento, Fallo, Mapa, Motor};
+pub use motor::{Documento, Fallo, LeyendoIndice, Mapa, Motor};
 pub use trabajador::{
     Apertura, Fin, Hoja, Impresion, Impresora, Pedido, Respuesta, Salida, Trabajador,
 };

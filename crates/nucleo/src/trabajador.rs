@@ -6,7 +6,8 @@
 use crate::complemento::Edicion;
 use crate::firmas::Firma;
 use crate::formato::Copiado;
-use crate::motor::{Documento, Fallo, Mapa, Motor};
+use crate::indice::Marcador;
+use crate::motor::{Documento, Fallo, LeyendoIndice, Mapa, Motor};
 use crate::texto::{Lugar, Plegado, Texto};
 use crate::tiempos::marcar;
 use crate::vista::{Ajuste, Area, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes};
@@ -17,6 +18,7 @@ use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// De cuántas páginas para cada lado se informa el tamaño.
 const CERCA: usize = 24;
@@ -27,6 +29,8 @@ const LETRAS_RECORDADAS: usize = 8 << 20;
 /// es chico y la copia, no.
 const COPIA_MAXIMA: usize = 32 << 20;
 const CON_FORMATO_MAXIMO: usize = 64 << 20;
+/// Cuánto se lee del índice de una vez: menos que un cuadro, para no demorar lo que se está leyendo.
+const TRAMO_DE_INDICE: Duration = Duration::from_millis(4);
 /// Lo que se recuerda de una búsqueda.
 const HALLAZGOS_MAXIMOS: usize = 200_000;
 
@@ -54,6 +58,8 @@ pub struct Pedido {
     pub area: Area,
     /// Cuánto de ese alto ocupa la franja de la firma, si el documento trae una.
     pub franja: u32,
+    /// Y cuánto del ancho ocupa el índice, si trae uno.
+    pub indice: u32,
     /// Lo que ya está dibujado y no hace falta repetir.
     pub tengo: Vec<Pieza>,
     /// Si conviene dibujar también lo que rodea a lo visible.
@@ -61,14 +67,15 @@ pub struct Pedido {
 }
 
 impl Pedido {
-    fn area_libre(&self, firmado: bool) -> Area {
-        self.area.sin_franja(if firmado { self.franja } else { 0 })
+    fn area_libre(&self, firmado: bool, con_indice: bool) -> Area {
+        let area = self.area.sin_franja(if firmado { self.franja } else { 0 });
+        area.sin_costado(if con_indice { self.indice } else { 0 })
     }
 
     /// Si lo que se dibuja para un pedido anterior también sirve para este.
     fn aprovecha(&self, anterior: &Pedido, pagina: usize) -> bool {
-        (self.ajuste, self.presentacion, self.area)
-            == (anterior.ajuste, anterior.presentacion, anterior.area)
+        (self.ajuste, self.presentacion, self.area, self.indice)
+            == (anterior.ajuste, anterior.presentacion, anterior.area, anterior.indice)
             && self.pagina.abs_diff(pagina) <= if self.presentacion.continua { 3 } else { 1 }
     }
 }
@@ -103,6 +110,7 @@ pub enum Respuesta {
         turno: u64,
         paginas: usize,
         firmado: bool,
+        con_indice: bool,
         imprimible: bool,
         copiable: bool,
         edicion: Edicion,
@@ -126,6 +134,11 @@ pub enum Respuesta {
         firmas: Vec<Firma>,
         archivo: std::io::Result<std::fs::File>,
         contrasena: String,
+    },
+    /// El índice, después de la primera página. Solo si trae uno.
+    Indice {
+        turno: u64,
+        marcadores: Vec<Marcador>,
     },
     /// El texto de una página que se ve.
     Texto {
@@ -181,6 +194,7 @@ impl Respuesta {
             | Self::Lugar { turno, .. }
             | Self::Pagina { turno, .. }
             | Self::Firmas { turno, .. }
+            | Self::Indice { turno, .. }
             | Self::Texto { turno, .. }
             | Self::Hallado { turno, .. }
             | Self::Copia { turno, .. }
@@ -354,11 +368,15 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
     let mut imprimiendo: Option<Saliendo> = None;
     let mut buscando: Option<Buscando> = None;
     let mut copiando: Option<Copiando> = None;
+    let mut indice: Option<LeyendoIndice> = None;
     let mut recordado = Recordado::default();
     loop {
         let (abrir, pintar, turno, tarea) = {
             let mut p = mesa.pendiente.lock().unwrap();
-            let ocupado = imprimiendo.is_some() || buscando.is_some() || copiando.is_some();
+            let ocupado = imprimiendo.is_some()
+                || buscando.is_some()
+                || copiando.is_some()
+                || indice.is_some();
             while !p.fin && !ocupado && p.quieto() {
                 p = mesa.hay.wait(p).unwrap();
             }
@@ -380,6 +398,8 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
                 Tarea::Leer
             } else if let Some(n) = p.textos.pop_front() {
                 Tarea::Texto(n)
+            } else if indice.is_some() {
+                Tarea::Indice
             } else if copiando.is_some() {
                 Tarea::Copiar
             } else if buscando.is_some() {
@@ -399,6 +419,15 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
             Tarea::Texto(pagina) => {
                 if let Some(texto) = abierto.as_mut().and_then(|d| d.texto_y_enlaces(pagina).ok()) {
                     avisar(Respuesta::Texto { turno, pagina, texto });
+                }
+                continue;
+            }
+            Tarea::Indice => {
+                let l = indice.as_mut().unwrap();
+                let plazo = Instant::now() + TRAMO_DE_INDICE;
+                if abierto.as_ref().is_none_or(|d| d.leer_indice(l, plazo)) {
+                    let marcadores = indice.take().unwrap().entero();
+                    avisar(Respuesta::Indice { turno, marcadores });
                 }
                 continue;
             }
@@ -445,6 +474,7 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
             // Primero se cierra el anterior: nunca hay dos en memoria.
             abierto = None;
             (buscando, copiando, recordado) = (None, None, Recordado::default());
+            indice = None;
             entregado.clear();
             marcar("documento_inicio");
             let motor = motor.as_ref().map_err(Clone::clone);
@@ -458,6 +488,7 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
                         turno,
                         paginas,
                         firmado,
+                        con_indice: d.con_indice(),
                         imprimible,
                         copiable,
                         edicion: d.edicion(),
@@ -477,6 +508,9 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
             p.tengo.extend(entregado.iter().map(|(_, z)| *z));
             atender(mesa, d, &p, turno, avisar, &mut entregado);
         }
+        if abierto.as_ref().is_some_and(|d| recien_abierto && d.con_indice()) {
+            indice = Some(LeyendoIndice::default());
+        }
         if let Some(d) = abierto.as_ref().filter(|d| recien_abierto && d.firmado()) {
             let ((firmas, archivo), contrasena) = (d.firmas(), d.contrasena());
             avisar(Respuesta::Firmas { turno, firmas, archivo, contrasena });
@@ -488,6 +522,7 @@ enum Tarea {
     /// Abrir o dibujar.
     Leer,
     Texto(usize),
+    Indice,
     Copiar,
     Buscar,
     /// Otra página de lo que está saliendo, o empezar con esto.
@@ -642,7 +677,7 @@ fn atender(
     avisar: &impl Fn(Respuesta),
     entregado: &mut Vec<(u64, Pieza)>,
 ) {
-    let area = p.area_libre(d.firmado());
+    let area = p.area_libre(d.firmado(), d.con_indice());
     let paginas = d.paginas();
     let fila = p.presentacion.fila(p.pagina);
     let mut hoja = |n| if n < paginas { d.tamano(n) } else { None };
