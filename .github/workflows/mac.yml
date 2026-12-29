@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-26, macos-15]
+        mac: [macos-26, macos-15, macos-15-intel]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 25
     steps:
@@ -31,16 +31,10 @@ jobs:
           key: ${{ matrix.mac }}-probar-${{ hashFiles('Cargo.lock') }}
       - run: tools/pdfium.sh mac-univ
       - run: cargo test --locked --release -p pidi-nucleo -p pidi-mac
-      - name: El núcleo para Intel, con Rosetta
-        if: matrix.mac == 'macos-26'
-        run: |
-          arch -x86_64 true || softwareupdate --install-rosetta --agree-to-license
-          rustup target add x86_64-apple-darwin
-          cargo test --locked --release --target x86_64-apple-darwin -p pidi-nucleo
-  # Un solo dmg: el que se prueba en cada macOS es el mismo que se reparte. Se arma en macOS 26, que además
-  # es el que GitHub suele tener libre.
+  # Un solo dmg: el que se prueba en cada macOS es el mismo que se reparte. Se arma en una Mac
+  # con Intel: compila igual para las dos, y su fila es otra que la de las Apple Silicon, que a veces no avanza.
   armar:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,14 +45,20 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: macos-26-repartir-${{ hashFiles('Cargo.lock') }}
+          key: macos-15-intel-repartir-${{ hashFiles('Cargo.lock') }}
+      - name: Con el SDK de macOS 26
+        # Con uno más viejo, macOS 26 le da a la ventana el aspecto de antes.
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode" && xcrun --sdk macosx --show-sdk-version
       - run: tools/mac/empaquetar.sh --repartir
       - name: Lo que hace falta para probarlo
         run: |
-          cargo build --locked --release -p pidi-mac --bin probar-mac
+          for t in x86_64-apple-darwin aarch64-apple-darwin; do cargo build --locked --release -p pidi-mac --bin probar-mac --target $t; done
+          lipo -create -output probar-mac target/{x86_64,aarch64}-apple-darwin/release/probar-mac
           shasum -a 256 dist/*.dmg
           # Subirlo en un tar conserva los permisos.
-          tar -cf probar.tar muestras target/release/probar-mac
+          tar -cf probar.tar muestras probar-mac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dmg
@@ -76,10 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { mac: macos-26, arq: "" }
-          - { mac: macos-15, arq: "" }
-          - { mac: macos-26, arq: x86_64 }
+        mac: [macos-26, macos-15, macos-15-intel]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 25
     steps:
@@ -100,15 +97,10 @@ jobs:
           codesign --verify --deep --strict --verbose=2 instalada/Pidi.app
           codesign -dv instalada/Pidi.app 2>&1 | grep -E 'flags=.*runtime'
           find instalada/Pidi.app -type f | grep -v licencias | xargs ls -la
-      - name: Rosetta
-        if: matrix.arq == 'x86_64'
-        run: arch -x86_64 true || softwareupdate --install-rosetta --agree-to-license
-      - run: target/release/probar-mac instalada/Pidi.app muestras usar
-        env:
-          PIDI_ARQ: ${{ matrix.arq }}
+      - run: ./probar-mac instalada/Pidi.app muestras usar
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: usar-${{ matrix.mac }}${{ matrix.arq && '-intel' }}
+          name: usar-${{ matrix.mac }}
           path: usar/
           retention-days: 7

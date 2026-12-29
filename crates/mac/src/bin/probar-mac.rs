@@ -2,8 +2,6 @@
 //!
 //! `probar-mac Pidi.app carpeta-con-las-muestras salida`
 //!
-//! Con `PIDI_ARQ=x86_64` usa la parte para Mac con Intel.
-//!
 //! La primera hoja de las muestras tiene un bloque magenta de 150 × 50 puntos: dónde está y cuánto
 //! mide en la pantalla dice qué parte se ve y con cuánto zoom.
 
@@ -80,8 +78,6 @@ mod mac {
 
     struct Prueba {
         app: String,
-        /// Lo que se le agrega a `open` para elegir el procesador.
-        arq: Vec<String>,
         muestras: PathBuf,
         salida: PathBuf,
         /// Tamaño de la pantalla, en puntos.
@@ -105,13 +101,7 @@ mod mac {
         };
         let entera = |p: &str| std::fs::canonicalize(p).map_err(|e| format!("{p}: {e}"));
         std::fs::create_dir_all(salida).map_err(|e| e.to_string())?;
-        let arq = std::env::var("PIDI_ARQ")
-            .ok()
-            .filter(|a| !a.is_empty())
-            .map(|a| vec!["--arch".into(), a])
-            .unwrap_or_default();
         let mut p = Prueba {
-            arq,
             app: entera(app)?.to_string_lossy().into_owned(),
             muestras: entera(muestras)?,
             salida: entera(salida)?,
@@ -151,9 +141,6 @@ mod mac {
         fn leer(&mut self) -> Nada {
             self.abrir("factura.pdf")?;
             let ancho = self.ver("abre una factura", |b| b.hay())?;
-            if !self.arq.is_empty() {
-                self.traducida();
-            }
             self.tecla(UNO);
             self.ver("1: a tamaño real", |b| b.mide(200.0))?;
             self.tecla(MAS);
@@ -358,7 +345,7 @@ mod mac {
             self.preparar("en");
             let marcadores = self.muestras.join("marcadores.pdf");
             let mut orden = Command::new("open");
-            orden.args(&self.arq).arg("-a").arg(&self.app).arg(marcadores);
+            orden.arg("-a").arg(&self.app).arg(marcadores);
             let aspecto = ["write", "-g", "AppleInterfaceStyle", "Dark"];
             _ = Command::new("defaults").args(aspecto).status();
             _ = orden.status();
@@ -455,7 +442,7 @@ mod mac {
 
         fn lanzar(&self, que: Option<PathBuf>) -> Nada {
             let mut orden = Command::new("open");
-            orden.args(&self.arq).arg("-a").arg(&self.app).args(que);
+            orden.arg("-a").arg(&self.app).args(que);
             let r = orden.status().map_err(|e| e.to_string())?;
             r.success().then_some(()).ok_or("open falló".into())
         }
@@ -476,18 +463,6 @@ mod mac {
                 std::thread::sleep(Duration::from_millis(50));
             }
             std::thread::sleep(Duration::from_millis(300));
-        }
-
-        /// Que esté corriendo la parte para Intel, y no la de Apple Silicon.
-        fn traducida(&mut self) {
-            const TRADUCIDO: u32 = 0x20000; // P_TRANSLATED, de sys/proc.h
-            let ps = Command::new("ps").args(["-axo", "flags=,comm="]).output();
-            let ps = ps.map(|s| String::from_utf8_lossy(&s.stdout).into_owned());
-            let (linea, programa) = (ps.unwrap_or_default(), self.programa());
-            let linea = linea.lines().find(|l| l.ends_with(&programa)).unwrap_or("no está");
-            let flags = linea.split_whitespace().next().unwrap_or_default();
-            let si = u32::from_str_radix(flags, 16).is_ok_and(|f| f & TRADUCIDO != 0);
-            self.anotar("corre la parte para Intel", si, linea.trim());
         }
 
         /// Espera a que Pidi tenga esas ventanas y esos procesos.

@@ -5,7 +5,7 @@
 | | Windows x64 | macOS |
 |---|---|---|
 | Compila | Sí, cruzado desde Linux | Sí, en una Mac. Desde Linux solo se revisan los tipos |
-| Pruebas del núcleo | En Linux x64, con PDFium 8230 | En Apple Silicon e Intel: flujo «Mac» |
+| Pruebas del núcleo | En Linux x64, con PDFium 8230 | En Apple Silicon y en Intel: flujo «Mac» |
 | Uso con ventana | En Wine: 20 escenas | En macOS 15 y 26, con `probar-mac` |
 | Windows real | Windows 11, 4K a 150 %: pasa `tools/probar-windows.ps1` | — |
 
