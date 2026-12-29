@@ -68,6 +68,10 @@ frases! {
     firmar_aqui: "Firmar aquí", "Sign here";
     mas_opciones: "Más opciones…", "More options…";
     elegido: "elegido", "selected";
+    tu_firma: "Tu firma de puño y letra", "Your own handwriting";
+    como_se_carga: "Dibujala, subí una imagen o escribila.", "Draw it, upload an image or type it.";
+    crear_firma: "Crear mi firma…", "Create my signature…";
+    cambiar_firma: "Cambiarla…", "Change it…";
     reintentar: "Reintentar", "Try again";
     cancelar: "Cancelar", "Cancel";
     cerrar: "Cerrar", "Close";

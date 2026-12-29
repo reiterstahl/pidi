@@ -28,7 +28,7 @@ use windows::core::HSTRING;
 mod sitio;
 pub use sitio::Sigue;
 mod texto;
-pub use texto::{Copia, Unidad};
+pub use texto::Unidad;
 
 /// Después de este rato sin respuesta, la página anterior deja de mostrarse.
 const ESPERA_MS: u32 = 150;
@@ -59,6 +59,7 @@ pub enum Accion {
     /// Muestra los diseños de la firma, o los esconde.
     Disenos,
     Diseno(usize),
+    CargarFirma,
     /// Lo que se puede cambiar mientras se espera el teléfono.
     OpcionesDeFirma,
     DejarDeFirmar,

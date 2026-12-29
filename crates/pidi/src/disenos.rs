@@ -2,13 +2,14 @@
 //! complemento, con los datos de quien firma.
 
 use crate::barra::{
-    self, DISENO, Letra, PANEL_DISENOS, PRIMER_DISENO, Toque, ULTIMO_DISENO, control, escribir,
+    self, CARGAR_FIRMA, DISENO, Letra, PANEL_DISENOS, PRIMER_DISENO, Toque, ULTIMO_DISENO, control,
+    escribir, medir,
 };
 use crate::lienzo::{Lienzo, informar};
 use crate::tema::{self, ACENTO};
 use crate::textos;
-use pidi_nucleo::complemento::Dibujo;
-use std::cell::RefCell;
+use pidi_nucleo::complemento::{Dibujo, MI_FIRMA};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -25,7 +26,8 @@ const SEPARACION: i32 = 4;
 const AIRE: i32 = 5;
 const NOMBRE: i32 = 20;
 /// Cuántos por fila y qué ancho tiene cada muestra. Va el primero que entre en la ventana.
-const FORMAS: [(i32, i32); 5] = [(3, 146), (4, 146), (4, 120), (6, 100), (6, 88)];
+const FORMAS: [(i32, i32); 6] = [(3, 146), (4, 146), (4, 120), (6, 100), (6, 88), (8, 66)];
+const ALTO_BOTON: i32 = 28;
 /// Del tamaño de una muestra, para mostrar algo hasta que llegue la suya.
 const MUESTRA: (usize, usize) = (399, 144);
 
@@ -33,6 +35,8 @@ const MUESTRA: (usize, usize) = (399, 144);
 struct Disenos {
     nombres: Vec<String>,
     elegido: usize,
+    /// Si la persona cargó su firma manuscrita.
+    con_firma: bool,
     muestras: HashMap<usize, Dibujo>,
     /// Ya achicadas.
     a_medida: HashMap<(usize, usize, usize), Dibujo>,
@@ -40,6 +44,8 @@ struct Disenos {
 
 thread_local! {
     static TODOS: RefCell<Disenos> = RefCell::default();
+    /// Cómo quedó el panel la última vez que se lo colocó.
+    static FORMA: Cell<(i32, i32, i32)> = const { Cell::new((3, 146, 52)) };
 }
 
 pub fn nombrar(nombres: Vec<String>) {
@@ -52,6 +58,21 @@ pub fn olvidar_muestras() {
         d.muestras.clear();
         d.a_medida.clear();
     });
+}
+
+/// Se cargó la firma manuscrita, o se quitó.
+pub fn hay_firma(padre: HWND, hay: bool) {
+    TODOS.with_borrow_mut(|d| {
+        d.con_firma = hay;
+        d.muestras.remove(&MI_FIRMA);
+        d.a_medida.retain(|k, _| k.0 != MI_FIRMA);
+    });
+    actualizar(padre);
+}
+
+/// Si ya se puede firmar con ese.
+pub fn se_puede(n: usize) -> bool {
+    n != MI_FIRMA || TODOS.with_borrow(|d| d.con_firma)
 }
 
 pub fn elegir(n: usize) {
@@ -141,6 +162,7 @@ pub fn abrir(padre: HWND) {
         let b = barra::crear_boton(panel, "", id);
         unsafe { _ = ShowWindow(b, SW_SHOWNA) };
     }
+    unsafe { _ = ShowWindow(barra::crear_boton(panel, "", CARGAR_FIRMA), SW_SHOWNA) };
     nombrar_botones(padre);
     if con_teclado {
         unsafe { _ = SetFocus(Some(control(padre, PRIMER_DISENO + elegido() as u16))) };
@@ -158,6 +180,12 @@ fn nombrar_botones(padre: HWND) {
         let c = control(padre, PRIMER_DISENO + n as u16);
         unsafe { _ = SetWindowTextW(c, &HSTRING::from(dice)) };
     }
+    let c = control(padre, CARGAR_FIRMA);
+    unsafe { _ = SetWindowTextW(c, &HSTRING::from(dice_cargar())) };
+}
+
+fn dice_cargar() -> &'static str {
+    if se_puede(MI_FIRMA) { textos::cambiar_firma() } else { textos::crear_firma() }
 }
 
 /// Se eligió otro: cambia cuál está marcado.
@@ -195,7 +223,7 @@ fn forma(cuantos: i32, (ancho, alto): (i32, i32), ppp: u32) -> (i32, i32, i32) {
             let (a, b) = medidas(cuantos, (por_fila, w, h));
             k(a) <= ancho && k(b) <= alto
         })
-        .unwrap_or((6, 88, 32))
+        .unwrap_or((8, 66, 23))
 }
 
 /// Lo que mide todo el panel, a 96 ppp.
@@ -203,6 +231,19 @@ fn medidas(cuantos: i32, (por_fila, w, h): (i32, i32, i32)) -> (i32, i32) {
     let filas = (cuantos + por_fila - 1) / por_fila;
     let total = |n: i32, lado: i32| 2 * MARGEN + n * (lado + SEPARACION) - SEPARACION;
     (total(por_fila, w + 2 * AIRE), total(filas, h + 2 * AIRE + NOMBRE))
+}
+
+/// Lo que le sobra a la última fila, que es para la firma manuscrita. A 96 ppp.
+fn sobra(cuantos: i32, (por_fila, w, h): (i32, i32, i32)) -> RECT {
+    let (bw, bh) = (w + 2 * AIRE, h + 2 * AIRE + NOMBRE);
+    let (van, filas) = ((cuantos - 1) % por_fila + 1, (cuantos - 1) / por_fila);
+    let (left, top) = (MARGEN + van * (bw + SEPARACION) + 6, MARGEN + filas * (bh + SEPARACION));
+    let right = medidas(cuantos, (por_fila, w, h)).0 - MARGEN;
+    RECT { left, top, right, bottom: top + bh }
+}
+
+fn cuantos() -> i32 {
+    TODOS.with_borrow(|d| d.nombres.len()) as i32
 }
 
 /// Cuelga de la franja, a la derecha. `lugar` es el ancho de la ventana y el alto de la página, que
@@ -213,14 +254,29 @@ pub fn colocar(padre: HWND, (ancho, alto): (i32, i32), arriba: i32, ppp: u32) {
         return;
     }
     let k = |v: i32| v * ppp as i32 / 96;
-    let cuantos = TODOS.with_borrow(|d| d.nombres.len()) as i32;
+    let cuantos = cuantos();
     let f = forma(cuantos, (ancho - k(16), alto - k(12)), ppp);
+    FORMA.set(f);
     for n in 0..cuantos {
         let (bw, bh) = (f.1 + 2 * AIRE, f.2 + 2 * AIRE + NOMBRE);
         let x = MARGEN + n % f.0 * (bw + SEPARACION);
         let y = MARGEN + n / f.0 * (bh + SEPARACION);
         let r = RECT { left: k(x), top: k(y), right: k(x + bw), bottom: k(y + bh) };
         barra::colocar_en(control(padre, PRIMER_DISENO + n as u16), &r);
+    }
+    unsafe {
+        let (s, c) = (sobra(cuantos, f), control(padre, CARGAR_FIRMA));
+        let dc = GetDC(Some(padre));
+        let dice = [textos::crear_firma(), textos::cambiar_firma()];
+        let w = dice.map(|t| medir(dc, t, Letra::Chica)).into_iter().max().unwrap_or(0) + k(24);
+        ReleaseDC(Some(padre), dc);
+        let r = RECT {
+            left: k(s.left),
+            top: k(s.bottom - 2 - ALTO_BOTON),
+            right: (k(s.left) + w).min(k(s.right)),
+            bottom: k(s.bottom - 2),
+        };
+        barra::colocar_en(c, &r);
     }
     let (w, h) = medidas(cuantos, f);
     let (right, top) = (ancho - k(8), arriba + k(6));
@@ -264,6 +320,33 @@ pub fn con_flecha(padre: HWND, tecla: VIRTUAL_KEY) -> Option<usize> {
     Some(va)
 }
 
+/// Qué es lo que va en la última fila. En una ventana chica entra solo el título.
+fn pintar_que_es(dc: HDC) {
+    let (t, k) = (tema::actual(), barra::a_medida);
+    let s = sobra(cuantos(), FORMA.get());
+    let modo = DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+    let mut r =
+        RECT { left: k(s.left), top: k(s.top + 3), right: k(s.right), bottom: k(s.top + 21) };
+    escribir(dc, textos::tu_firma(), Letra::ChicaFuerte, t.texto, &mut r, modo);
+    if s.bottom - s.top >= 70 {
+        (r.top, r.bottom) = (k(s.top + 21), k(s.top + 39));
+        escribir(dc, textos::como_se_carga(), Letra::Chica, t.apagado, &mut r, modo);
+    }
+}
+
+fn pintar_cargar(d: &DRAWITEMSTRUCT) {
+    let (r, t, toque) = (d.rcItem, tema::actual(), Toque::de(d));
+    let l = Lienzo::nuevo(d.hDC, r, |dc| {
+        unsafe { FillRect(dc, &r, t.pincel_barra) };
+        let relleno = if toque.encima || toque.apretado { t.elegido } else { t.encima };
+        let borde = if toque.foco { t.texto } else { relleno };
+        barra::redondo(dc, r, barra::a_medida(8), relleno, borde);
+        let modo = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+        escribir(dc, dice_cargar(), Letra::Chica, t.texto, &mut r.clone(), modo);
+    });
+    l.entregar(d.hDC);
+}
+
 fn pintar_uno(d: &DRAWITEMSTRUCT) {
     let (n, r, toque) = ((d.CtlID as u16 - PRIMER_DISENO) as usize, d.rcItem, Toque::de(d));
     let (t, c, k) = (tema::actual(), tema::firmando(), barra::a_medida);
@@ -285,6 +368,15 @@ fn pintar_uno(d: &DRAWITEMSTRUCT) {
             bottom: r.bottom - a - k(NOMBRE),
         };
         pintar_muestra(dc, muestra, n, if suyo { ACENTO } else { t.borde });
+        if !se_puede(n) {
+            let lado = k(22);
+            let x = (muestra.left + muestra.right - lado) / 2;
+            let y = (muestra.top + muestra.bottom - lado) / 2;
+            barra::trazar(dc, (x, y, lado), 14, t.apagado, t.barra, |m, p| unsafe {
+                _ = Polyline(m, &[p(90, 25), p(90, 155)]);
+                _ = Polyline(m, &[p(25, 90), p(155, 90)]);
+            });
+        }
         let mut abajo = RECT { top: muestra.bottom + k(2), bottom: r.bottom - k(1), ..r };
         let letra = if suyo { Letra::ChicaFuerte } else { Letra::Chica };
         let modo = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
@@ -306,12 +398,16 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 FillRect(dc, &r, HBRUSH(GetStockObject(DC_BRUSH).0));
                 let dentro = RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 };
                 FillRect(dc, &dentro, t.pincel_barra);
+                pintar_que_es(dc);
             })
             .entregar(dc);
             _ = EndPaint(h, &p);
         },
         // SAFETY: con este mensaje, `lp` es un DRAWITEMSTRUCT.
-        WM_DRAWITEM => pintar_uno(unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) }),
+        WM_DRAWITEM => match unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) } {
+            d if d.CtlID as u16 == CARGAR_FIRMA => pintar_cargar(d),
+            d => pintar_uno(d),
+        },
         // Lo que se aprieta lo atiende la ventana.
         WM_COMMAND => unsafe {
             if let Ok(padre) = GetParent(h) {
@@ -331,10 +427,13 @@ mod pruebas {
     fn el_panel_entra_en_cualquier_ventana() {
         // La más chica que se puede tener, sin la barra ni la franja, y una común.
         for (ancho, alto) in [(664, 180), (700, 400), (1100, 640)] {
-            let f = forma(12, (ancho, alto), 96);
-            let (w, h) = medidas(12, f);
+            let f = forma(13, (ancho, alto), 96);
+            let (w, h) = medidas(13, f);
             assert!(w <= ancho && h <= alto, "{ancho}×{alto}: {f:?} da {w}×{h}");
+            // Al lado de la firma manuscrita entran su título y su botón.
+            let s = sobra(13, f);
+            assert!(s.right - s.left > 200 && s.bottom - s.top > 20 + ALTO_BOTON, "{f:?}: {s:?}");
         }
-        assert_eq!(forma(12, (1100, 640), 96).0, 3);
+        assert_eq!(forma(13, (1100, 640), 96).0, 3);
     }
 }

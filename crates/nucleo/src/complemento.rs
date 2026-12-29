@@ -13,7 +13,9 @@ pub const ESCALAS: (f32, f32) = (0.6, 2.0);
 /// Ningún dibujo del aviso se acerca a esto.
 const PIXELES_MAXIMOS: usize = 16 << 20;
 /// Cuántos diseños del aviso se pueden ofrecer.
-pub const DISENOS_MAXIMOS: usize = 12;
+pub const DISENOS_MAXIMOS: usize = 13;
+/// El último: la firma manuscrita de cada persona, que primero hay que cargar.
+pub const MI_FIRMA: usize = DISENOS_MAXIMOS - 1;
 
 /// Con qué contenido se abrió un archivo. Si después es otro, no es lo que la persona leyó.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -131,6 +133,8 @@ pub enum Orden {
     Con(Medio),
     /// Dibujar el aviso con ese diseño, contando desde cero en el orden de `Noticia::Disenos`.
     Diseno(usize),
+    /// Mostrar la ventana para cargar la firma manuscrita, o cambiarla.
+    MiFirma,
     /// Firmar con el aviso ahí.
     Firmar(Sitio),
     /// Mostrar su ventana mientras se espera el teléfono: corregir los datos, enviarla otra vez.
@@ -203,6 +207,8 @@ pub enum Noticia {
     Medio(Medio),
     /// Cómo se llaman los diseños que hay.
     Disenos(Vec<String>),
+    /// Si ya cargó su firma manuscrita. Hasta entonces, `MI_FIRMA` no se puede elegir.
+    MiFirma(bool),
     /// Ya sabe quién firma. El aviso mide eso en puntos, y está hecho con ese diseño.
     Aviso { diseno: usize, medidas: (f32, f32), dibujo: Dibujo },
     /// Cómo se vería con ese diseño, en chico. Van llegando después del aviso.
@@ -274,6 +280,7 @@ impl Orden {
             Self::Leer => writeln!(w, "leer")?,
             Self::Con(m) => writeln!(w, "con\t{}", m.nombre())?,
             Self::Diseno(n) => writeln!(w, "diseno\t{n}")?,
+            Self::MiFirma => writeln!(w, "mifirma")?,
             Self::Opciones => writeln!(w, "opciones")?,
             Self::Desistir => writeln!(w, "desistir")?,
             Self::Firmar(s) => writeln!(w, "firmar\t{}\t{}\t{}\t{}", s.pagina, s.x, s.y, s.escala)?,
@@ -288,6 +295,7 @@ impl Orden {
             ["leer"] => Self::Leer,
             ["con", medio] => Self::Con(valor(medio)?),
             ["diseno", n] => Self::Diseno(diseno(n)?),
+            ["mifirma"] => Self::MiFirma,
             ["opciones"] => Self::Opciones,
             ["desistir"] => Self::Desistir,
             ["firmar", pagina, x, y, escala] => Self::Firmar(Sitio {
@@ -309,6 +317,7 @@ impl Noticia {
                 let nombres: Vec<String> = nombres.iter().map(|n| campo(n)).collect();
                 writeln!(w, "disenos\t{}", nombres.join("\t"))?
             }
+            Self::MiFirma(hay) => writeln!(w, "mifirma\t{hay}")?,
             Self::Aviso { diseno, medidas: (a, b), dibujo: d } => {
                 writeln!(w, "aviso\t{diseno}\t{a}\t{b}\t{}\t{}", d.ancho, d.alto)?;
                 w.write_all(&d.pixeles)?;
@@ -334,6 +343,7 @@ impl Noticia {
             ["disenos", ref nombres @ ..] if nombres.len() <= DISENOS_MAXIMOS => {
                 Self::Disenos(nombres.iter().map(|n| n.to_string()).collect())
             }
+            ["mifirma", hay] => Self::MiFirma(valor(hay)?),
             ["aviso", n, a, b, ancho, alto] => {
                 let (diseno, medidas) = (diseno(n)?, (medida(a)?, medida(b)?));
                 let dibujo = Dibujo::leer(r, ancho, alto)?;
@@ -365,7 +375,8 @@ mod pruebas {
             Orden::Leer,
             Orden::Con(Medio::Telefono),
             Orden::Con(Medio::Tarjeta),
-            Orden::Diseno(11),
+            Orden::Diseno(MI_FIRMA),
+            Orden::MiFirma,
             Orden::Opciones,
             Orden::Desistir,
             Orden::Firmar(Sitio { pagina: 7, x: 0.1, y: 612.75, escala: 1.333_333_4 }),
@@ -384,6 +395,7 @@ mod pruebas {
             Noticia::Medio(Medio::default()),
             Noticia::Medio(Medio::default().otro()),
             Noticia::Disenos(vec!["Roseta".into(), "Línea".into()]),
+            Noticia::MiFirma(true),
             Noticia::Aviso {
                 diseno: 1,
                 medidas: (266.0, 96.0),

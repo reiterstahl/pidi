@@ -13,15 +13,15 @@ pub struct Caja {
 }
 
 impl Caja {
-    fn vacia(&self) -> bool {
+    pub(crate) fn vacia(&self) -> bool {
         self.x1 <= self.x0 || self.y1 <= self.y0
     }
 
-    fn alto(&self) -> f32 {
+    pub(crate) fn alto(&self) -> f32 {
         self.y1 - self.y0
     }
 
-    fn con(&self, o: &Caja) -> Caja {
+    pub(crate) fn con(&self, o: &Caja) -> Caja {
         Caja {
             x0: self.x0.min(o.x0),
             y0: self.y0.min(o.y0),
@@ -153,6 +153,10 @@ impl Texto {
         self.letras.len()
     }
 
+    pub(crate) fn letras(&self) -> &[Letra] {
+        &self.letras
+    }
+
     pub fn con_enlaces(self, enlaces: Vec<Enlace>) -> Self {
         Self { enlaces, ..self }
     }
@@ -266,9 +270,9 @@ impl Texto {
 }
 
 /// El guion que corta una palabra al final del renglón. PDFium lo marca de más de una manera.
-const CORTE: char = '\u{2}';
+pub(crate) const CORTE: char = '\u{2}';
 /// Una letra que ya se contó con la anterior.
-const NADA: char = '\0';
+pub(crate) const NADA: char = '\0';
 
 pub(crate) fn signo(codigo: u32) -> char {
     match codigo {

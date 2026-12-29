@@ -51,7 +51,52 @@ frases! {
     falta_pin: "Escribí el PIN de la tarjeta.", "Type the PIN of your card.";
     suelto: "Este es el complemento con el que Pidi firma. Abrí un PDF con Pidi y elegí «Firmar…» con el clic derecho.",
         "This is the add-on that Pidi signs with. Open a PDF with Pidi and choose “Sign…” from the right-click menu.";
+    mi_firma: "Mi firma", "My signature";
+    dibujarla: "Dibujar", "Draw";
+    subirla: "Subir una imagen", "Upload an image";
+    escribirla: "Escribir", "Type";
+    firma_aca: "Firmá acá con el ratón, el lápiz o el dedo", "Sign here with the mouse, pen or finger";
+    que_imagen: "Una foto o un escaneo de tu firma, en PNG o JPG, sobre papel blanco",
+        "A photo or scan of your signature, PNG or JPG, on white paper";
+    escribi_tu_nombre: "Escribí tu nombre abajo", "Type your name below";
+    deshacer: "Deshacer", "Undo";
+    borrar: "Borrar", "Clear";
+    azul: "Azul", "Blue";
+    negro: "Negro", "Black";
+    elegir_imagen: "Elegir imagen…", "Choose image…";
+    otra_letra: "Otra letra", "Other style";
+    asi_queda: "Así va a quedar", "How it will look";
+    lugar: "Dónde va", "Position";
+    arriba: "Arriba", "Above";
+    al_lado: "Al lado", "Beside";
+    tamano: "Tamaño", "Size";
+    quitarla: "Quitar mi firma", "Remove";
+    guardar: "Guardar", "Save";
+    solo_aca: "Queda solo en este equipo. Los datos del aviso los pone siempre tu firma digital.",
+        "It stays on this computer only. The details always come from your digital signature.";
+    no_se_guardo_firma: "No se pudo guardar tu firma.", "Your signature could not be saved.";
+    no_se_quito_firma: "No se pudo quitar tu firma.", "Your signature could not be removed.";
+    filtro_imagenes: "Imágenes\0*.png;*.jpg;*.jpeg\0\0", "Images\0*.png;*.jpg;*.jpeg\0\0";
     filtro: "Documentos PDF\0*.pdf\0\0", "PDF documents\0*.pdf\0\0";
+}
+
+/// Por qué no sirve una imagen. El motor lo dice en español.
+pub fn imagen_mala(dice: &str) -> String {
+    let en = match dice {
+        _ if dice.contains("15 MB") => "The image is larger than 15 MB.",
+        _ if dice.contains("megapíxeles") => {
+            "The image is too large. Use one under 40 megapixels."
+        }
+        _ if dice.contains("nítida") => {
+            "The image is too small. Use one of at least 800 × 200 px."
+        }
+        _ if dice.contains("No se encontró") => {
+            "No signature was found in the image. Use a white or transparent background."
+        }
+        _ if dice.contains("muy poco") => "The signature is too small. Make it larger.",
+        _ => "The image could not be read. Choose a PNG or JPG.",
+    };
+    segun(dice, en).into()
 }
 
 pub fn se_guarda(nombre: &str) -> String {

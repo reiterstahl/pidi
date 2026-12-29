@@ -7,3 +7,4 @@ pub mod mundo;
 pub mod nombres;
 pub mod telefono;
 pub mod textos;
+pub mod trazo;

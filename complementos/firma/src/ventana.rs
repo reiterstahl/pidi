@@ -5,15 +5,22 @@
 //! el aviso. Mientras se aprueba en el teléfono tampoco se muestra: lo dice la franja de Pidi. Aparece
 //! si algo salió mal, o si la persona quiere cambiar algo.
 
-use crate::recuerdos;
-use crate::tema::{self, ACENTO, Tono};
+use crate::marco::{
+    self, Boton, ENCABEZADO, control, crear_control, elegir_todo, escribir, leer_campo,
+    mostrar_pintada, redondo,
+};
+use crate::tema::{self, Tono};
+use crate::{mi_firma, recuerdos};
+use esign_motor::aviso::FirmaPropia;
 use esign_motor::firmar::Avance;
 use esign_motor::persona::Persona;
 use pidi_firma::dibujo::Aviso;
 use pidi_firma::firma::{self, Documento, Fallo, Intentos, Leida};
 use pidi_firma::telefono::{self, Solicitud, TIPOS};
-use pidi_firma::{disenos, nombres, textos};
-use pidi_nucleo::complemento::{Dibujo, Edicion, Medio, Noticia, Orden, Sitio, recibir_clave};
+use pidi_firma::{disenos, mundo, nombres, textos};
+use pidi_nucleo::complemento::{
+    Dibujo, Edicion, MI_FIRMA, Medio, Noticia, Orden, Sitio, recibir_clave,
+};
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::io::{BufReader, Stdin, stdin, stdout};
@@ -22,8 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::{Dwm::*, Gdi::*};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Controls::Dialogs::*;
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -38,9 +44,6 @@ static TANDA: AtomicU64 = AtomicU64::new(0);
 const WM_EVENTO: u32 = WM_APP;
 /// Medidas a 96 ppp.
 const ANCHO: i32 = 420;
-/// El encabezado, que dibuja Pidi: el de Windows pone el título casi en el borde, y no se puede correr.
-const ENCABEZADO: i32 = 32;
-const ANCHO_CERRAR: i32 = 46;
 /// Lo que va debajo del encabezado.
 const ALTO: i32 = 306;
 /// Cuando alcanza con el número.
@@ -101,7 +104,7 @@ impl Modo {
 }
 
 /// Lo que llega de otros hilos.
-enum Evento {
+pub enum Evento {
     Pidi(Orden),
     /// Pidi se cerró o ya no quiere firmar.
     Fin,
@@ -109,6 +112,8 @@ enum Evento {
     Leido(u64, Result<Leido, Fallo>),
     /// El aviso con otro diseño.
     Redibujado(Dibujado),
+    /// La ventana de la firma manuscrita tiene algo nuevo que mostrar.
+    MiFirma(Box<mi_firma::Hecho>),
     /// En chico, y de qué tanda.
     Muestra(u64, usize, Dibujo),
     Avance(Avance),
@@ -120,19 +125,19 @@ enum Evento {
 }
 
 #[derive(Clone)]
-enum Quien {
+pub enum Quien {
     Tarjeta(Leida),
     Telefono(Persona),
 }
 
 /// Con qué diseño, lo que mide en puntos y cómo se ve.
-struct Dibujado {
+pub struct Dibujado {
     diseno: usize,
     medidas: (f32, f32),
     dibujo: Dibujo,
 }
 
-enum Leido {
+pub enum Leido {
     Listo {
         documento: Arc<Documento>,
         quien: Quien,
@@ -188,9 +193,6 @@ struct Estado {
 
 thread_local! {
     static ESTADO: RefCell<Option<Estado>> = const { RefCell::new(None) };
-    static LETRAS: Cell<[HFONT; 3]> = const { Cell::new([HFONT(std::ptr::null_mut()); 3]) };
-    /// Si el ratón está sobre la cruz de cerrar.
-    static EN_LA_CRUZ: Cell<bool> = const { Cell::new(false) };
     /// Lo último que se dijo es un problema: va en rojo.
     static MAL: Cell<bool> = const { Cell::new(false) };
     static MODO: Cell<Modo> = const { Cell::new(Modo::Pin) };
@@ -236,6 +238,8 @@ pub fn ejecutar() {
     let Ok(hwnd) = crear(HWND(opciones.pidi as _)) else { std::process::exit(1) };
     let (tx, rx) = mpsc::channel();
     escuchar(hwnd, entrada, tx.clone());
+    // Antes que nada: puede ser el diseño que se usó la última vez.
+    disenos::poner_mia(FirmaPropia::cargar(&mundo::carpeta_firma()));
     ESTADO.set(Some(Estado {
         hwnd,
         opciones,
@@ -263,12 +267,13 @@ pub fn ejecutar() {
     con(|e| {
         contar(Noticia::Medio(e.medio));
         contar(Noticia::Disenos(disenos::nombres()));
+        contar(Noticia::MiFirma(disenos::mia().is_some()));
         e.leer();
     });
     let mut m = MSG::default();
     unsafe {
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
-            if !atajo(hwnd, &m) {
+            if !atajo(hwnd, &m) && !mi_firma::atajo(&m) {
                 _ = TranslateMessage(&m);
                 DispatchMessageW(&m);
             }
@@ -278,7 +283,7 @@ pub fn ejecutar() {
     std::process::exit(0);
 }
 
-fn mandar(hwnd: isize, tx: &mpsc::Sender<Evento>, e: Evento) {
+pub fn mandar(hwnd: isize, tx: &mpsc::Sender<Evento>, e: Evento) {
     _ = tx.send(e);
     unsafe { _ = PostMessageW(Some(HWND(hwnd as _)), WM_EVENTO, WPARAM(0), LPARAM(0)) };
 }
@@ -300,7 +305,7 @@ fn contar(n: Noticia) {
 }
 
 /// PDFium viene con Pidi, que está una carpeta más arriba.
-fn pdfium() -> PathBuf {
+pub fn pdfium() -> PathBuf {
     let aqui = std::env::current_exe().unwrap_or_default();
     let carpeta = aqui.parent().unwrap_or(Path::new("."));
     let de_pidi = carpeta.parent().unwrap_or(carpeta).join("pdfium.dll");
@@ -365,7 +370,7 @@ impl Estado {
         let (hwnd, tx, tanda) = (self.hwnd.0 as isize, self.tx.clone(), self.tanda);
         TANDA.store(tanda, Ordering::Relaxed);
         en_su_hilo(move || {
-            for n in 0..disenos::CUANTOS {
+            for n in disenos::hay() {
                 if TANDA.load(Ordering::Relaxed) != tanda {
                     return;
                 }
@@ -374,6 +379,29 @@ impl Estado {
                 }
             }
         });
+    }
+
+    fn abrir_mi_firma(&self) {
+        let (Some(aviso), Some((_, quien))) = (&self.aviso, &self.listo) else { return };
+        if self.firmando || self.esperando() || self.a_la_vista() {
+            return;
+        }
+        let nombre = match quien {
+            Quien::Tarjeta(l) => &l.persona.nombre,
+            Quien::Telefono(p) => &p.nombre,
+        };
+        let pidi = HWND(self.opciones.pidi as _);
+        mi_firma::abrir(self.hwnd, pidi, self.tx.clone(), aviso.clone(), nombre);
+    }
+
+    /// Se guardó una, y es la que se va a usar; o se quitó.
+    fn cambio_mi_firma(&mut self) {
+        let hay = disenos::mia().is_some();
+        contar(Noticia::MiFirma(hay));
+        if hay || self.diseno == MI_FIRMA {
+            self.cambiar_diseno(if hay { MI_FIRMA } else { 0 });
+        }
+        self.pedir_muestras();
     }
 
     /// Firmar con otra cosa, y averiguar de nuevo quién firma.
@@ -398,6 +426,7 @@ impl Estado {
                 }
             }
             Evento::Pidi(Orden::Diseno(n)) => self.cambiar_diseno(n),
+            Evento::Pidi(Orden::MiFirma) => self.abrir_mi_firma(),
             Evento::Pidi(Orden::Opciones) => {
                 if self.esperando() && !self.a_la_vista() {
                     self.mostrar(Modo::Telefono, None);
@@ -452,7 +481,7 @@ impl Estado {
             Evento::Muestra(tanda, diseno, dibujo) if tanda == self.tanda => {
                 contar(Noticia::Muestra { diseno, dibujo })
             }
-            Evento::Redibujado(_) | Evento::Muestra(..) => {}
+            Evento::Redibujado(_) | Evento::Muestra(..) | Evento::MiFirma(_) => {}
             Evento::Avance(a) => self.decir(textos::avance(Some(a)), false),
             Evento::Firmado(r, intentos) => self.firmado(r, intentos),
             Evento::Enviada(turno, r) if turno == self.turno => self.enviada(r),
@@ -510,7 +539,7 @@ impl Estado {
         let pidi = HWND(self.opciones.pidi as _);
         unsafe {
             if !self.a_la_vista() {
-                colocar(self.hwnd, pidi);
+                marco::colocar(self.hwnd, pidi, acomodar);
                 // Como cualquier diálogo: mientras está, la ventana de la que cuelga no responde.
                 _ = EnableWindow(pidi, false);
                 mostrar_pintada(self.hwnd);
@@ -862,6 +891,10 @@ impl Estado {
     }
 }
 
+pub fn cambio_mi_firma() {
+    con(Estado::cambio_mi_firma);
+}
+
 impl Dibujado {
     fn contar(self) {
         let Self { diseno, medidas, dibujo } = self;
@@ -876,15 +909,8 @@ fn dibujar(aviso: &Aviso, diseno: usize) -> Result<Dibujado, Fallo> {
 }
 
 /// PDFium y los PDF muy anidados piden más pila que la de costumbre.
-fn en_su_hilo(tarea: impl FnOnce() + Send + 'static) {
+pub fn en_su_hilo(tarea: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new().stack_size(8 << 20).spawn(tarea).expect("no se pudo crear el hilo");
-}
-
-/// Lo que dice un control.
-fn leer_campo(c: HWND) -> String {
-    let mut b = vec![0u16; unsafe { GetWindowTextLengthW(c) } as usize + 1];
-    let n = unsafe { GetWindowTextW(c, &mut b) } as usize;
-    String::from_utf16_lossy(&b[..n])
 }
 
 /// Le pone los guiones al número, sin mover el cursor de donde se estaba escribiendo.
@@ -914,75 +940,11 @@ fn tomar_pin(campo: HWND) -> String {
     pin
 }
 
-/// Así lo que se escriba reemplaza lo que ya había.
-fn elegir_todo(campo: HWND) {
-    unsafe { SendMessageW(campo, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1))) };
-}
-
-fn escribir(c: HWND, texto: &str) {
-    // Volver a poner lo mismo lo borra y lo dibuja de nuevo.
-    if leer_campo(c) != texto {
-        unsafe { _ = SetWindowTextW(c, &HSTRING::from(texto)) };
-    }
-}
-
-/// La destapa cuando ya está dibujada: si no, un instante se la ve vacía.
-unsafe fn mostrar_pintada(h: HWND) {
-    let tapar = |si: bool| {
-        let si = windows::core::BOOL::from(si);
-        unsafe { _ = DwmSetWindowAttribute(h, DWMWA_CLOAK, (&raw const si).cast(), 4) };
-    };
-    tapar(true);
-    unsafe {
-        _ = ShowWindow(h, SW_SHOW);
-        _ = RedrawWindow(Some(h), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
-        // Que Windows junte lo dibujado antes de que se vea.
-        _ = DwmFlush();
-    }
-    tapar(false);
-}
-
-fn control(padre: HWND, id: u16) -> HWND {
-    unsafe { GetDlgItem(Some(padre), id as i32).unwrap_or_default() }
-}
-
 fn crear(pidi: HWND) -> windows::core::Result<HWND> {
     unsafe {
-        let modulo = GetModuleHandleW(None)?;
-        let clase = WNDCLASSW {
-            lpfnWndProc: Some(procedimiento),
-            hInstance: modulo.into(),
-            hCursor: LoadCursorW(None, IDC_ARROW)?,
-            lpszClassName: w!("PidiFirma"),
-            ..Default::default()
-        };
-        RegisterClassW(&clase);
-        let estilo = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-        let duena = IsWindow(Some(pidi)).as_bool().then_some(pidi);
-        let hwnd = CreateWindowExW(
-            // Compuesta: cada cambio aparece entero, sin que se vea borrar lo anterior.
-            WS_EX_DLGMODALFRAME | WS_EX_COMPOSITED,
-            w!("PidiFirma"),
-            &HSTRING::from(textos::titulo()),
-            estilo,
-            0,
-            0,
-            ANCHO,
-            ALTO,
-            // De Pidi: queda siempre encima, y no aparece en la barra de tareas.
-            duena,
-            None,
-            Some(modulo.into()),
-            None,
-        )?;
-        let t = tema::actual();
-        let oscuro = windows::core::BOOL::from(t.oscuro);
-        _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&raw const oscuro).cast(),
-            4,
-        );
+        let titulo = textos::titulo();
+        let hwnd =
+            marco::crear_ventana(w!("PidiFirma"), titulo, (ANCHO, ALTO), pidi, procedimiento)?;
         // El rótulo va justo antes del campo: así los lectores de pantalla saben qué se pide.
         for (id, clase, texto, estilo) in [
             (QUIEN, w!("STATIC"), "", SS_NOPREFIX | SS_ENDELLIPSIS),
@@ -1013,31 +975,6 @@ fn crear(pidi: HWND) -> windows::core::Result<HWND> {
         SendMessageW(control(hwnd, NOMBRE), EM_SETLIMITTEXT, Some(WPARAM(120)), None);
         SendMessageW(control(hwnd, NUMERO), EM_SETLIMITTEXT, Some(WPARAM(20)), None);
         Ok(hwnd)
-    }
-}
-
-fn crear_control(
-    padre: HWND,
-    clase: PCWSTR,
-    texto: &str,
-    estilo: i32,
-    id: u16,
-) -> windows::core::Result<HWND> {
-    unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            clase,
-            &HSTRING::from(texto),
-            WS_CHILD | WS_VISIBLE | WINDOW_STYLE(estilo as u32),
-            0,
-            0,
-            0,
-            0,
-            Some(padre),
-            Some(HMENU(id as usize as _)),
-            GetModuleHandleW(None).ok().map(Into::into),
-            None,
-        )
     }
 }
 
@@ -1119,29 +1056,6 @@ fn poner_modo(hwnd: HWND, modo: Modo) {
     acomodar(hwnd);
 }
 
-/// Le da el tamaño de la pantalla en la que está Pidi, y la centra sobre él.
-fn colocar(hwnd: HWND, pidi: HWND) {
-    unsafe {
-        let mut r = RECT::default();
-        if GetWindowRect(pidi, &mut r).is_err() || IsIconic(pidi).as_bool() {
-            _ = GetWindowRect(GetDesktopWindow(), &mut r);
-        }
-        let (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-        // Primero se la lleva a esa pantalla: así Windows dice con qué escala se ve ahí.
-        _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        acomodar(hwnd);
-        let mut v = RECT::default();
-        _ = GetWindowRect(hwnd, &mut v);
-        let (w, h) = (v.right - v.left, v.bottom - v.top);
-        let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        _ = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut m);
-        let t = m.rcWork;
-        let x = (x - w / 2).clamp(t.left, (t.right - w).max(t.left));
-        let y = (y - h / 2).clamp(t.top, (t.bottom - h).max(t.top));
-        _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    }
-}
-
 fn acomodar(hwnd: HWND) {
     unsafe {
         let ppp = GetDpiForWindow(hwnd).max(96);
@@ -1153,28 +1067,8 @@ fn acomodar(hwnd: HWND) {
         let alto = k(ENCABEZADO + if corto { ALTO_CORTO } else { ALTO });
         let (w, h) = (v.right - v.left - c.right + k(ANCHO), v.bottom - v.top - c.bottom + alto);
         _ = SetWindowPos(hwnd, None, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        let letra = |puntos: i32, peso: i32, cual: PCWSTR| {
-            CreateFontW(
-                -(puntos * ppp as i32 / 72),
-                0,
-                0,
-                0,
-                peso,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                CLEARTYPE_QUALITY,
-                0,
-                cual,
-            )
-        };
-        let (texto, signos) = (w!("Segoe UI"), w!("Segoe MDL2 Assets"));
-        let nuevas = [letra(10, 400, texto), letra(12, 600, texto), letra(8, 400, signos)];
-        let antes = LETRAS.replace(nuevas);
-        let [comun, fuerte, _] = LETRAS.get();
+        let antes = marco::hacer_letras(ppp);
+        let [comun, fuerte, _] = marco::letras();
         for (id, r) in lugares(ppp) {
             let c = control(hwnd, id);
             let f = if matches!(id, QUIEN | PASO) { fuerte } else { comun };
@@ -1191,9 +1085,10 @@ fn preguntar_archivo(
     hwnd: HWND,
     actual: &Path,
     titulo: &str,
+    filtro: &str,
     mostrar: impl FnOnce(&mut OPENFILENAMEW) -> bool,
 ) -> Option<PathBuf> {
-    let filtro: Vec<u16> = textos::filtro().encode_utf16().collect();
+    let filtro: Vec<u16> = filtro.encode_utf16().collect();
     let titulo = HSTRING::from(titulo);
     let mut ruta: Vec<u16> = HSTRING::from(actual).to_vec();
     ruta.resize(32 * 1024, 0);
@@ -1214,13 +1109,22 @@ fn preguntar_archivo(
     Some(OsString::from_wide(&ruta[..n]).into())
 }
 
+/// Un archivo que ya existe.
+pub fn abrir_archivo(hwnd: HWND, titulo: &str, filtro: &str) -> Option<PathBuf> {
+    preguntar_archivo(hwnd, Path::new(""), titulo, filtro, |o| {
+        o.Flags |= OFN_FILEMUSTEXIST;
+        unsafe { GetOpenFileNameW(o) }.as_bool()
+    })
+}
+
 /// Elegir otro lugar o nombre. Lo que ya existe nunca se reemplaza.
 fn elegir_destino(hwnd: HWND) {
     let Some(actual) = con(|e| (!e.firmando).then(|| e.destino.clone())).flatten() else { return };
-    let elegida = preguntar_archivo(hwnd, &actual, textos::cambiar_lugar(), |o| {
-        o.lpstrDefExt = w!("pdf");
-        unsafe { GetSaveFileNameW(o) }.as_bool()
-    });
+    let elegida =
+        preguntar_archivo(hwnd, &actual, textos::cambiar_lugar(), textos::filtro(), |o| {
+            o.lpstrDefExt = w!("pdf");
+            unsafe { GetSaveFileNameW(o) }.as_bool()
+        });
     let Some(elegida) = elegida else { return };
     con(|e| {
         let existe = elegida.exists();
@@ -1239,11 +1143,17 @@ fn elegir_copia(hwnd: HWND) {
         return;
     };
     let carpeta = HSTRING::from(copia.parent().unwrap_or(&copia));
-    let elegida = preguntar_archivo(hwnd, Path::new(""), textos::elegir_copia_firmada(), |o| {
-        o.lpstrInitialDir = PCWSTR(carpeta.as_ptr());
-        o.Flags |= OFN_FILEMUSTEXIST;
-        unsafe { GetOpenFileNameW(o) }.as_bool()
-    });
+    let elegida = preguntar_archivo(
+        hwnd,
+        Path::new(""),
+        textos::elegir_copia_firmada(),
+        textos::filtro(),
+        |o| {
+            o.lpstrInitialDir = PCWSTR(carpeta.as_ptr());
+            o.Flags |= OFN_FILEMUSTEXIST;
+            unsafe { GetOpenFileNameW(o) }.as_bool()
+        },
+    );
     if let Some(ruta) = elegida {
         con(|e| e.revisar(Some(ruta)));
     }
@@ -1290,87 +1200,17 @@ fn atajo(hwnd: HWND, m: &MSG) -> bool {
     true
 }
 
-fn redondo(dc: HDC, r: RECT, radio: i32, relleno: COLORREF, borde: COLORREF) {
-    unsafe {
-        let (pincel, pluma) = (CreateSolidBrush(relleno), CreatePen(PS_SOLID, 1, borde));
-        let antes = (SelectObject(dc, pincel.into()), SelectObject(dc, pluma.into()));
-        _ = RoundRect(dc, r.left, r.top, r.right, r.bottom, radio, radio);
-        SelectObject(dc, antes.0);
-        SelectObject(dc, antes.1);
-        _ = DeleteObject(pincel.into());
-        _ = DeleteObject(pluma.into());
-    }
-}
-
-fn cruz(h: HWND) -> RECT {
-    let ppp = unsafe { GetDpiForWindow(h) }.max(96) as i32;
-    let mut r = RECT::default();
-    unsafe { _ = GetClientRect(h, &mut r) };
-    RECT { left: r.right - ANCHO_CERRAR * ppp / 96, bottom: ENCABEZADO * ppp / 96, ..r }
-}
-
-fn resaltar_cruz(h: HWND, si: bool) {
-    if EN_LA_CRUZ.replace(si) != si {
-        unsafe { _ = InvalidateRect(Some(h), Some(&cruz(h)), true) };
-    }
-}
-
-/// El título, alineado con lo de abajo, y la cruz.
-fn pintar_encabezado(h: HWND, dc: HDC) {
-    let (t, x) = (tema::actual(), cruz(h));
-    let [comun, _, signos] = LETRAS.get();
-    let encima = EN_LA_CRUZ.get();
-    let mut titulo = RECT { left: 20 * x.bottom / ENCABEZADO, right: x.left, ..x };
-    let mut lugar = x;
-    unsafe {
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, t.texto);
-        let antes = SelectObject(dc, comun.into());
-        let modo = DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
-        let mut texto: Vec<u16> = textos::titulo().encode_utf16().collect();
-        DrawTextW(dc, &mut texto, &mut titulo, modo);
-        if encima {
-            // El rojo que usa Windows en la suya.
-            let rojo = CreateSolidBrush(COLORREF(0x1C2BC4));
-            FillRect(dc, &x, rojo);
-            _ = DeleteObject(rojo.into());
-            SetTextColor(dc, COLORREF(0xFFFFFF));
-        }
-        SelectObject(dc, signos.into());
-        DrawTextW(dc, &mut [0xE8BB], &mut lugar, modo | DT_CENTER);
-        SelectObject(dc, antes);
-    }
-}
-
 fn pintar_boton(d: &DRAWITEMSTRUCT) {
-    let tiene = |e: ODS_FLAGS| d.itemState.0 & e.0 != 0;
-    let (t, id, apagado) = (tema::actual(), d.CtlID as u16, tiene(ODS_DISABLED));
-    let radio = 8 * unsafe { GetDpiForWindow(d.hwndItem) }.max(96) as i32 / 96;
-    // La tinta oscura se lee bien sobre el coral; la blanca, no.
-    const TINTA: COLORREF = COLORREF(0x1D1816);
+    let id = d.CtlID as u16;
     let del_tipo = (TIPO..=TIPO_ULTIMO).contains(&id) && ELEGIDO.get() == (id - TIPO) as usize;
-    let (relleno, tinta) = match id {
-        FIRMAR if !apagado => (ACENTO, TINTA),
-        _ if del_tipo || tiene(ODS_SELECTED) => (t.elegido, t.texto),
-        _ => (t.encima, if apagado { t.borde } else { t.texto }),
-    };
-    let borde = match () {
-        _ if tiene(ODS_FOCUS) => t.texto,
-        _ if del_tipo => t.apagado,
-        _ => relleno,
-    };
-    let mut texto: Vec<u16> = leer_campo(d.hwndItem).encode_utf16().collect();
-    let mut r = d.rcItem;
-    unsafe {
-        FillRect(d.hDC, &r, t.pincel_barra);
-        redondo(d.hDC, r, radio, relleno, borde);
-        let antes = SelectObject(d.hDC, LETRAS.get()[0].into());
-        SetBkMode(d.hDC, TRANSPARENT);
-        SetTextColor(d.hDC, tinta);
-        let modo = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
-        DrawTextW(d.hDC, &mut texto, &mut r, modo);
-        SelectObject(d.hDC, antes);
-    }
+    marco::pintar_boton(
+        d,
+        match id {
+            FIRMAR => Boton::Principal,
+            _ if del_tipo => Boton::Elegido,
+            _ => Boton::Comun,
+        },
+    );
 }
 
 extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -1378,7 +1218,10 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_EVENTO => {
             // De a uno: atender algo puede traer otro mensaje.
             while let Some(e) = con(|e| e.rx.try_recv().ok()).flatten() {
-                con(|estado| estado.atender(e));
+                match e {
+                    Evento::MiFirma(hecho) => mi_firma::llego(*hecho),
+                    e => _ = con(|estado| estado.atender(e)),
+                }
             }
         }
         WM_ERASEBKGND => unsafe {
@@ -1397,52 +1240,9 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
                 };
                 redondo(dc, marco, k(8), t.barra, t.borde);
             }
-            pintar_encabezado(h, dc);
+            marco::pintar_encabezado(h, dc, textos::titulo());
             return LRESULT(1);
         },
-        // El encabezado pasa a ser parte de lo que dibuja Pidi. Los demás bordes quedan como los da Windows, con su sombra.
-        // SAFETY: en sus dos formas, `lp` empieza con el RECT de la ventana.
-        WM_NCCALCSIZE => unsafe {
-            let r = lp.0 as *mut RECT;
-            let arriba = (*r).top;
-            DefWindowProcW(h, msg, wp, lp);
-            (*r).top = arriba;
-        },
-        WM_NCHITTEST => unsafe {
-            let mut p = POINT { x: lp.0 as i16 as i32, y: (lp.0 >> 16) as i16 as i32 };
-            _ = ScreenToClient(h, &mut p);
-            let x = cruz(h);
-            let donde = match () {
-                _ if !(0..x.right).contains(&p.x) || !(0..x.bottom).contains(&p.y) => {
-                    return DefWindowProcW(h, msg, wp, lp);
-                }
-                _ if p.x >= x.left => HTCLOSE,
-                _ => HTCAPTION,
-            };
-            return LRESULT(donde as isize);
-        },
-        WM_NCMOUSEMOVE => {
-            let si = wp.0 as u32 == HTCLOSE;
-            resaltar_cruz(h, si);
-            let mut e = TRACKMOUSEEVENT {
-                cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                dwFlags: TME_LEAVE | TME_NONCLIENT,
-                hwndTrack: h,
-                dwHoverTime: 0,
-            };
-            unsafe {
-                _ = TrackMouseEvent(&mut e);
-                return DefWindowProcW(h, msg, wp, lp);
-            }
-        }
-        WM_NCMOUSELEAVE => resaltar_cruz(h, false),
-        // Windows dibujaría su propia cruz encima: se cierra al soltar, y nada más.
-        WM_NCLBUTTONDOWN if wp.0 as u32 == HTCLOSE => {}
-        WM_NCLBUTTONUP if wp.0 as u32 == HTCLOSE => {
-            // Que no siga roja la próxima vez que aparezca.
-            resaltar_cruz(h, false);
-            unsafe { _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) };
-        }
         // SAFETY: con este mensaje, `lp` es un DRAWITEMSTRUCT.
         WM_DRAWITEM => pintar_boton(unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) }),
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN => {
@@ -1483,7 +1283,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
         },
         WM_CLOSE => _ = con(Estado::desistir),
         WM_DESTROY => unsafe { PostQuitMessage(0) },
-        _ => return unsafe { DefWindowProcW(h, msg, wp, lp) },
+        _ => return marco::atender(h, msg, wp, lp),
     }
     LRESULT(0)
 }

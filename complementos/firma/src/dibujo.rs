@@ -102,16 +102,18 @@ impl Aviso {
     /// Como se va a ver sobre la página, con lo que mide en puntos.
     pub fn dibujar(&self, pdfium: &Path, diseno: usize) -> R<((f32, f32), Dibujo)> {
         let (ancho, alto) = FORMATO.medidas();
-        Ok(((ancho as f32, alto as f32), self.a_escala(pdfium, diseno, PIXELES_POR_PUNTO)?))
+        let d = self.a_escala(pdfium, &disenos::cual(diseno), PIXELES_POR_PUNTO)?;
+        Ok(((ancho as f32, alto as f32), d))
     }
 
     /// En chico, para elegirlo.
     pub fn muestra(&self, pdfium: &Path, diseno: usize) -> R<Dibujo> {
-        self.a_escala(pdfium, diseno, DE_MUESTRA)
+        self.a_escala(pdfium, &disenos::cual(diseno), DE_MUESTRA)
     }
 
-    fn a_escala(&self, pdfium: &Path, diseno: usize, escala: f32) -> R<Dibujo> {
-        let pdf = pagina_suelta(&disenos::cual(diseno), &self.0)?;
+    /// Con un diseño que todavía no es de los que se pueden elegir, a tantos píxeles por punto.
+    pub fn a_escala(&self, pdfium: &Path, diseno: &Diseno, escala: f32) -> R<Dibujo> {
+        let pdf = pagina_suelta(diseno, &self.0)?;
         // Uno a la vez: quien necesite otro espera solo por este.
         let motor = Motor::cargar(pdfium).map_err(|e| format!("{e:?}"))?;
         pixeles(&motor, &pdf, escala).map_err(|e| format!("{e:?}").into())

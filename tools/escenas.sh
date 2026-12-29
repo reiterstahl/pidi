@@ -245,6 +245,9 @@ seleccionar() {
   local x=715 y=168; raton $x $y; texto=$(cursor); [ "$texto" != "$flecha" ] || falla 'sobre el texto no cambia el cursor'
   xdotool click --repeat 2 --delay 60 1; hay_color 'doble clic' "$ELEGIDO" 200; foto seleccionar-palabra; tecla ctrl+c; copiado 'doble clic' 'Página'
   sleep 0.6; xdotool click --repeat 3 --delay 60 1; sleep 0.2; tecla ctrl+c; copiado 'triple clic' 'Página 2 de 800'
+  # También con su letra, para los programas que la entienden.
+  local html; html=$(xclip -o -selection clipboard -t text/html 2>/dev/null)
+  [[ $html == *"font-family:'DejaVu Sans'"*font-size:16pt*font-weight:bold*'>Página 2 de 800<'* ]] || falla "el formato: «${html:0:300}»"
   sleep 0.6; arrastra 640 $y 1260 210; foto seleccionar-arrastrando; tecla ctrl+c; copiado 'arrastrando' $'Página 2 de 800\n*\n*'
   tecla Escape; hay_color 'Escape' "$ELEGIDO" 0 0
   tecla ctrl+a; hay_color 'todo' "$ELEGIDO" 20000; foto seleccionar-todo

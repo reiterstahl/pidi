@@ -153,6 +153,9 @@ impl App {
 
     /// Cambia el diseño del aviso. Mientras el complemento lo dibuja, se ve la muestra.
     pub fn elegir_diseno(&mut self, n: usize) {
+        if !disenos::se_puede(n) {
+            return self.cargar_firma();
+        }
         let Some(f) = self.en_firma.as_mut().filter(|f| f.paso == Paso::Colocando) else { return };
         if n == disenos::elegido() || !f.vive || f.firmador.pedir(Orden::Diseno(n)).is_err() {
             return;
@@ -165,6 +168,13 @@ impl App {
         disenos::actualizar(self.hwnd);
         panel_firma::actualizar(self.hwnd);
         self.repintar_hojas();
+    }
+
+    /// La ventana del complemento donde se dibuja la firma manuscrita. Si la guarda, llega como un aviso.
+    pub fn cargar_firma(&mut self) {
+        if let Some(f) = self.en_firma.as_mut().filter(|f| f.vive && f.paso == Paso::Colocando) {
+            _ = f.firmador.pedir(Orden::MiFirma);
+        }
     }
 
     /// La ventana del complemento: corregir los datos, enviarla otra vez, elegir la copia firmada.
@@ -186,6 +196,7 @@ impl App {
                 self.decir_paso(Paso::Leyendo, (textos::averiguando(medio), ""));
             }
             Some(Noticia::Disenos(nombres)) => disenos::nombrar(nombres),
+            Some(Noticia::MiFirma(hay)) => disenos::hay_firma(self.hwnd, hay),
             Some(Noticia::Muestra { diseno, dibujo }) => disenos::llego(self.hwnd, diseno, dibujo),
             Some(Noticia::Aviso { diseno, medidas, dibujo }) => {
                 disenos::elegir(diseno);

@@ -3,6 +3,7 @@
 use crate::archivo::{Lector, pedir};
 use crate::complemento::Edicion;
 use crate::firmas::Firma;
+use crate::formato::{Clase, Escrito, Estilo, Estilos};
 use crate::fuentes;
 use crate::pdfium::*;
 use crate::texto::{Caja, Destino, Enlace, Letra, Texto, signo};
@@ -363,19 +364,31 @@ impl Documento {
     /// El texto de una página. Si no es una de las que se ven, la abre y la cierra: buscar no debe
     /// sacar de la memoria a las que se están leyendo.
     pub fn texto(&mut self, numero: usize) -> Result<Texto, Fallo> {
-        self.leer(numero, false)
+        self.leer(numero, false, None)
     }
 
     /// Lo mismo, y a dónde lleva cada enlace.
     pub fn texto_y_enlaces(&mut self, numero: usize) -> Result<Texto, Fallo> {
-        self.leer(numero, true)
+        self.leer(numero, true, None)
     }
 
-    fn leer(&mut self, numero: usize, enlaces: bool) -> Result<Texto, Fallo> {
+    /// Lo mismo, y cómo está escrita cada letra. Tarda más: es para copiar.
+    pub fn escrito(&mut self, numero: usize) -> Result<Escrito, Fallo> {
+        let mut estilos = Estilos::default();
+        let texto = self.leer(numero, true, Some(&mut estilos))?;
+        Ok(Escrito { texto, estilos })
+    }
+
+    fn leer(
+        &mut self,
+        numero: usize,
+        enlaces: bool,
+        estilos: Option<&mut Estilos>,
+    ) -> Result<Texto, Fallo> {
         let api = &self.biblioteca.api;
         if let Some(p) = self.abiertas.iter().find(|p| p.numero == numero) {
             // SAFETY: la página está abierta.
-            return Ok(unsafe { leer_texto(api, self.doc, p.puntero, enlaces) });
+            return Ok(unsafe { leer_texto(api, self.doc, p.puntero, enlaces, estilos) });
         }
         let indice = c_int::try_from(numero).map_err(|_| Fallo::Pagina(numero))?;
         // SAFETY: el documento está abierto, y PDFium revisa que el índice exista.
@@ -384,7 +397,7 @@ impl Documento {
             if puntero.is_null() {
                 return Err(Fallo::Pagina(numero));
             }
-            let texto = leer_texto(api, self.doc, puntero, enlaces);
+            let texto = leer_texto(api, self.doc, puntero, enlaces, estilos);
             (api.FPDF_ClosePage)(puntero);
             Ok(texto)
         }
@@ -543,7 +556,13 @@ impl Drop for Documento {
 
 /// # Safety
 /// `pagina` tiene que estar abierta.
-unsafe fn leer_texto(api: &Api, doc: Puntero, pagina: Puntero, con_enlaces: bool) -> Texto {
+unsafe fn leer_texto(
+    api: &Api,
+    doc: Puntero,
+    pagina: Puntero,
+    con_enlaces: bool,
+    estilos: Option<&mut Estilos>,
+) -> Texto {
     // PDFium ubica las letras según el papel sin girar. Tres puntos alcanzan para pasar de ahí a la
     // página como se ve, y agrandada no se pierde precisión con sus números enteros.
     const K: c_double = 64.0;
@@ -598,8 +617,57 @@ unsafe fn leer_texto(api: &Api, doc: Puntero, pagina: Puntero, con_enlaces: bool
         };
         let cuantas = (api.FPDFText_CountChars)(texto).min(LETRAS_MAXIMAS);
         let letras = (0..cuantas).map(letra).collect();
+        if let Some(e) = estilos {
+            leer_estilos(api, texto, cuantas, e);
+        }
         (api.FPDFText_ClosePage)(texto);
         Texto::nuevo(hoja, letras).con_enlaces(enlaces)
+    }
+}
+
+/// # Safety
+/// `texto` tiene que estar abierto y tener esa cantidad de letras.
+unsafe fn leer_estilos(api: &Api, texto: Puntero, cuantas: c_int, estilos: &mut Estilos) {
+    // Las letras que se escribieron juntas tienen todo igual.
+    let mut antes = (std::ptr::null_mut(), u32::MAX);
+    for i in 0..cuantas {
+        let trozo = unsafe { (api.FPDFText_GetTextObject)(texto, i) };
+        if trozo != antes.0 {
+            let suyo = (!trozo.is_null()).then(|| unsafe { leer_estilo(api, texto, i, trozo) });
+            antes = (trozo, suyo.map_or(u32::MAX, |e| estilos.lugar(e)));
+        }
+        estilos.de.push(antes.1);
+    }
+}
+
+unsafe fn leer_estilo(api: &Api, texto: Puntero, i: c_int, trozo: Puntero) -> Estilo {
+    unsafe {
+        // Si el nombre es más largo no lo escribe, y tampoco sirve.
+        let (mut nombre, mut es) = ([0u8; 256], 0);
+        let largo = nombre.len() as c_ulong;
+        let n = (api.FPDFText_GetFontInfo)(texto, i, nombre.as_mut_ptr(), largo, &mut es);
+        let n = if n <= largo { (n as usize).saturating_sub(1) } else { 0 };
+        // El tamaño puede estar repartido entre la letra y cuánto se la agranda.
+        let mut m = Matriz::default();
+        let hay = (api.FPDFText_GetMatrix)(texto, i, &mut m) != 0;
+        let agranda = if hay { m.c.hypot(m.d) } else { 1.0 };
+        let tamano = (api.FPDFText_GetFontSize)(texto, i) as f32 * agranda;
+        let clase = match es {
+            _ if es & LETRA_PAREJA != 0 => Clase::Pareja,
+            _ if es & LETRA_CON_REMATES != 0 => Clase::ConRemates,
+            _ => Clase::Lisa,
+        };
+        if (api.FPDFTextObj_GetTextRenderMode)(trozo) == TEXTO_INVISIBLE {
+            return Estilo::nuevo("", clase, tamano);
+        }
+        let mut e = Estilo::nuevo(&String::from_utf8_lossy(&nombre[..n]), clase, tamano);
+        e.negrita |= es & LETRA_NEGRITA != 0 || (api.FPDFText_GetFontWeight)(texto, i) >= 650;
+        e.cursiva |= es & LETRA_CURSIVA != 0;
+        let (mut r, mut g, mut b, mut a) = (0, 0, 0, 0);
+        if (api.FPDFText_GetFillColor)(texto, i, &mut r, &mut g, &mut b, &mut a) == 0 {
+            return e;
+        }
+        e.con_color([r, g, b].map(|v| v.min(255) as u8))
     }
 }
 

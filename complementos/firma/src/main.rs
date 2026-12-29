@@ -5,6 +5,14 @@
 //! `pidi-firma --idioma es|en --ventana <la de Pidi> --edicion <la del archivo> documento.pdf`
 
 #[cfg(windows)]
+#[path = "../../../crates/pidi/src/lienzo.rs"]
+#[allow(dead_code)]
+mod lienzo;
+#[cfg(windows)]
+mod marco;
+#[cfg(windows)]
+mod mi_firma;
+#[cfg(windows)]
 mod recuerdos;
 #[cfg(windows)]
 #[path = "../../../crates/pidi/src/tema.rs"]
