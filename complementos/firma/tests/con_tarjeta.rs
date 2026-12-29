@@ -153,6 +153,14 @@ fn dibuja_el_aviso() {
     for (x, y) in [(0, 0), (a.ancho - 1, 0), (a.ancho - 1, a.alto - 1)] {
         assert_ne!(punto(x, y), [255; 3], "{x} {y}");
     }
+    // La roseta tapa la página; el trazo solo tiene tinta, y lo demás se va a seguir leyendo.
+    let tapa = |d: &pidi_nucleo::complemento::Dibujo| {
+        d.pixeles.as_chunks::<4>().0.iter().filter(|p| p[3] == 255).count() * 100
+            / (d.ancho * d.alto)
+    };
+    let (_, trazo) = aviso.dibujar(Path::new(&pdfium), 3).unwrap();
+    assert!(a.opaco() && tapa(&trazo) < 40, "{} {}", tapa(&a), tapa(&trazo));
+    assert_eq!(trazo.pixeles[trazo.pixeles.len() - 4..], [255, 255, 255, 0]);
     // Para mirarlo.
     let mut ppm = format!("P6 {} {} 255\n", a.ancho, a.alto).into_bytes();
     a.pixeles.as_chunks::<4>().0.iter().for_each(|p| ppm.extend([p[2], p[1], p[0]]));

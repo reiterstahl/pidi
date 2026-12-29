@@ -214,8 +214,10 @@ firmar_mia() {
   [ "$(recordado Diseno)" = mifirma ] || falla "recordó «$(recordado Diseno)»"
   png=$(ls /tmp/casa/.wine/drive_c/users/*/AppData/Local/Pidi/Firma/mi-firma.png) || falla 'no la guardó'
   foto mia-elegida 1.5; hay_color 'la tinta azul en la página' '27 63 148' 15
+  # No tiene fondo: donde no hay tinta se ve la página, igual que después de firmar.
+  tecla Escape; arrastra 1095 955 900 330; foto mia-encima; hay_color 'la página detrás de la firma' '255 0 255' 6000; arrastra 900 330 1095 955
   # Se firma con ella, y la próxima vez empieza con ella.
-  tecla Escape; tecla Return; espera_pin mia; xdotool type 123456; tecla Return; firmado mia-firmado; franja firmado "$VERDE"; foto mia-firmado 1
+  tecla Return; espera_pin mia; xdotool type 123456; tecla Return; firmado mia-firmado; franja firmado "$VERDE"; foto mia-firmado 1
   hay_color 'la tinta en la copia' '27 63 148' 15; tecla f; foto mia-otra-vez 2.5; hay_color 'la recuerda' '27 63 148' 15
   # Escrita. Cancelar no cambia la guardada.
   cp "$png" /tmp/antes.png; abre_disenos; aprieta 1185 575; espera_mia cambiar; foto mia-guardada 1

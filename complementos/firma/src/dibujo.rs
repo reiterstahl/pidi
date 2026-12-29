@@ -19,9 +19,10 @@ const PIXELES_POR_PUNTO: f32 = 4.0;
 /// Para elegir entre todos se ven chicos.
 const DE_MUESTRA: f32 = 1.5;
 
-/// Un PDF de una página con solo el aviso, que ocupa todo el recuadro.
-fn pagina_suelta(diseno: &Diseno, datos: &Datos) -> R<Vec<u8>> {
+/// Un PDF de una página con solo el aviso, que ocupa todo el recuadro. La hoja es blanca o negra.
+fn pagina_suelta(diseno: &Diseno, datos: &Datos, blanca: bool) -> R<Vec<u8>> {
     let (ancho, alto) = diseno.formato.medidas();
+    let hoja = if blanca { String::new() } else { format!("q 0 g 0 0 {ancho} {alto} re f Q ") };
     let mut objetos = dibujar(diseno, datos, 0).objetos(5)?;
     let nombre = |n: &str| Object::Name(n.as_bytes().to_vec());
     let objeto = |n: u32| Object::Reference((n, 0));
@@ -40,7 +41,7 @@ fn pagina_suelta(diseno: &Diseno, datos: &Datos) -> R<Vec<u8>> {
         (1, Dictionary::from_iter(catalogo).into()),
         (2, Dictionary::from_iter(paginas).into()),
         (3, Dictionary::from_iter(pagina).into()),
-        (4, flujo(Dictionary::new(), "/Aviso Do")),
+        (4, flujo(Dictionary::new(), hoja + "/Aviso Do")),
     ] {
         objetos.push(Cambio { numero, generacion: 0, cuerpo });
     }
@@ -113,9 +114,17 @@ impl Aviso {
 
     /// Con un diseño que todavía no es de los que se pueden elegir, a tantos píxeles por punto.
     pub fn a_escala(&self, pdfium: &Path, diseno: &Diseno, escala: f32) -> R<Dibujo> {
-        let pdf = pagina_suelta(diseno, &self.0)?;
+        let [blanca, negra] = [true, false].map(|b| pagina_suelta(diseno, &self.0, b));
         // Uno a la vez: quien necesite otro espera solo por este.
         let motor = Motor::cargar(pdfium).map_err(|e| format!("{e:?}"))?;
-        pixeles(&motor, &pdf, escala).map_err(|e| format!("{e:?}").into())
+        let en = |pdf: &[u8]| pixeles(&motor, pdf, escala).map_err(|e| format!("{e:?}"));
+        let (mut d, oscuro) = (en(&blanca?)?, en(&negra?)?);
+        // Donde el aviso no tapa, una hoja sale blanca y la otra negra.
+        let (puntos, oscuros) =
+            (d.pixeles.as_chunks_mut::<4>().0, oscuro.pixeles.as_chunks::<4>().0);
+        for (p, o) in puntos.iter_mut().zip(oscuros) {
+            p[3] = 255 - p[1].saturating_sub(o[1]);
+        }
+        Ok(d)
     }
 }

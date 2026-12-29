@@ -143,7 +143,7 @@ pub enum Orden {
     Desistir,
 }
 
-/// El aviso ya dibujado, en BGRA y opaco.
+/// El aviso ya dibujado sobre blanco, en BGRA. El cuarto byte es cuánto tapa lo que tiene debajo.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dibujo {
     pub ancho: usize,
@@ -186,6 +186,25 @@ impl Dibujo {
             }));
         }
         Self { ancho, alto, pixeles }
+    }
+}
+
+impl Dibujo {
+    pub fn opaco(&self) -> bool {
+        self.pixeles.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
+    }
+
+    /// Lo pone encima de `abajo`, que mide lo mismo.
+    pub fn sobre(&self, abajo: &mut [u8]) {
+        let (abajo, _) = abajo.as_chunks_mut::<4>();
+        for (b, d) in abajo.iter_mut().zip(self.pixeles.as_chunks::<4>().0) {
+            // Lo que puso el blanco se cambia por lo que hay.
+            let pasa = 255 - u32::from(d[3]);
+            for i in 0..3 {
+                let v = u32::from(d[i]) + (u32::from(b[i]) * pasa + 127) / 255;
+                b[i] = v.saturating_sub(pasa).min(255) as u8;
+            }
+        }
     }
 }
 
@@ -453,6 +472,21 @@ mod pruebas {
         assert_eq!(s(0.0, 0.0, 0.1).dentro(hoja, medidas), s(0.0, 0.0, 0.6));
         // En una hoja más chica que el aviso, entra justo.
         assert_eq!(s(9.0, 9.0, 1.0).dentro((133.0, 90.0), medidas), s(0.0, 9.0, 0.5));
+    }
+
+    #[test]
+    fn lo_transparente_deja_ver_la_pagina() {
+        // Tinta azul que tapa todo, la mitad y nada, dibujada sobre blanco.
+        let pixeles = vec![200, 0, 0, 255, 227, 127, 127, 128, 255, 255, 255, 0];
+        let d = Dibujo { ancho: 3, alto: 1, pixeles };
+        assert!(!d.opaco());
+        for (pagina, medio) in [(255, [227, 127, 127]), (0, [100, 0, 0])] {
+            let mut abajo = vec![pagina; 12];
+            d.sobre(&mut abajo);
+            assert_eq!(abajo[..3], [200, 0, 0]);
+            assert_eq!(abajo[4..7], medio);
+            assert_eq!(abajo[8..11], [pagina; 3]);
+        }
     }
 
     #[test]

@@ -1144,6 +1144,22 @@ impl App {
         unsafe {
             IntersectClipRect(dc, 0, arriba, ancho, arriba + self.area.alto as i32);
             self.pintar_aviso(dc);
+            self.pintar_hojas(dc, arriba);
+            if let Some(r) = barra::pintar_marco_clave(dc, self.hwnd, self.area.ppp) {
+                ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
+            }
+            if let Some(r) = self.pintar_logo(dc) {
+                ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
+            }
+            let todo =
+                RECT { left: 0, top: arriba, right: ancho, bottom: arriba + self.area.alto as i32 };
+            FillRect(dc, &todo, t.pincel_fondo);
+        }
+    }
+
+    /// Las páginas que se ven. Cada una deja recortado su lugar.
+    fn pintar_hojas(&self, dc: HDC, arriba: i32) {
+        unsafe {
             if let Some(m) = &self.mostrado {
                 let papel = CreateSolidBrush(PAPEL);
                 for p in &m.lugar.puestos {
@@ -1175,15 +1191,6 @@ impl App {
                 }
                 _ = DeleteObject(papel.into());
             }
-            if let Some(r) = barra::pintar_marco_clave(dc, self.hwnd, self.area.ppp) {
-                ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
-            }
-            if let Some(r) = self.pintar_logo(dc) {
-                ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
-            }
-            let todo =
-                RECT { left: 0, top: arriba, right: ancho, bottom: arriba + self.area.alto as i32 };
-            FillRect(dc, &todo, t.pincel_fondo);
         }
     }
 }

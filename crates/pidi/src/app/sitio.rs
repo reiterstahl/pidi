@@ -419,6 +419,29 @@ impl App {
         });
     }
 
+    /// El aviso como se va a ver, con lo que la página tiene debajo.
+    fn sobre_la_pagina(&self, dc: HDC, r: &RECT, d: &Dibujo) -> Option<Vec<u8>> {
+        unsafe {
+            let info = informar(d.ancho, d.alto);
+            let mut puntos = std::ptr::null_mut();
+            let mapa = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut puntos, None, 0).ok()?;
+            let aparte = CreateCompatibleDC(Some(dc));
+            let antes = SelectObject(aparte, mapa.into());
+            _ = SetViewportOrgEx(aparte, -r.left, -r.top, None);
+            FillRect(aparte, r, tema::actual().pincel_fondo);
+            self.pintar_hojas(aparte, self.arriba());
+            _ = GdiFlush();
+            // `mapa` mide lo que `d`, con cuatro bytes por punto.
+            let mut junto =
+                std::slice::from_raw_parts(puntos.cast::<u8>(), d.pixeles.len()).to_vec();
+            SelectObject(aparte, antes);
+            _ = DeleteDC(aparte);
+            _ = DeleteObject(mapa.into());
+            d.sobre(&mut junto);
+            Some(junto)
+        }
+    }
+
     /// Lo pinta por delante de las hojas, y deja recortado su lugar.
     pub(super) fn pintar_aviso(&self, dc: HDC) {
         let Some(r) = self.recuadro() else { return };
@@ -441,7 +464,10 @@ impl App {
                 FillRect(dc, &q, pincel);
                 tapar(&q);
             }
-            let (info, puntos) = (informar(w, h), d.pixeles.as_ptr().cast());
+            // Si deja ver la página, sale ya junto con ella: pintarla antes haría un parpadeo.
+            let junto = if d.opaco() { None } else { self.sobre_la_pagina(dc, &r, d) };
+            let puntos = junto.as_ref().unwrap_or(&d.pixeles).as_ptr().cast();
+            let info = informar(w, h);
             let (w, h) = (w as u32, h as u32);
             SetDIBitsToDevice(dc, r.left, r.top, w, h, 0, 0, 0, h, puntos, &info, DIB_RGB_COLORS);
             tapar(&r);
