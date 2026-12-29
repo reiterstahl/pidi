@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . tools/turnos.sh
 tools/en-docker.sh bash -c 'cd complementos && cargo build -q -p tarjeta-falsa &&
+  cargo test -p pidi-firma --features pruebas --lib --bins >&2 &&
   cargo test -p pidi-firma --features pruebas --no-run --message-format=json' \
   >.cache/pruebas-firma.json
 cual() { sed -n 's/.*"name":"'"$1"'".*"executable":"\([^"]*\)".*/\1/p' .cache/pruebas-firma.json | tail -1; }

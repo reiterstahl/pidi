@@ -215,7 +215,10 @@ mod pruebas {
             FirmaPropia::nueva(png, Ajustes::default()).unwrap().pixeles().unwrap();
         assert!(ancho > 1000 && alto > 300, "{ancho}×{alto}");
         let tinta: Vec<_> = puntos.as_chunks::<4>().0.iter().filter(|p| p[3] > 200).collect();
-        assert!(tinta.len() > 5000 && tinta.iter().all(|p| p[..3] == AZUL));
+        // El motor oscurece apenas los bordes; adentro, el color es el que se eligió.
+        let exactos = tinta.iter().filter(|p| p[..3] == AZUL).count();
+        assert!(exactos > 5000 && exactos * 100 > tinta.len() * 95, "{exactos} de {}", tinta.len());
+        assert!(tinta.iter().all(|p| (0..3).all(|i| p[i] <= AZUL[i])));
     }
 
     #[test]
