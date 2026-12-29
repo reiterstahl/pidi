@@ -260,9 +260,9 @@ mod mac {
             Ok(())
         }
 
-        /// Con la barra apretada, el campo de buscar se achica al salir y macOS la reacomoda.
+        /// Con la barra apretada, macOS esconde botones. El de buscar tiene que estar siempre. 560 es lo mínimo.
         fn angosta(&mut self) -> Nada {
-            for ancho in [922, 760] {
+            for ancho in [922, 760, 560] {
                 let CGSize { width: w, height: h } = self.tamano;
                 let lugar = format!("40 {} {ancho} 600 0 0 {w} {h} ", h - 660.0);
                 let orden = ["write", IDENTIDAD, "NSWindow Frame Pidi", &lugar];

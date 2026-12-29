@@ -37,7 +37,7 @@ pub struct Partes {
     de_cuantas: Retained<NSTextField>,
     zoom: Retained<NSTextField>,
     cuenta: Retained<NSTextField>,
-    campo: Retained<NSSearchToolbarItem>,
+    campo: Retained<NSSearchField>,
     /// Lo último que se mostró.
     estado: RefCell<Estado>,
 }
@@ -76,7 +76,7 @@ define_class!(
         /// Lo que se escribe para buscar se busca enseguida.
         #[unsafe(method(controlTextDidChange:))]
         fn cambio(&self, n: &NSNotification) {
-            if es(n.object().as_deref(), &self.ivars().campo.searchField()) {
+            if es(n.object().as_deref(), &self.ivars().campo) {
                 self.buscar();
             }
         }
@@ -134,14 +134,12 @@ impl Barra {
         let numero = NSTextField::textFieldWithString(&NSString::new(), hilo);
         numero.setAlignment(NSTextAlignment::Right);
         numero.setAccessibilityLabel(Some(&NSString::from_str(textos::pagina_actual())));
-        let campo = NSSearchToolbarItem::initWithItemIdentifier(
-            NSSearchToolbarItem::alloc(hilo),
-            &NSString::from_str(BUSCAR),
-        );
-        campo.setPreferredWidthForSearchField(190.0);
-        let buscar = NSString::from_str(textos::botones().buscar.1);
-        campo.setLabel(&buscar);
-        campo.searchField().setPlaceholderString(Some(&buscar));
+        // No es un `NSSearchToolbarItem`: en una ventana angosta ese se encoge hasta ser un botón, y macOS 15 lo abre y
+        // lo cierra a destiempo. Lo que se escribía iba a la página, y lo de la página, al campo.
+        let campo = NSSearchField::new(hilo);
+        campo.setTranslatesAutoresizingMaskIntoConstraints(false);
+        campo.widthAnchor().constraintEqualToConstant(190.0).setActive(true);
+        campo.setPlaceholderString(Some(&NSString::from_str(textos::botones().buscar.1)));
         let este = Self::alloc(hilo).set_ivars(Partes {
             id,
             barra: barra.clone(),
@@ -156,7 +154,7 @@ impl Barra {
         let v = este.ivars();
         unsafe {
             v.numero.setDelegate(Some(ProtocolObject::from_ref(&*este)));
-            v.campo.searchField().setDelegate(Some(ProtocolObject::from_ref(&*este)));
+            v.campo.setDelegate(Some(ProtocolObject::from_ref(&*este)));
         }
         barra.setDelegate(Some(ProtocolObject::from_ref(&*este)));
         este
@@ -191,15 +189,17 @@ impl Barra {
 
     fn crear(&self, cual: &str) -> Option<Retained<NSToolbarItem>> {
         let (hilo, b, v) = (self.mtm(), textos::botones(), self.ivars());
-        if cual == BUSCAR {
-            return Some(Retained::into_super(v.campo.clone()));
-        }
         let item = NSToolbarItem::initWithItemIdentifier(
             NSToolbarItem::alloc(hilo),
             &NSString::from_str(cual),
         );
-        if DE_BUSCAR.contains(&cual) {
-            // Si la ventana es angosta, que se escondan los demás.
+        // Si la ventana es angosta, que se escondan los demás.
+        if cual == BUSCAR {
+            item.setVisibilityPriority(NSToolbarItemVisibilityPriorityUser);
+            item.setLabel(&NSString::from_str(b.buscar.1));
+            item.setView(Some(&v.campo));
+            return Some(item);
+        } else if DE_BUSCAR.contains(&cual) {
             item.setVisibilityPriority(NSToolbarItemVisibilityPriorityHigh);
         }
         let paso = |p| (sel!(pidiPaso:), etiqueta(p));
@@ -260,7 +260,6 @@ impl Barra {
         v.numero.setEnabled(e.paginas > 0);
         v.de_cuantas.setStringValue(&texto((e.paginas > 0).then(|| textos::de_cuantas(e.paginas))));
         v.zoom.setStringValue(&texto(e.zoom.map(|z| format!("{z} %"))));
-        v.campo.searchField().setEnabled(e.paginas > 0);
         v.campo.setEnabled(e.paginas > 0);
         v.barra.validateVisibleItems();
     }
@@ -299,7 +298,6 @@ impl Barra {
 
     pub fn escribir_pagina(&self) {
         let v = self.ivars();
-        app::partes(v.id, |p| p.hoja.retener_teclado(false));
         if let Some(ventana) = v.numero.window() {
             ventana.makeFirstResponder(Some(&v.numero));
         }
@@ -307,10 +305,8 @@ impl Barra {
 
     /// Lleva el teclado al campo, con lo elegido o lo último que se buscó.
     pub fn empezar_a_buscar(&self) {
-        let campo = self.ivars().campo.searchField();
-        app::partes(self.ivars().id, |p| p.hoja.retener_teclado(false));
+        let campo = &self.ivars().campo;
         let que = ver(self.ivars().id, |l| l.para_buscar()).unwrap_or_default();
-        self.ivars().campo.beginSearchInteraction();
         if !que.is_empty() {
             campo.setStringValue(&NSString::from_str(&que));
             self.buscar();
@@ -319,19 +315,14 @@ impl Barra {
     }
 
     fn buscar(&self) {
-        let que = self.ivars().campo.searchField().stringValue().to_string();
+        let que = self.ivars().campo.stringValue().to_string();
         con(self.ivars().id, |l| if que.is_empty() { l.dejar_de_buscar() } else { l.buscar(que) });
     }
 
     fn dejar_de_buscar(&self) {
-        let campo = self.ivars().campo.clone();
-        campo.searchField().setStringValue(&NSString::new());
-        campo.endSearchInteraction();
+        self.ivars().campo.setStringValue(&NSString::new());
         con(self.ivars().id, |l| l.dejar_de_buscar());
         app::al_teclado(self.ivars().id);
-        // En una ventana angosta, macOS 15 termina de abrir el campo recién cuando se lo cierra, y vuelve a poner ahí
-        // el cursor (`_postProcessForBeginningSearchInteraction`). No hay cómo cancelarlo.
-        app::partes(self.ivars().id, |p| p.hoja.retener_teclado(true));
     }
 
     pub fn contar(&self, cuenta: &str) {
