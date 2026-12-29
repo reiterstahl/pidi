@@ -327,6 +327,8 @@ impl Barra {
     }
 
     fn dejar_de_buscar(&self) {
+        // Antes de tocar la barra: al reacomodarla, macOS 15 le devuelve el teclado a quien lo tenía.
+        volver(self.ivars().id);
         let campo = self.ivars().campo.clone();
         campo.searchField().setStringValue(&NSString::new());
         campo.endSearchInteraction();
