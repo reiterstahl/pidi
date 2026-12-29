@@ -2,6 +2,7 @@
 
 use crate::app::{self, Id, con, ver};
 use crate::{tema, textos};
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -10,6 +11,16 @@ use objc2_foundation::*;
 use pidi_nucleo::lector::{Marco, Paso};
 use pidi_nucleo::texto::Destino;
 use pidi_nucleo::vista::Area;
+use std::ptr::{NonNull, null_mut};
+
+const INICIO: u16 = 115;
+const RE_PAG: u16 = 116;
+const FIN: u16 = 119;
+const AV_PAG: u16 = 121;
+const IZQUIERDA: u16 = 123;
+const DERECHA: u16 = 124;
+const ABAJO: u16 = 125;
+const ARRIBA: u16 = 126;
 
 /// La franja de la firma, en puntos.
 const FRANJA: f64 = 34.0;
@@ -223,6 +234,26 @@ pub fn marco(puntos: NSSize, k: f64) -> Marco {
     Marco { area, franja: px(FRANJA) }
 }
 
+/// Las teclas de moverse, sin ⌘, van a la hoja sin pasar por los menús. macOS busca ahí si alguna es un atajo, y la
+/// primera vez carga el menú Servicios: Pidi se quedaba quieto hasta unos segundos.
+pub fn atajar_teclas(hilo: MainThreadMarker) {
+    let atajar = RcBlock::new(move |e: NonNull<NSEvent>| {
+        let evento = unsafe { e.as_ref() };
+        let de_moverse = matches!(
+            evento.keyCode(),
+            INICIO | RE_PAG | FIN | AV_PAG | IZQUIERDA | DERECHA | ABAJO | ARRIBA
+        );
+        let hoja = || evento.window(hilo)?.firstResponder()?.downcast::<Contenido>().ok();
+        let hecho = de_moverse && hoja().is_some_and(|h| h.atender(evento));
+        if hecho { null_mut() } else { e.as_ptr() }
+    });
+    let vigia = unsafe {
+        NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &atajar)
+    };
+    // Dura lo mismo que la app.
+    std::mem::forget(vigia);
+}
+
 impl Contenido {
     /// Devuelve si esa tecla hace algo. Las que van con ⌘ son de los menús.
     fn atender(&self, e: &NSEvent) -> bool {
@@ -231,14 +262,6 @@ impl Contenido {
         const ESC: u16 = 53;
         const RETORNO_DE_NUMEROS: u16 = 76;
         const F3: u16 = 99;
-        const INICIO: u16 = 115;
-        const RE_PAG: u16 = 116;
-        const FIN: u16 = 119;
-        const AV_PAG: u16 = 121;
-        const IZQUIERDA: u16 = 123;
-        const DERECHA: u16 = 124;
-        const ABAJO: u16 = 125;
-        const ARRIBA: u16 = 126;
         let m = e.modifierFlags();
         if m.intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Control) {
             return false;

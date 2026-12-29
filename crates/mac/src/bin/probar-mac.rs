@@ -271,32 +271,44 @@ mod mac {
                 let v = self.ventana()?;
                 let bien = (v.size.width - ancho as f64).abs() < 2.0;
                 self.anotar(&format!("se abre de {ancho}"), bien, &format!("{:.0}", v.size.width));
-                self.ver(&format!("{ancho}: abre"), |b| b.hay())?;
+                let abre = self.ver(&format!("{ancho}: abre"), |b| b.hay())?;
                 for vez in 1..=2 {
                     self.tecla(B);
                     self.escribir("total");
-                    std::thread::sleep(Duration::from_millis(700));
-                    self.capturar(&format!("{ancho}: busca {vez}"));
+                    self.marcado(&format!("{ancho}: busca {vez}"))?;
                     self.tecla(ESC);
                     std::thread::sleep(Duration::from_millis(400));
                     self.tecla(CERO);
                     let que = format!("{ancho}: Esc {vez}, las teclas van a la página");
-                    let entera = self.ver(&que, |b| b.hay() && b.ancho < 140.0)?;
+                    let entera = self.ver(&que, |b| b.hay() && b.ancho < abre.ancho * 0.9)?;
                     self.tecla(DOS);
                     let que = format!("{ancho}: y siguen yendo {vez}");
                     self.ver(&que, |b| b.ancho > entera.ancho + 5.0 || !b.hay())?;
+                    // La primera vez, macOS cargaba el menú Servicios y lo que se apretara después esperaba 3 s.
+                    let desde = Instant::now();
+                    self.tecla(INICIO);
+                    self.tecla(CERO);
+                    let que = format!("{ancho}: Inicio {vez}, y la que sigue");
+                    self.ver(&que, |b| b.hay() && b.ancho < abre.ancho * 0.9)?;
+                    let t = desde.elapsed().as_millis();
+                    self.anotar(
+                        &format!("{ancho}: Inicio {vez} no detiene"),
+                        t < 2500,
+                        &format!("{t} ms"),
+                    );
+                    self.tecla(DOS);
                     self.tecla(INICIO);
                 }
                 // Pero si se vuelve a buscar enseguida, lo que se escribe va al campo: en la página, el 1 cambiaría
                 // el tamaño.
-                let antes = self.ver(&format!("{ancho}: a lo ancho"), |b| b.hay())?;
+                let ancha = |b: &Bloque| b.hay() && b.ancho > abre.ancho * 0.9;
+                let antes = self.ver(&format!("{ancho}: a lo ancho"), ancha)?;
                 self.tecla(B);
                 self.escribir("total");
                 self.tecla(ESC);
                 self.tecla(B);
                 self.tecla(UNO);
-                std::thread::sleep(Duration::from_millis(700));
-                self.capturar(&format!("{ancho}: busca enseguida"));
+                self.marcado(&format!("{ancho}: busca enseguida"))?;
                 self.tecla(ESC);
                 std::thread::sleep(Duration::from_millis(400));
                 self.tecla(INICIO);
@@ -805,6 +817,24 @@ mod mac {
                     return if bien { Ok(b) } else { Err(format!("no pasó: {que}")) };
                 }
                 antes = Some(b);
+                std::thread::sleep(Duration::from_millis(80));
+            }
+        }
+
+        /// El resultado de una búsqueda se ve marcado en la hoja. Es naranja, y ahí no hay otra cosa así.
+        fn marcado(&mut self, que: &str) -> Nada {
+            let inicio = Instant::now();
+            loop {
+                let (foto, v) = (self.foto()?, self.ventana()?);
+                let naranja = |p: &[u8; 4]| {
+                    p[2] > 225 && (130..185).contains(&p[1]) && (60..125).contains(&p[0])
+                };
+                let cuantos = foto.zona(v).filter(|(_, _, p)| naranja(p)).count();
+                let bien = cuantos > 150;
+                if bien || inicio.elapsed() > Duration::from_secs(5) {
+                    self.anotar(que, bien, &format!("{cuantos} puntos marcados"));
+                    return if bien { Ok(()) } else { Err(format!("no pasó: {que}")) };
+                }
                 std::thread::sleep(Duration::from_millis(80));
             }
         }
