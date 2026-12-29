@@ -11,7 +11,7 @@ A simple PDF reader for Windows with one obsession: showing your page *now*.
 
 Sibling of **[Zas](https://github.com/reiterstahl/zas)**, the image viewer.
 
-**[⬇ Download Pidi 1.3.0 for Windows (.exe, 5.8 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.3.0/Instalar-Pidi-1.3.0.exe)**
+**[⬇ Download Pidi 1.3.0 for Windows (.exe, 6.2 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.3.0/Instalar-Pidi-1.3.0.exe)**
 
 **[pidi.centeran.com](https://pidi.centeran.com/)** · [Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.3.0/Pidi-portable-1.3.0.zip)
 
