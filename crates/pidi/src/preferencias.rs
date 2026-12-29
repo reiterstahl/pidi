@@ -26,12 +26,7 @@ pub struct Preferencias {
 /// De fábrica, nada puede demorar la primera página.
 impl Default for Preferencias {
     fn default() -> Self {
-        Self {
-            presentacion: Presentacion::default(),
-            suave: true,
-            efecto: false,
-            marcadores: false,
-        }
+        Self { presentacion: Presentacion::default(), suave: true, efecto: false, marcadores: true }
     }
 }
 

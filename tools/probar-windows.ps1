@@ -152,7 +152,9 @@ try {
   Abre "$muestras\largo.pdf"; Start-Sleep -Milliseconds 400; Foto 14-efecto; Exige ((Magenta) -gt 50) 'con el efecto de apertura'; Cierra
   Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
   # Los marcadores: se abren, llevan, siguen a la página y quedan para la próxima. M es 0x4D.
-  Abre "$muestras\marcadores.pdf"; Foto 19-sin-abrir; $antes = Magenta
+  Abre "$muestras\marcadores.pdf"; Start-Sleep -Milliseconds 400; Foto 19-solos; $con = (Get-FileHash "$salida\19-solos.png").Hash
+  Tecla 0x4D; Start-Sleep -Milliseconds 400; Foto 19-cerrados
+  Exige ((Get-ItemProperty $clave).Marcadores -eq 0 -and (Get-FileHash "$salida\19-cerrados.png").Hash -ne $con) 'aparecen solos, y M los cierra'
   if ($env:PIDI_GRABADOR) {
     $g = Start-Process $env:PIDI_GRABADOR -ArgumentList '--mirar', "`"$salida\20-abrir`"" -PassThru -NoNewWindow -RedirectStandardOutput "$salida\20-abrir.txt"
     foreach ($i in 1..80) { if (Test-Path "$salida\20-abrir\grabando") { break }; Start-Sleep -Milliseconds 100 } }

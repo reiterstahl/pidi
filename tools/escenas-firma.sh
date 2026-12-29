@@ -52,7 +52,7 @@ espera_pin_no() { [ -z "$(hay_pin)" ] || falla 'pide el PIN antes de tiempo'; }
 
 # Con el índice abierto: el aviso va donde se lo puso, y en la copia el índice sigue igual.
 firmar_indice() {
-  documento muestras/marcadores.pdf guia; tecla m; sleep 0.8; tecla Down Down Down; tecla Left; tecla Return; sleep 0.5; tecla f; espera_aviso; foto firmar_indice-colocando
+  documento muestras/marcadores.pdf guia; tecla m m; sleep 0.8; tecla Down Down Down; tecla Left; tecla Return; sleep 0.5; tecla f; espera_aviso; foto firmar_indice-colocando
   arrastra 1330 960 1030 700; foto firmar_indice-movido; tecla Return; espera_pin indice; xdotool type 123456; tecla Return
   firmado guia-firmado; franja 'con índice' "$VERDE"; foto firmar_indice-listo 1; cp /tmp/docs/*-firmado*.pdf /salida/firmados/; cierra
 }

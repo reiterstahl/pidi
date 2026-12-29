@@ -65,7 +65,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 - **Movimiento suave:** la rueda y las flechas deslizan las hojas en lugar de saltar. Se apaga con clic derecho.
 - **Efecto de apertura, si lo querés:** la hoja crece desde donde hiciste doble clic. Viene apagado, porque lo primero es leer.
 - **Buscar** con <kbd>Ctrl</kbd>+<kbd>F</kbd>, en todo el documento y mientras escribís. No importan las tildes ni las mayúsculas, y encuentra también lo que quedó cortado entre dos renglones.
-- **Marcadores:** si el documento trae un índice, un botón lo muestra al lado de la página. Con un clic vas a cada parte, y la que estás leyendo queda resaltada mientras avanzás.
+- **Marcadores:** si el documento trae un índice, aparece al lado de la página. Si lo cerrás, Pidi lo recuerda. Con un clic vas a cada parte, y la que estás leyendo queda resaltada mientras avanzás.
 - **Seguir enlaces** con un clic, también las direcciones web que solo están escritas en el texto. La esquina de la ventana dice a dónde lleva cada uno.
 - **Seleccionar y copiar** con el ratón, incluso de una página a otra. Un doble clic elige la palabra; tres, el renglón. Al pegar en Word o en un correo se conservan la letra, el tamaño, las negritas, los colores y los enlaces.
 - **Imprimir** con <kbd>P</kbd>, con el diálogo de Windows. Mientras sale, podés seguir leyendo.

@@ -328,7 +328,8 @@ enlaces() {
 # El índice: aparece solo si el documento lo trae, y lleva a cada parte con el ratón y con el teclado.
 marcadores() {
   abre --idioma es 'muestras\marcadores.pdf'; espera_titulo 'marcadores.pdf - Pidi'; espera_magenta 'la primera página' 8000 14000; sleep 0.7
-  foto marcadores-cerrado 0
+  foto marcadores-solo 0; tecla m; foto marcadores-cerrado 0.8; valor 'HKCU\Software\Pidi' Marcadores 0x0
+  cmp -s /salida/marcadores-solo.png /salida/marcadores-cerrado.png && falla 'no aparecieron solos'
   tecla m; foto marcadores-abierto 0.8; valor 'HKCU\Software\Pidi' Marcadores 0x1; espera_magenta 'sigue en la primera' 8000 14000
   # Baja hasta «4. Productores», y Enter lleva sin soltar el teclado.
   tecla Down Down Down Down Down Down; tecla Return; espera_magenta 'productores' 0 0; foto marcadores-productores
@@ -341,7 +342,7 @@ marcadores() {
   tecla ctrl+f; xdotool type lote; foto marcadores-buscando 0.8; tecla Escape; raton 1100 600; tecla 0; elige 7; tecla Home; sleep 0.8
   # Con el panel abierto, lo que se elige es lo que está bajo el ratón.
   raton 990 168; xdotool click --repeat 2 --delay 60 1; hay_color 'doble clic' "$ELEGIDO" 200; tecla ctrl+c; copiado 'al lado del panel' 'mejora'; tecla Escape
-  # La próxima vez ya está abierto, y al pasar a uno sin índice se va.
+  # La próxima vez sigue igual, y al pasar a uno sin índice se va.
   cierra; wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
   abre --idioma en 'muestras\marcadores.pdf'; espera_titulo 'marcadores.pdf - Pidi'; foto marcadores-oscuro 1.5
   tecla ctrl+o; sleep 1.5; xdotool type 'Z:\tmp\pidi\muestras\factura.pdf'; tecla Return
@@ -374,7 +375,7 @@ sys.stdout.buffer.write(d + f"trailer\n<</Size {len(o) + 1}/Root 1 0 R>>\nstartx
 P
   # Con los bordes de Wine, que se pueden arrastrar.
   wine reg add 'HKCU\Software\Wine\X11 Driver' /v Managed /d N /f >/dev/null 2>&1; wineserver -w
-  abre --idioma es 'muestras\enorme.pdf'; espera_titulo 'enorme.pdf - Pidi'; hay_color 'la hoja' '255 255 255' 300000; sleep 0.5; tecla m; foto indice_largo-inicio 0.8
+  abre --idioma es 'muestras\enorme.pdf'; espera_titulo 'enorme.pdf - Pidi'; hay_color 'la hoja' '255 255 255' 300000; sleep 0.5; tecla m m; foto indice_largo-inicio 0.8
   tecla End; tecla Return; foto indice_largo-fin; tecla Left Left; foto indice_largo-afuera; tecla Right Right Right; tecla Down Down Down; foto indice_largo-tres-niveles
   # Sin tocar el panel, sigue a la página.
   raton 1200 600; xdotool click 1; tecla ctrl+g; xdotool type 100; tecla Return; foto indice_largo-sigue 0.8

@@ -65,7 +65,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 - **Smooth movement:** the wheel and the arrow keys glide through pages instead of jumping. Right-click to turn it off.
 - **Opening effect, if you want it:** the page grows from where you double-clicked. It's off by default, because reading comes first.
 - **Find** with <kbd>Ctrl</kbd>+<kbd>F</kbd>, across the whole document and as you type. Accents and capitals don't matter, and it also finds words split between two lines.
-- **Bookmarks:** if the document has a table of contents, a button shows it beside the page. Click a section to go there; the one you are reading stays highlighted as you move.
+- **Bookmarks:** if the document has a table of contents, it shows up beside the page. Close it and Pidi remembers. Click a section to go there; the one you are reading stays highlighted as you move.
 - **Follow links** with a click, also web addresses that are only written in the text. The corner of the window says where each one goes.
 - **Select and copy** with the mouse, even from one page to the next. Double-click picks a word; triple-click, a line. Pasting into Word or an email keeps the font, size, bold, colors and links.
 - **Print** with <kbd>P</kbd>, using the Windows dialog. You can keep reading while it prints.
