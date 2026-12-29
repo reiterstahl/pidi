@@ -18,6 +18,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int a, bool p);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
@@ -84,7 +85,7 @@ function Escribe($letras) { foreach ($l in $letras.ToUpper().ToCharArray()) { Te
 function Cierra { [void][W]::PostMessage($script:h, 0x10, 0, 0); Exige ($script:p.WaitForExit(3000)) 'cierra' }
 
 # Las preferencias son de quien usa el equipo: se guardan y al final se devuelven.
-$clave = 'HKCU:\Software\Pidi'; $nombres = 'Presentacion', 'DesplazamientoSuave', 'EfectoApertura'
+$clave = 'HKCU:\Software\Pidi'; $nombres = 'Presentacion', 'DesplazamientoSuave', 'EfectoApertura', 'Marcadores'
 $preferidas = @{}; foreach ($n in $nombres) { $preferidas[$n] = (Get-ItemProperty $clave -Name $n -ErrorAction SilentlyContinue).$n }
 function Prefiere($valores) { foreach ($n in $nombres) { $v = $valores[$n]
   if ($null -ne $v) { if (-not (Test-Path $clave)) { New-Item $clave -Force | Out-Null }; Set-ItemProperty $clave $n $v -Type DWord }
@@ -149,6 +150,27 @@ try {
   foreach ($i in 1..12) { Tecla 0x28 }; Foto 13-continuas; Cierra
   Prefiere @{ Presentacion = 1; EfectoApertura = 1 }
   Abre "$muestras\largo.pdf"; Start-Sleep -Milliseconds 400; Foto 14-efecto; Exige ((Magenta) -gt 50) 'con el efecto de apertura'; Cierra
+  Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
+  # Los marcadores: se abren, llevan, siguen a la página y quedan para la próxima. M es 0x4D.
+  Abre "$muestras\marcadores.pdf"; Start-Sleep -Milliseconds 400; Foto 19-solos; $con = (Get-FileHash "$salida\19-solos.png").Hash
+  Tecla 0x4D; Start-Sleep -Milliseconds 400; Foto 19-cerrados
+  Exige ((Get-ItemProperty $clave).Marcadores -eq 0 -and (Get-FileHash "$salida\19-cerrados.png").Hash -ne $con) 'aparecen solos, y M los cierra'
+  if ($env:PIDI_GRABADOR) {
+    $g = Start-Process $env:PIDI_GRABADOR -ArgumentList '--mirar', "`"$salida\20-abrir`"" -PassThru -NoNewWindow -RedirectStandardOutput "$salida\20-abrir.txt"
+    foreach ($i in 1..80) { if (Test-Path "$salida\20-abrir\grabando") { break }; Start-Sleep -Milliseconds 100 } }
+  Tecla 0x4D; Start-Sleep -Milliseconds 900
+  if ($env:PIDI_GRABADOR) { [void][W]::ShowWindow($h, 3); [void]$g.WaitForExit(30000); Get-Content "$salida\20-abrir.txt" -Encoding utf8 | ForEach-Object { Anota "  $_" }
+    Foto 20-maximizada; [void][W]::ShowWindow($h, 9); Start-Sleep -Milliseconds 500 }
+  Foto 20-marcadores; Exige ((Get-ItemProperty $clave).Marcadores -eq 1 -and (Magenta) -gt 20) 'M muestra los marcadores'
+  foreach ($i in 1..6) { Tecla 0x28 }; Tecla 0x0D; Start-Sleep -Milliseconds 300; Foto 21-productores; Exige ((Magenta) -eq 0) 'Enter lleva a esa parte'
+  Tecla 0x25; Foto 22-plegado; Tecla 0x27; Tecla 0x24; Tecla 0x0D; Start-Sleep -Milliseconds 300; Exige ((Magenta) -gt 20) 'y de vuelta a la primera'; Cierra
+  $temas = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+  if ($Entero) { $claro = (Get-ItemProperty $temas -ErrorAction SilentlyContinue).AppsUseLightTheme
+    if (-not (Test-Path $temas)) { New-Item $temas -Force | Out-Null }; Set-ItemProperty $temas AppsUseLightTheme 0 -Type DWord }
+  # En una ventana baja, la lista se desplaza.
+  Abre "$muestras\marcadores.pdf"; [void][W]::MoveWindow($h, 20, 20, 900, 420, $true); Start-Sleep -Milliseconds 500; Foto 23-recordado
+  foreach ($i in 1..9) { Tecla 0x22 }; Foto 24-sigue; Cierra
+  if ($Entero) { if ($null -ne $claro) { Set-ItemProperty $temas AppsUseLightTheme $claro -Type DWord } else { Remove-ItemProperty $temas AppsUseLightTheme } }
   Prefiere @{ Presentacion = 0; EfectoApertura = 0 }
   if (Test-Path "$Carpeta\Pidi-$Version\firma") { . "$PSScriptRoot\probar-firma-windows.ps1" }
   if ($Entero) { . "$PSScriptRoot\probar-instalado.ps1" }

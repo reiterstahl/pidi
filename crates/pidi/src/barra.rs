@@ -23,10 +23,10 @@ use windows::core::{HSTRING, PCWSTR, w};
 /// Alto en píxeles a 96 ppp.
 const ALTO: i32 = 44;
 const ALTO_FRANJA: i32 = 36;
-const ANCHO_MINIMO: i32 = 660;
+const ANCHO_MINIMO: i32 = 696;
 /// Con el botón de firmar, que en una ventana angosta es solo su icono.
-const MINIMO_CON_FIRMA: i32 = 680;
-const DESDE_ENTERO: i32 = 744;
+const MINIMO_CON_FIRMA: i32 = 716;
+const DESDE_ENTERO: i32 = 780;
 
 pub const ABRIR: u16 = 1;
 pub const ANTERIOR: u16 = 2;
@@ -70,6 +70,12 @@ pub const PRIMER_DISENO: u16 = 34;
 pub const ULTIMO_DISENO: u16 = PRIMER_DISENO + DISENOS_MAXIMOS as u16 - 1;
 /// Cargar la firma manuscrita, o cambiarla. Va en el mismo panel.
 pub const CARGAR_FIRMA: u16 = ULTIMO_DISENO + 1;
+/// Mostrar el índice. Está en la barra si el documento trae uno.
+pub const MARCADORES: u16 = CARGAR_FIRMA + 1;
+/// El panel del índice, su lista y la cruz.
+pub const PANEL_INDICE: u16 = MARCADORES + 1;
+pub const LISTA_INDICE: u16 = MARCADORES + 2;
+pub const CERRAR_INDICE: u16 = MARCADORES + 3;
 
 /// Los controles de la barra, de izquierda a derecha.
 const DE_LA_BARRA: [u16; 11] =
@@ -95,6 +101,8 @@ fn boton(id: u16) -> Option<(&'static str, &'static str)> {
         PREVIO => (t.resultado_anterior, "↑"),
         PROXIMO => (t.resultado_siguiente, "↓"),
         DEJAR => (t.cerrar_busqueda, "×"),
+        MARCADORES => t.marcadores,
+        CERRAR_INDICE => (t.cerrar_marcadores, "×"),
         ENTRAR => (textos::entrar(), textos::entrar()),
         FIRMAR => (textos::firmar(), textos::firmar()),
         _ => return None,
@@ -212,12 +220,14 @@ pub struct Estado {
     pub elegido: u16,
     /// Ya se está firmando: el botón descansa.
     pub firmando: bool,
+    /// Si trae un índice, y si se lo está viendo.
+    pub indice: Option<bool>,
 }
 
 impl Estado {
     fn activo(&self, id: u16) -> bool {
         match id {
-            ABRIR | ENTRAR | DEJAR => true,
+            ABRIR | ENTRAR | DEJAR | CERRAR_INDICE => true,
             FIRMAR => self.paginas > 0 && !self.firmando,
             ANTERIOR => self.pagina > 1,
             SIGUIENTE => self.hay_mas,
@@ -512,6 +522,16 @@ pub fn pintar_firma(dc: HDC, x: i32, y: i32, lado: i32, color: COLORREF, fondo: 
     });
 }
 
+/// Renglones con su punto, el segundo y el tercero más adentro.
+fn pintar_indice(dc: HDC, lugar: (i32, i32, i32), color: COLORREF, fondo: COLORREF) {
+    trazar(dc, lugar, 15, color, fondo, |m, p| unsafe {
+        for (y, x) in [(45, 25), (90, 55), (135, 55)] {
+            _ = Polyline(m, &[p(x, y), p(x + 2, y)]);
+            _ = Polyline(m, &[p(x + 32, y), p(155, y)]);
+        }
+    });
+}
+
 /// GDI no suaviza las líneas: se dibuja cuatro veces más grande y se reduce. `lugar` es la esquina y el
 /// lado. Las medidas de adentro, también la de la línea, están en décimas sobre un cuadro de 18.
 pub fn trazar(
@@ -550,6 +570,7 @@ pub fn control(padre: HWND, id: u16) -> HWND {
         BUSCADO..=DEJAR => control(padre, PANEL),
         DICE..=SEGUIR => control(padre, PANEL_FIRMA),
         PRIMER_DISENO..=CARGAR_FIRMA => control(padre, PANEL_DISENOS),
+        LISTA_INDICE | CERRAR_INDICE => control(padre, PANEL_INDICE),
         _ => padre,
     };
     if padre.is_invalid() {
@@ -602,7 +623,7 @@ pub fn letras(padre: HWND, ppp: u32) -> Letras {
         chica_fuerte: letra_de(13 * ppp as i32 / 96, 600),
     };
     LETRAS.set(l);
-    for id in ABRIR..=CARGAR_FIRMA {
+    for id in ABRIR..=CERRAR_INDICE {
         poner_letra(control(padre, id), id);
     }
     for f in antes.todas() {
@@ -653,14 +674,18 @@ pub fn crear_boton(padre: HWND, nombre: &str, id: u16) -> HWND {
 }
 
 /// Dónde va cada control a lo ancho de la ventana.
-fn lugares(ancho: i32, ppp: u32) -> Vec<(u16, RECT)> {
+fn lugares(ancho: i32, ppp: u32, con_indice: bool) -> Vec<(u16, RECT)> {
     let k = |v: i32| v * ppp as i32 / 96;
     let total = ancho * 96 / ppp as i32;
     // El de firmar va en la punta, y corre a los demás.
     let firmar = se_firma().then_some(if total < DESDE_ENTERO { 36 } else { 100 });
     let derecha = total - 8 - firmar.map_or(0, |w| w + 10);
+    // El del índice, si no entra con su nombre, es solo el icono.
+    let hasta = derecha - 254 - 222;
+    let indice = con_indice.then_some(if hasta < 250 { 32 } else { 96 });
+    let izquierda = 150 + indice.map_or(0, |w| w + 4);
     // La navegación va al centro, pero sin tocar los grupos de los lados.
-    let medio = (total / 2 - 106).clamp(150, (derecha - 254 - 222).max(150));
+    let medio = (total / 2 - 106).clamp(izquierda, hasta.max(izquierda));
     [
         (ABRIR, 8, 62),
         (BUSCAR, 74, 66),
@@ -675,6 +700,7 @@ fn lugares(ancho: i32, ppp: u32) -> Vec<(u16, RECT)> {
         (PAGINA, derecha - 62, 62),
     ]
     .into_iter()
+    .chain(indice.map(|w| (MARCADORES, 144, w)))
     .chain(firmar.map(|w| (FIRMAR, derecha + 10, w)))
     .map(|(id, x, w)| {
         // El campo de una línea escribe pegado arriba: se le da justo el alto de la letra.
@@ -685,15 +711,17 @@ fn lugares(ancho: i32, ppp: u32) -> Vec<(u16, RECT)> {
     .collect()
 }
 
-/// Los que tiene: el de firmar, solo si se puede.
-fn de_la_barra() -> impl Iterator<Item = u16> {
-    DE_LA_BARRA.into_iter().chain(se_firma().then_some(FIRMAR))
+/// Los que tiene: el de firmar, solo si se puede, y el del índice, solo si hay.
+fn de_la_barra(con_indice: bool) -> impl Iterator<Item = u16> {
+    let otros = [con_indice.then_some(MARCADORES), se_firma().then_some(FIRMAR)];
+    DE_LA_BARRA.into_iter().chain(otros.into_iter().flatten())
 }
 
 impl Barra {
     pub fn nueva(padre: HWND, ancho: i32, ppp: u32, estado: Estado) -> Self {
         letras(padre, ppp);
-        for id in de_la_barra() {
+        let con_indice = estado.indice.is_some();
+        for id in de_la_barra(con_indice) {
             if let Some((nombre, _)) = boton(id) {
                 crear_boton(padre, nombre, id);
             }
@@ -706,7 +734,7 @@ impl Barra {
         let b = Self { padre };
         b.colocar(ancho, ppp);
         b.escribir();
-        for id in de_la_barra() {
+        for id in de_la_barra(con_indice) {
             mostrar_encima(control(padre, id));
         }
         b
@@ -714,16 +742,40 @@ impl Barra {
 
     pub fn colocar(&self, ancho: i32, ppp: u32) {
         letras(self.padre, ppp);
-        for (id, r) in lugares(ancho, ppp) {
+        let con_indice = ESTADO.with_borrow(|e| e.indice.is_some());
+        for (id, r) in lugares(ancho, ppp, con_indice) {
             colocar_en(control(self.padre, id), &r);
         }
     }
 
     pub fn mostrar(&mut self, e: Estado) {
         if ESTADO.with_borrow(|antes| *antes != e) {
-            ESTADO.set(e);
+            let con_indice = e.indice.is_some();
+            let antes = ESTADO.replace(e);
+            if antes.indice.is_some() != con_indice {
+                self.poner_marcadores(con_indice);
+            }
             self.escribir();
         }
+    }
+
+    /// Agrega el botón del índice, o lo quita, y corre a los demás.
+    fn poner_marcadores(&self, si: bool) {
+        if si {
+            crear_boton(self.padre, nombre(MARCADORES), MARCADORES);
+        } else {
+            let c = control(self.padre, MARCADORES);
+            devolver_foco(self.padre, c);
+            unsafe { _ = DestroyWindow(c) };
+        }
+        let mut r = RECT::default();
+        unsafe { _ = GetClientRect(self.padre, &mut r) };
+        self.colocar(r.right, ppp());
+        if si {
+            mostrar_encima(control(self.padre, MARCADORES));
+        }
+        r.bottom = alto(ppp());
+        unsafe { _ = InvalidateRect(Some(self.padre), Some(&r), false) };
     }
 
     /// Vuelve a poner el número de la página que se ve.
@@ -734,7 +786,7 @@ impl Barra {
                 _ = SetWindowTextW(control(self.padre, id), &HSTRING::from(e.texto(id)));
             }
         }
-        for id in de_la_barra() {
+        for id in de_la_barra(e.indice.is_some()) {
             let c = control(self.padre, id);
             if !matches!(id, TOTAL | ZOOM) {
                 if !e.activo(id) {
@@ -773,9 +825,10 @@ pub fn numero(padre: HWND) -> Option<usize> {
 
 /// Pasa el foco al control siguiente, o de vuelta a la página.
 pub fn tabular(padre: HWND, atras: bool) {
-    const ORDEN: [u16; 22] = [
+    const ORDEN: [u16; 25] = [
         ABRIR,
         BUSCAR,
+        MARCADORES,
         ANTERIOR,
         CAMPO,
         SIGUIENTE,
@@ -785,6 +838,8 @@ pub fn tabular(padre: HWND, atras: bool) {
         PAGINA,
         FIRMAR,
         FRANJA,
+        LISTA_INDICE,
+        CERRAR_INDICE,
         CLAVE,
         ENTRAR,
         BUSCADO,
@@ -834,7 +889,7 @@ pub fn pintar(dc: HDC, padre: HWND, ancho: i32, ppp: u32, e: &Estado) {
     let r = RECT { left: 0, top: 0, right: ancho, bottom: alto(ppp) };
     let barra = Lienzo::nuevo(dc, r, |dc| {
         unsafe { FillRect(dc, &r, t.pincel_barra) };
-        for (id, r) in lugares(ancho, ppp) {
+        for (id, r) in lugares(ancho, ppp, e.indice.is_some()) {
             if id == CAMPO {
                 redondo(dc, marco(&r, ppp), k(6), t.barra, t.borde);
             }
@@ -865,6 +920,7 @@ pub fn ensayar(dc: HDC, padre: HWND, ancho: i32, ppp: u32) {
         zoom: Some(100),
         elegido: PAGINA,
         firmando: false,
+        indice: None,
     };
     Lienzo::nuevo(dc, r, |dc| pintar(dc, padre, ancho, ppp, &e));
 }
@@ -920,6 +976,11 @@ pub fn pintar_control(d: &DRAWITEMSTRUCT) {
     l.entregar(d.hDC);
 }
 
+/// Un botón de un panel, aunque todavía no esté.
+pub fn pintar_suelto(dc: HDC, r: RECT, id: u16) {
+    ESTADO.with_borrow(|e| pintar_pieza(dc, r, id, e, Toque::default()));
+}
+
 /// Un control de la barra, sobre un fondo ya pintado.
 fn pintar_pieza(dc: HDC, mut r: RECT, id: u16, e: &Estado, toque: Toque) {
     let (t, l) = (tema::actual(), LETRAS.get());
@@ -932,7 +993,8 @@ fn pintar_pieza(dc: HDC, mut r: RECT, id: u16, e: &Estado, toque: Toque) {
         TOTAL | ZOOM => color = t.apagado,
         FIRMAR => return pintar_firmar(dc, r, &dice, e.activo(id), toque),
         _ => {
-            let (activo, elegido) = (e.activo(id), e.elegido == id);
+            let elegido = e.elegido == id || id == MARCADORES && e.indice == Some(true);
+            let activo = e.activo(id);
             let relleno = if toque.apretado || elegido || id == ENTRAR {
                 t.elegido
             } else if toque.encima && activo {
@@ -944,6 +1006,12 @@ fn pintar_pieza(dc: HDC, mut r: RECT, id: u16, e: &Estado, toque: Toque) {
             redondo(dc, r, 8 * l.ppp as i32 / 96, relleno, borde);
             if !activo {
                 color = t.borde;
+            }
+            // Sin lugar para el nombre.
+            if id == MARCADORES && r.right - r.left < a_medida(60) {
+                let lado = a_medida(18);
+                let (x, y) = ((r.left + r.right - lado) / 2, (r.top + r.bottom - lado) / 2);
+                return pintar_indice(dc, (x, y, lado), color, relleno);
             }
             if dice.chars().count() == 1 {
                 fuente = l.signo;
@@ -1084,11 +1152,18 @@ pub fn avisar(padre: HWND, aviso: Option<(&str, &str)>) {
     }
 }
 
-/// `bajo_el_logo` es dónde va el texto en la bienvenida.
-pub fn colocar_aviso(padre: HWND, ancho: i32, alto: i32, bajo_el_logo: Option<i32>, ppp: u32) {
+/// Va centrado entre `de` y `a`. `bajo_el_logo` es dónde va el texto en la bienvenida.
+pub fn colocar_aviso(
+    padre: HWND,
+    (de, a): (i32, i32),
+    alto: i32,
+    bajo_el_logo: Option<i32>,
+    ppp: u32,
+) {
     letras(padre, ppp);
     let k = |v: i32| v * ppp as i32 / 96;
-    let (left, right) = (k(24), (ancho - k(24)).max(k(24) + 1));
+    let left = de + k(24);
+    let right = (a - k(24)).max(left + 1);
     let y = (alto - k(ALTO)) * 2 / 5 + k(ALTO) - k(40);
     // Con un campo debajo, el detalle es una sola línea.
     let alto_detalle = k(if control(padre, CLAVE).is_invalid() { 110 } else { 30 });
@@ -1097,7 +1172,7 @@ pub fn colocar_aviso(padre: HWND, ancho: i32, alto: i32, bajo_el_logo: Option<i3
         colocar_en(control(padre, id), &RECT { left, top, right, bottom: top + h });
     }
     // El campo y su botón, centrados debajo.
-    let (x, top) = ((ancho - k(330)) / 2, y + k(96));
+    let (x, top) = ((de + a - k(330)) / 2, y + k(96));
     let campo = RECT { left: x + k(8), top, right: x + k(240), bottom: top + k(18) };
     let boton = RECT { left: x + k(256), top: top - k(6), right: x + k(330), bottom: top + k(24) };
     colocar_en(control(padre, CLAVE), &campo);

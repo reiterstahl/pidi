@@ -5,11 +5,12 @@ use crate::complemento::Edicion;
 use crate::firmas::Firma;
 use crate::formato::{Clase, Escrito, Estilo, Estilos};
 use crate::fuentes;
+use crate::indice::{self, Marcador, Meta};
 use crate::pdfium::*;
 use crate::texto::{Caja, Destino, Enlace, Letra, Texto, signo};
 use crate::tiempos::{marcar, marcar_en};
 use crate::vista::{Pieza, Puesto, medida};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CString, c_char, c_double, c_float, c_int, c_ulong, c_void};
 use std::path::Path;
 use std::rc::Rc;
@@ -98,6 +99,7 @@ impl Motor {
             acciones: Box::new(AccionesDeFormulario { version: 1, nada: [0; 48] }),
             abiertas: Vec::new(),
             tamanos: HashMap::new(),
+            conexion: 0,
             paginas: 0,
             firmado: false,
             // Con un cero en el medio no puede ser la correcta.
@@ -153,6 +155,28 @@ struct Pagina {
     hoja: (f32, f32),
 }
 
+/// El índice de un libro enorme tiene unos miles.
+const MARCADORES_MAXIMOS: usize = 10_000;
+/// Lo que pesa un título, en bytes.
+const TITULO_MAXIMO: usize = 1 << 16;
+
+/// Un índice a medio leer. Es de un solo documento.
+#[derive(Default)]
+pub struct LeyendoIndice {
+    /// Con cuál se empezó. Cero, si todavía no se empezó.
+    conexion: u32,
+    /// El próximo, al final.
+    faltan: Vec<(Puntero, usize)>,
+    vistos: HashSet<Puntero>,
+    leidos: Vec<Marcador>,
+}
+
+impl LeyendoIndice {
+    pub fn entero(self) -> Vec<Marcador> {
+        self.leidos
+    }
+}
+
 pub struct Documento {
     biblioteca: Rc<Biblioteca>,
     doc: Puntero,
@@ -163,6 +187,8 @@ pub struct Documento {
     /// a interpretar.
     abiertas: Vec<Pagina>,
     tamanos: HashMap<usize, (f32, f32)>,
+    /// Cuántas veces se lo entregó a PDFium. Lo que apunte a una anterior ya no existe.
+    conexion: u32,
     paginas: usize,
     firmado: bool,
     /// Solo en memoria: hace falta si hay que volver a entregarle el archivo a PDFium.
@@ -191,6 +217,7 @@ impl Documento {
                 _ => Fallo::Danado,
             });
         }
+        self.conexion += 1;
         self.paginas = unsafe { (api.FPDF_GetPageCount)(self.doc) }.max(0) as usize;
         if self.paginas == 0 {
             return Err(Fallo::Danado);
@@ -250,6 +277,58 @@ impl Documento {
     /// Si trae firmas digitales. No dice nada sobre si valen.
     pub fn firmado(&self) -> bool {
         self.firmado
+    }
+
+    /// Si trae un índice. Mira solo si hay un primero: no demora la apertura.
+    pub fn con_indice(&self) -> bool {
+        let primero = self.biblioteca.api.FPDFBookmark_GetFirstChild;
+        // SAFETY: el documento está abierto.
+        !unsafe { primero(self.doc, std::ptr::null_mut()) }.is_null()
+    }
+
+    /// Sigue leyendo el índice hasta `plazo`. Devuelve si ya está entero.
+    pub fn leer_indice(&self, l: &mut LeyendoIndice, plazo: Instant) -> bool {
+        let api = &self.biblioteca.api;
+        if l.conexion != self.conexion {
+            *l = LeyendoIndice { conexion: self.conexion, ..LeyendoIndice::default() };
+            // SAFETY: el documento está abierto.
+            let primero =
+                unsafe { (api.FPDFBookmark_GetFirstChild)(self.doc, std::ptr::null_mut()) };
+            l.faltan.push((primero, 0));
+        }
+        while let Some((m, nivel)) = l.faltan.pop() {
+            // Un índice dañado puede volver sobre sí mismo.
+            if m.is_null() || l.leidos.len() >= MARCADORES_MAXIMOS || !l.vistos.insert(m) {
+                continue;
+            }
+            // SAFETY: `m` es de este documento, que no se volvió a abrir desde que PDFium lo dio.
+            unsafe {
+                l.faltan.push(((api.FPDFBookmark_GetNextSibling)(self.doc, m), nivel));
+                l.faltan.push(((api.FPDFBookmark_GetFirstChild)(self.doc, m), nivel + 1));
+                let titulo = en_dos_pasos(TITULO_MAXIMO, |b: *mut u8, n| {
+                    (api.FPDFBookmark_GetTitle)(m, b.cast(), n)
+                });
+                let letras = titulo.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b));
+                let letras: Vec<u16> = letras.take_while(|&c| c != 0).collect();
+                let mut lugar = (api.FPDFBookmark_GetDest)(self.doc, m);
+                if lugar.is_null() {
+                    let accion = (api.FPDFBookmark_GetAction)(m);
+                    if !accion.is_null() && (api.FPDFAction_GetType)(accion) == ACCION_IR {
+                        lugar = (api.FPDFAction_GetDest)(self.doc, accion);
+                    }
+                }
+                l.leidos.push(Marcador {
+                    titulo: indice::limpiar(&String::from_utf16_lossy(&letras)),
+                    nivel,
+                    abierto: (api.FPDFBookmark_GetCount)(m) > 0,
+                    meta: meta_de(api, self.doc, lugar),
+                });
+            }
+            if Instant::now() >= plazo {
+                return false;
+            }
+        }
+        true
     }
 
     /// Lo necesario para comprobar las firmas en otro hilo.
@@ -732,11 +811,19 @@ unsafe fn destino_de(api: &Api, doc: Puntero, enlace: Puntero) -> Option<Destino
                 _ => return None,
             }
         }
-        if lugar.is_null() {
-            return None;
-        }
+        let Meta { pagina, hoja, arriba } = meta_de(api, doc, lugar)?;
+        Some(Destino::Pagina { numero: pagina, hoja, arriba })
+    }
+}
+
+/// A qué hoja lleva, y a qué altura si lo dice.
+unsafe fn meta_de(api: &Api, doc: Puntero, lugar: Puntero) -> Option<Meta> {
+    if lugar.is_null() {
+        return None;
+    }
+    unsafe {
         let indice = (api.FPDFDest_GetDestPageIndex)(doc, lugar);
-        let numero = usize::try_from(indice).ok()?;
+        let pagina = usize::try_from(indice).ok()?;
         let mut t = Tamano::default();
         if (api.FPDF_GetPageSizeByIndexF)(doc, indice, &mut t) == 0 {
             return None;
@@ -756,7 +843,7 @@ unsafe fn destino_de(api: &Api, doc: Puntero, enlace: Puntero) -> Option<Destino
         // Lo dice desde abajo. En una hoja girada no es exacto, pero la hoja es esa.
         let dice = hay != 0 && hay_y != 0 && y.is_finite();
         let arriba = dice.then(|| (alto - y).clamp(0.0, alto));
-        Some(Destino::Pagina { numero, hoja: (ancho, alto), arriba })
+        Some(Meta { pagina, hoja: (ancho, alto), arriba })
     }
 }
 

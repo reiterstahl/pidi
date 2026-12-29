@@ -75,6 +75,7 @@ fn pedido(ajuste: Ajuste, continua: bool, doble: bool) -> Pedido {
         posicion: Posicion::Inicio,
         area: AREA,
         franja: 0,
+        indice: 0,
         tengo: vec![],
         alrededor: true,
     }
@@ -290,4 +291,70 @@ fn copiar_y_buscar_tienen_un_final() {
     t.copiar((0, 0)..(paginas, 0));
     assert_eq!(hasta(&rx, "la copia larga", copia), None);
     sigue_andando(&t, &rx, "después de copiar");
+}
+
+/// Índices que vuelven sobre sí mismos, muy hondos, enormes o con cualquier cosa adentro.
+#[test]
+fn indices_absurdos() {
+    let (t, rx) = trabajador();
+    let con_indice = |mas: &[String]| {
+        let mut o = vec![
+            "<</Type/Catalog/Pages 2 0 R/Outlines 4 0 R>>".into(),
+            "<</Type/Pages/Kids[3 0 R]/Count 1>>".into(),
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]>>".into(),
+        ];
+        o.extend_from_slice(mas);
+        pdf(&o)
+    };
+    let raiz = |primero: &str| format!("<</Type/Outlines/First {primero}/Last {primero}>>");
+    let v = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // Cada uno con otro adentro, o uno al lado del otro.
+    let hondo = |n: usize, como: &str| {
+        let uno = |i| format!("<</Title(m)/{como} {} 0 R/Dest[3 0 R/XYZ 0 1e39 0]>>", i + 6);
+        std::iter::once(raiz("5 0 R")).chain((0..n).map(uno)).collect::<Vec<_>>()
+    };
+    let largo = format!("<</Title({})>>", "x".repeat(1 << 20));
+    let casos: Vec<(&str, Vec<String>, std::ops::RangeInclusive<usize>)> = vec![
+        ("se repite", v(&[&raiz("5 0 R"), "<</Title(a)/Next 5 0 R/First 5 0 R>>"]), 1..=1),
+        (
+            "en ronda",
+            v(&[
+                &raiz("5 0 R"),
+                "<</Title(a)/Next 6 0 R>>",
+                "<</Title(b)/First 5 0 R/Next 5 0 R>>",
+            ]),
+            2..=2,
+        ),
+        ("la raíz adentro", v(&[&raiz("5 0 R"), "<</Title(a)/First 4 0 R>>"]), 1..=3),
+        ("no existe", v(&[&raiz("99 0 R")]), 0..=1),
+        ("no es un índice", v(&["[1 2 3]"]), 0..=0),
+        (
+            "título raro",
+            v(&[&raiz("5 0 R"), "<</Title 7/Count(x)/Dest 9/A<</S/Launch/F(c.exe)>>>>"]),
+            1..=1,
+        ),
+        ("título enorme", v(&[&raiz("5 0 R"), &largo]), 1..=1),
+        ("muy hondo", hondo(30_000, "First"), 1..=10_000),
+        ("muy largo", hondo(30_000, "Next"), 10_000..=10_000),
+    ];
+    for (que, mas, cuantos) in casos {
+        let a = Archivo::nuevo("indice", &con_indice(&mas));
+        let turno = t.abrir(a.0.clone(), pedido(Ajuste::Pagina, false, false));
+        // `None` si el documento no trae ninguno.
+        let n = hasta(&rx, que, |r| match r {
+            Respuesta::Abierto { turno: n, con_indice: false, .. } if n == turno => Some(0),
+            Respuesta::Indice { turno: n, marcadores } if n == turno => {
+                for m in &marcadores {
+                    assert!(m.titulo.chars().count() <= 241, "{que}");
+                    let y = m.meta.and_then(|m| m.arriba);
+                    assert!(y.is_none_or(|y| (0.0..=800.0).contains(&y)), "{que}: {y:?}");
+                }
+                Some(marcadores.len())
+            }
+            Respuesta::Fallo { turno: n, fallo } if n == turno => panic!("{que}: {fallo:?}"),
+            _ => None,
+        });
+        assert!(cuantos.contains(&n), "{que}: {n}");
+    }
+    sigue_andando(&t, &rx, "después de los índices");
 }

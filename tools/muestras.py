@@ -212,6 +212,42 @@ def enlaces():
     c.save()
 
 
+def marcadores():
+    """Una guía con su índice: capítulos abiertos y cerrados, uno larguísimo, y dos en la misma hoja."""
+    r = random.Random(3)
+    c = nuevo("marcadores.pdf", titulo="Guía de prueba")
+    guia = [
+        ("1. Qué mejora", []), ("2. Dónde quedó cada cosa", []),
+        ("3. Primeros pasos", ["Ingresar y el recorrido inicial", "La barra de arriba", "Cambios sin guardar"]),
+        ("4. Productores", ["La lista y el mapa", "La ficha de un productor", "Parcelas"]),
+        ("5. Un título que alguien escribió sin pensar en lo angosto que puede ser un índice, y que sigue y sigue", []),
+        ("6. Entregas", ["Registrar una entrega", "Trazabilidad de un lote", "Pagos"]),
+        ("7. Preguntas frecuentes", []), ("8. Cómo probarla", []),
+    ]
+    cual = 0
+    for n, (capitulo, partes) in enumerate(guia):
+        c.setFont("Negrita", 20)
+        c.drawString(50, H - 62, capitulo[:48])
+        c.bookmarkHorizontalAbsolute(f"m{cual}", H - 40)
+        c.addOutlineEntry(capitulo, f"m{cual}", 0, closed=n == 5)
+        cual += 1
+        if n == 0:
+            patron(c)
+        parrafos(c, r, H - 240 if n == 0 else H - 90)
+        # Las partes van de a dos por hoja.
+        for i, parte in enumerate(partes):
+            if i % 2 == 0:
+                c.showPage()
+            y = H - 62 if i % 2 == 0 else H / 2
+            c.setFont("Negrita", 14)
+            c.drawString(50, y, parte)
+            c.bookmarkHorizontalAbsolute(f"m{cual}", y + 18)
+            c.addOutlineEntry(parte, f"m{cual}", 1, closed=False)
+            cual += 1
+        c.showPage()
+    c.save()
+
+
 def tamanos():
     """Páginas de distinto tamaño y rotación. La esquina naranja va siempre arriba a la izquierda."""
     from pypdf import PdfReader, PdfWriter
@@ -342,7 +378,7 @@ def instalador():
 TAREAS = [
     (factura, "factura.pdf", "Texto", "Negrita"),
     (factura, "factura-sin-fuentes.pdf", "Helvetica", "Helvetica-Bold"),
-    (escaneo,), (informe,), (largo,), (enlaces,), (tamanos,), (icono,), (instalador,),
+    (escaneo,), (informe,), (largo,), (enlaces,), (marcadores,), (tamanos,), (icono,), (instalador,),
 ]
 
 

@@ -1,14 +1,17 @@
 //! Pruebas con PDFium de verdad y los PDF de muestras/. Antes: tools/pdfium.sh
 
 use pidi_nucleo::formato::Copiado;
+use pidi_nucleo::indice::Marcador;
 use pidi_nucleo::texto::Destino;
 use pidi_nucleo::vista::{
     Ajuste, Area, Encuadre, Posicion, Presentacion, Puesto, disponer, encuadrar, faltantes,
 };
-use pidi_nucleo::{Apertura, Documento, Fallo, Mapa, Motor, Pedido, Respuesta, Trabajador};
+use pidi_nucleo::{
+    Apertura, Documento, Fallo, LeyendoIndice, Mapa, Motor, Pedido, Respuesta, Trabajador,
+};
 use std::path::PathBuf;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const AREA: Area = Area { ancho: 1000, alto: 1000, ppp: 96 };
 
@@ -232,6 +235,7 @@ fn pedido(pagina: usize) -> Pedido {
         posicion: Posicion::Inicio,
         area: AREA,
         franja: 32,
+        indice: 200,
         tengo: vec![],
         alrededor: false,
     }
@@ -610,4 +614,56 @@ fn dice_a_donde_llevan_los_enlaces() {
     assert_eq!(Some(e.destino.clone()), web("https://ejemplo.com/girada"));
     assert!(e.caja.y1 - e.caja.y0 > e.caja.x1 - e.caja.x0, "{:?}", e.caja);
     assert!(t.hay_en(((e.caja.x0 + e.caja.x1) / 2.0, e.caja.y0 + 20.0), 1.0));
+}
+
+fn leer_indice(d: &Documento) -> Vec<Marcador> {
+    let mut l = LeyendoIndice::default();
+    // De a uno, como si el tiempo no alcanzara nunca.
+    while !d.leer_indice(&mut l, Instant::now()) {}
+    l.entero()
+}
+
+#[test]
+fn lee_el_indice() {
+    let m = motor();
+    let d = m.abrir(&muestra("marcadores.pdf"), None).unwrap();
+    assert!(d.con_indice());
+    let v = leer_indice(&d);
+    let dice = |i: usize| (v[i].titulo.as_str(), v[i].nivel, v[i].meta.unwrap().pagina);
+    assert_eq!(v.len(), 17);
+    assert_eq!(dice(0), ("1. Qué mejora", 0, 0));
+    assert_eq!(dice(3), ("Ingresar y el recorrido inicial", 1, 3));
+    assert_eq!(dice(4), ("La barra de arriba", 1, 3));
+    // Dos en la misma hoja: cada uno a su altura.
+    let arriba = |i: usize| v[i].meta.unwrap().arriba.unwrap();
+    assert!(arriba(3) < 60.0 && (380.0..420.0).contains(&arriba(4)), "{}", arriba(4));
+    let entregas = v.iter().position(|m| m.titulo == "6. Entregas").unwrap();
+    assert!(v[2].abierto && !v[entregas].abierto && v[entregas + 1].nivel == 1);
+    // El título es distinto en cada uno, y el que no tiene índice no trae nada.
+    let d = m.abrir(&muestra("informe.pdf"), None).unwrap();
+    assert!(!d.con_indice() && leer_indice(&d).is_empty());
+}
+
+#[test]
+fn el_indice_llega_despues_de_la_pagina_y_le_deja_lugar() {
+    let (tx, rx) = mpsc::channel();
+    let t = Trabajador::nuevo(pdfium(), move |r| _ = tx.send(r));
+    let mut lugares = vec![];
+    for (nombre, trae) in [("marcadores.pdf", true), ("informe.pdf", false)] {
+        t.abrir(muestra(nombre), pedido(0));
+        let r = rx.recv_timeout(ESPERA).unwrap();
+        assert!(matches!(r, Respuesta::Abierto { con_indice, .. } if con_indice == trae));
+        let Respuesta::Lugar { encuadre, .. } = rx.recv_timeout(ESPERA).unwrap() else {
+            panic!("falta el lugar")
+        };
+        lugares.push(encuadre.x + encuadre.ancho / 2);
+        assert!(matches!(rx.recv_timeout(ESPERA).unwrap(), Respuesta::Pagina { .. }));
+        if trae {
+            let r = rx.recv_timeout(ESPERA).unwrap();
+            assert!(matches!(r, Respuesta::Indice { marcadores, .. } if marcadores.len() == 17));
+        }
+    }
+    // Con índice, la hoja va centrada en lo que queda.
+    let medio = AREA.ancho as i32 / 2;
+    assert!((lugares[0] - (medio - 100)).abs() <= 1 && (lugares[1] - medio).abs() <= 1);
 }

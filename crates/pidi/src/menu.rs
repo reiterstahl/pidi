@@ -20,6 +20,8 @@ const PRESENTACIONES: [Presentacion; 4] = [
 pub struct Situacion {
     pub hay_documento: bool,
     pub hay_seleccion: bool,
+    /// El documento trae un índice.
+    pub hay_indice: bool,
     pub gustos: Preferencias,
 }
 
@@ -50,6 +52,11 @@ fn armar(m: HMENU, s: &Situacion, acciones: &mut Vec<Accion>) -> Result<()> {
     renglon(textos::menu_abrir(), true, Accion::Abrir)?;
     renglon(textos::menu_imprimir(), hay, Accion::Imprimir)?;
     renglon(textos::menu_buscar(), hay, Accion::Buscar)?;
+    if s.hay_indice {
+        let n = renglon(textos::menu_marcadores(), true, Accion::Marcadores)?;
+        let modo = if p.marcadores { MF_CHECKED } else { MF_UNCHECKED };
+        unsafe { CheckMenuItem(m, n, (MF_BYCOMMAND | modo).0) };
+    }
     // Quien solo lee no se entera de que se puede.
     if firmador::instalado().is_some() {
         renglon(textos::menu_firmar(), hay, Accion::Firmar)?;

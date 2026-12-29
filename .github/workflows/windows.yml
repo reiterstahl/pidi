@@ -80,15 +80,17 @@ jobs:
           cd p
           # Alternadas y cambiando quién va primero, para que lo que pase en la máquina les toque a las dos.
           # Aun así, dos copias iguales llegan a dar 2 ms de diferencia.
-          for i in $(seq 40); do for v in $( ((i % 2)) && echo main nueva || echo nueva main ); do
-            $v/pidi.exe nueva/muestras/factura.pdf --tiempos $v.jsonl --salir; done; done
+          # El segundo trae un índice, que aparece solo al lado de la página.
+          for d in factura marcadores; do for i in $(seq 40); do for v in $( ((i % 2)) && echo main nueva || echo nueva main ); do
+            $v/pidi.exe --de-fabrica nueva/muestras/$d.pdf --tiempos $v-$d.jsonl --salir; done; done; done
           python - <<'P'
           import json, statistics as s
           V = ["main", "nueva"]
-          D = {v: [json.loads(l)["marcas_ms"] for l in open(v + ".jsonl")][5:] for v in V}
-          print(f"{'mediana en ms':32s}", *(f"{v:>7s}" for v in V))
-          for k in sorted(D["nueva"][0], key=lambda k: s.median(x.get(k, 0) for x in D["nueva"])):
-              print(f"{k:32s}", *(f"{s.median(x.get(k, 0) for x in D[v]):7.1f}" for v in V))
+          for d in "factura", "marcadores":
+              D = {v: [json.loads(l)["marcas_ms"] for l in open(f"{v}-{d}.jsonl")][5:] for v in V}
+              print(f"{d + ': mediana en ms':32s}", *(f"{v:>7s}" for v in V))
+              for k in sorted(D["nueva"][0], key=lambda k: s.median(x.get(k, 0) for x in D["nueva"])):
+                  print(f"{k:32s}", *(f"{s.median(x.get(k, 0) for x in D[v]):7.1f}" for v in V))
           P
       - name: Parpadeos
         shell: bash
@@ -105,6 +107,8 @@ jobs:
             echo "== $v"; (cd p/$v; ./medidor.exe --parpadeo --corridas 5 --documento muestras/factura.pdf | tee parpadeo.txt)
           done
           mv p/nueva/resultados/parpadeo p/nueva/resultados/sin-efecto
+          echo "== con índice"; (cd p/nueva; ./medidor.exe --parpadeo --corridas 3 --documento muestras/marcadores.pdf)
+          mv p/nueva/resultados/parpadeo p/nueva/resultados/con-indice
           echo "== con efecto"; (cd p/nueva; ./medidor.exe --parpadeo --efecto --corridas 2 --documento muestras/factura.pdf)
           # Sin esperar al compositor, en estos equipos parpadeaba hasta en la mitad de las aperturas.
           # Esperándolo, ninguna de 600.

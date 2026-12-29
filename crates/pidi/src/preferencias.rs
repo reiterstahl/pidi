@@ -9,6 +9,7 @@ use windows::core::{BOOL, PCWSTR, w};
 const CLAVE: PCWSTR = w!("Software\\Pidi");
 const PRESENTACION: PCWSTR = w!("Presentacion");
 const SUAVE: PCWSTR = w!("DesplazamientoSuave");
+const MARCADORES: PCWSTR = w!("Marcadores");
 const EFECTO: PCWSTR = w!("EfectoApertura");
 
 #[derive(Clone, Copy)]
@@ -18,12 +19,14 @@ pub struct Preferencias {
     pub suave: bool,
     /// Al abrir, la página crece desde el doble clic.
     pub efecto: bool,
+    /// Si el documento trae un índice, se ve al lado de la página.
+    pub marcadores: bool,
 }
 
 /// De fábrica, nada puede demorar la primera página.
 impl Default for Preferencias {
     fn default() -> Self {
-        Self { presentacion: Presentacion::default(), suave: true, efecto: false }
+        Self { presentacion: Presentacion::default(), suave: true, efecto: false, marcadores: true }
     }
 }
 
@@ -34,6 +37,7 @@ pub fn leer() -> Preferencias {
         presentacion: Presentacion { continua: p & 1 != 0, doble: p & 2 != 0 },
         suave: numero(SUAVE).map_or_else(con_animaciones, |v| v != 0),
         efecto: numero(EFECTO).map_or(d.efecto, |v| v != 0),
+        marcadores: numero(MARCADORES).map_or(d.marcadores, |v| v != 0),
     }
 }
 
@@ -42,6 +46,7 @@ pub fn guardar(p: &Preferencias) {
     anotar(PRESENTACION, s.continua as u32 | (s.doble as u32) << 1);
     anotar(SUAVE, p.suave as u32);
     anotar(EFECTO, p.efecto as u32);
+    anotar(MARCADORES, p.marcadores as u32);
 }
 
 /// Con qué se firmó la última vez. Lo recuerda el complemento, que igual es quien decide: acá solo

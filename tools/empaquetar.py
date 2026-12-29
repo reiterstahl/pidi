@@ -14,7 +14,7 @@ from licencias import reunir
 version, compilado = sys.argv[1], Path(sys.argv[2])
 pdfium = Path("terceros/pdfium/win-x64")
 carpeta = Path(f"dist/Pidi-{version}")
-muestras = ["factura", "enlaces", "factura-sin-fuentes", "escaneo", "informe", "largo", "tamanos",
+muestras = ["factura", "enlaces", "marcadores", "factura-sin-fuentes", "escaneo", "informe", "largo", "tamanos",
             "formulario", "protegido", "sin-permisos", "danado"]
 
 # Los archivos se reescriben. Lo que ya no corresponde no entra al zip, que se arma con esta lista.

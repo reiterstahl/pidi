@@ -38,6 +38,9 @@ frases! {
     menu_abrir: "Abrir…\tCtrl+O", "Open…\tCtrl+O";
     menu_imprimir: "Imprimir…\tP", "Print…\tP";
     menu_buscar: "Buscar…\tCtrl+F", "Find…\tCtrl+F";
+    menu_marcadores: "Marcadores\tM", "Bookmarks\tM";
+    marcadores: "Marcadores", "Bookmarks";
+    sin_titulo: "(sin título)", "(untitled)";
     menu_firmar: "Firmar…\tF", "Sign…\tF";
     menu_copiar: "Copiar\tCtrl+C", "Copy\tCtrl+C";
     menu_todo: "Seleccionar todo\tCtrl+A", "Select all\tCtrl+A";
@@ -343,6 +346,8 @@ pub fn botones() -> Botones {
             resultado_anterior: "Resultado anterior",
             resultado_siguiente: "Resultado siguiente",
             cerrar_busqueda: "Cerrar la búsqueda",
+            marcadores: ("Marcadores del documento", "Marcadores"),
+            cerrar_marcadores: "Cerrar los marcadores",
         },
         Botones {
             abrir: ("Open PDF", "Open"),
@@ -356,6 +361,8 @@ pub fn botones() -> Botones {
             resultado_anterior: "Previous result",
             resultado_siguiente: "Next result",
             cerrar_busqueda: "Close find",
+            marcadores: ("Document bookmarks", "Bookmarks"),
+            cerrar_marcadores: "Close bookmarks",
         },
     )
 }
@@ -372,4 +379,6 @@ pub struct Botones {
     pub resultado_anterior: &'static str,
     pub resultado_siguiente: &'static str,
     pub cerrar_busqueda: &'static str,
+    pub marcadores: (&'static str, &'static str),
+    pub cerrar_marcadores: &'static str,
 }

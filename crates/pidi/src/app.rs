@@ -8,7 +8,7 @@ use crate::preferencias::{self, Preferencias};
 use crate::tema::{self, PAPEL, Tono};
 use crate::textos;
 use crate::ventana::T_ESPERA;
-use crate::{disenos, panel_firma};
+use crate::{disenos, indice, panel_firma};
 use pidi_nucleo::complemento::{Edicion, Medio};
 use pidi_nucleo::firmas::{Dictamen, Estado as Firma};
 use pidi_nucleo::marca;
@@ -73,6 +73,10 @@ pub enum Accion {
     Copiar,
     SeleccionarTodo,
     Buscar,
+    /// Muestra el índice, o lo esconde.
+    Marcadores,
+    /// Va al marcador elegido en la lista.
+    IrAlMarcador,
     DejarDeBuscar,
     HallazgoSiguiente,
     HallazgoAnterior,
@@ -136,10 +140,15 @@ pub struct App {
     gustos: Preferencias,
     /// Lo que hay debajo de la barra.
     libre: Area,
-    /// Lo que queda para la página: lo mismo, menos la franja que haya.
+    /// Lo que queda para la página: lo mismo, menos la franja que haya y el índice.
     area: Area,
     /// Lo que dice la franja, si el documento trae una firma.
     firma: Option<barra::Firma>,
+    /// El documento trae un índice.
+    con_indice: bool,
+    /// Se fue a un marcador: es el que se lee hasta que la persona se mueva. Con la página y la
+    /// altura en que quedó, cuando se sepan.
+    en_marcador: Option<Option<(usize, i32)>>,
     doc: Option<Abierto>,
     /// El que espera su contraseña.
     cerrado: Option<PathBuf>,
@@ -176,14 +185,15 @@ fn nombre_de(ruta: &std::path::Path) -> String {
     ruta.file_name().unwrap_or(ruta.as_os_str()).to_string_lossy().into_owned()
 }
 
-pub fn primer_pedido(area: Area, presentacion: Presentacion) -> Pedido {
+pub fn primer_pedido(area: Area, gustos: &Preferencias) -> Pedido {
     Pedido {
         pagina: 0,
-        presentacion,
+        presentacion: gustos.presentacion,
         ajuste: Ajuste::Legible,
         posicion: Posicion::Inicio,
         area,
         franja: barra::alto_franja(area.ppp) as u32,
+        indice: if gustos.marcadores { indice::ancho(area.ancho, area.ppp) } else { 0 },
         tengo: vec![],
         // Lo de alrededor se pide después de mostrar la página.
         alrededor: false,
@@ -206,6 +216,8 @@ impl App {
             libre: area,
             area,
             firma: None,
+            con_indice: false,
+            en_marcador: None,
             doc: None,
             cerrado: None,
             letras: Default::default(),
@@ -263,7 +275,7 @@ impl App {
     }
 
     fn abrir_con(&mut self, a: Apertura) {
-        self.abrir_en(a, primer_pedido(self.libre, self.gustos.presentacion));
+        self.abrir_en(a, primer_pedido(self.libre, &self.gustos));
     }
 
     fn abrir_en(&mut self, a: Apertura, pedido: Pedido) {
@@ -278,7 +290,7 @@ impl App {
 
     /// Una copia de lo que se está viendo: la muestra en el mismo lugar. Tiene la misma contraseña.
     pub fn abrir_copia(&mut self, ruta: PathBuf) {
-        let mut pedido = primer_pedido(self.libre, self.gustos.presentacion);
+        let mut pedido = primer_pedido(self.libre, &self.gustos);
         if let Some(d) = &self.doc
             && let Some(l) = &d.lugar
         {
@@ -313,15 +325,16 @@ impl App {
     fn poner_franja(&self) {
         barra::decir_firma(self.firma.clone().filter(|_| !self.firmando()));
         if self.barra.is_some() {
-            barra::poner_franja(self.hwnd, self.area.ancho as i32, self.area.ppp);
+            barra::poner_franja(self.hwnd, self.libre.ancho as i32, self.area.ppp);
             self.colocar_paneles();
         }
     }
 
     /// Los que van debajo de la barra.
     pub fn colocar_paneles(&self) {
-        let (ancho, arriba, ppp) = (self.area.ancho as i32, self.arriba(), self.area.ppp);
+        let (ancho, arriba, ppp) = (self.libre.ancho as i32, self.arriba(), self.area.ppp);
         panel_firma::colocar(self.hwnd, ancho, ppp);
+        indice::colocar(self.hwnd, &self.lugar_del_indice(), ppp);
         buscador::colocar(self.hwnd, ancho, arriba, ppp);
         disenos::colocar(self.hwnd, (ancho, self.area.alto as i32), arriba, ppp);
     }
@@ -333,7 +346,92 @@ impl App {
             _ if self.firma.is_some() => barra::alto_franja(ppp),
             _ => 0,
         };
-        self.libre.sin_franja(franja as u32)
+        let costado = if self.se_ve_el_indice() { indice::ancho(ancho, ppp) } else { 0 };
+        self.libre.sin_franja(franja as u32).sin_costado(costado)
+    }
+
+    pub fn con_indice(&self) -> bool {
+        self.con_indice
+    }
+
+    fn se_ve_el_indice(&self) -> bool {
+        self.con_indice && self.gustos.marcadores
+    }
+
+    /// A la izquierda de la página, de arriba a abajo.
+    fn lugar_del_indice(&self) -> RECT {
+        let top = self.arriba();
+        RECT { left: 0, top, right: self.izquierda(), bottom: top + self.area.alto as i32 }
+    }
+
+    /// Dónde empieza la página a lo ancho. Lo que tiene que ver con ella se cuenta desde ahí.
+    pub fn izquierda(&self) -> i32 {
+        (self.libre.ancho - self.area.ancho) as i32
+    }
+
+    /// El documento trae un índice, o no.
+    fn poner_indice(&mut self, trae: bool) {
+        self.con_indice = trae;
+        self.en_marcador = None;
+        if !trae {
+            indice::poner(self.hwnd, vec![]);
+        }
+        self.area = self.area_libre();
+        self.mostrar_indice();
+    }
+
+    /// Crea el panel o lo quita, según corresponda.
+    fn mostrar_indice(&mut self) {
+        if self.barra.is_none() {
+            return; // todavía es solo un dibujo
+        }
+        if self.se_ve_el_indice() {
+            indice::abrir(self.hwnd);
+        } else {
+            indice::cerrar(self.hwnd);
+        }
+        self.colocar_paneles();
+    }
+
+    /// Muestra el índice o lo esconde. Queda así para la próxima.
+    pub fn alternar_indice(&mut self) {
+        if !self.con_indice {
+            return;
+        }
+        self.gustos.marcadores ^= true;
+        preferencias::guardar(&self.gustos);
+        self.hacer_lugar();
+        self.mostrar_indice();
+        self.actualizar();
+        self.repintar();
+    }
+
+    pub fn ir_al_marcador(&mut self) {
+        let Some(m) = indice::seguir_elegido(self.hwnd) else { return };
+        self.en_marcador = Some(None);
+        self.seguir_enlace(m.pagina, m.hoja, m.arriba);
+        self.seguir_indice();
+    }
+
+    /// Señala en el índice la parte que se está leyendo.
+    fn seguir_indice(&mut self) {
+        let Some(m) = self.mostrado.as_ref().filter(|m| m.apertura == self.apertura) else {
+            return;
+        };
+        if !self.con_indice || self.esperando {
+            return;
+        }
+        let quieto = (m.lugar.fila, m.lugar.encuadre.y);
+        match self.en_marcador {
+            Some(None) => return self.en_marcador = Some(Some(quieto)),
+            Some(Some(antes)) if antes == quieto => return,
+            _ => {}
+        }
+        // Se lee cerca de arriba, y no en el medio.
+        let y = self.area.alto as i32 / 4;
+        let (fila, e) = m.lugar.fila_en(y);
+        self.en_marcador = None;
+        indice::seguir(self.hwnd, fila, (y - e.y) as f32 / e.escala);
     }
 
     /// Dónde empieza la página.
@@ -451,6 +549,7 @@ impl App {
         self.soltar_textos();
         self.pedir_textos();
         self.seguir_aviso();
+        self.seguir_indice();
         self.repintar_hojas();
     }
 
@@ -482,12 +581,13 @@ impl App {
             let (ancho, ppp) = (self.libre.ancho as i32, self.libre.ppp);
             self.barra = Some(Barra::nueva(self.hwnd, ancho, ppp, self.estado()));
             barra::poner_franja(self.hwnd, ancho, ppp);
+            self.mostrar_indice();
             self.pedir_textos();
         }
     }
 
     fn acomodar(&self) {
-        let (ancho, ppp) = (self.area.ancho as i32, self.area.ppp);
+        let (ancho, ppp) = (self.libre.ancho as i32, self.area.ppp);
         if let Some(b) = &self.barra {
             b.colocar(ancho, ppp);
             barra::colocar_franja(self.hwnd, ancho, ppp);
@@ -495,7 +595,8 @@ impl App {
         }
         let alto = self.libre.alto as i32 + barra::alto(ppp);
         let bajo_el_logo = self.lugar_del_logo().map(|l| l.0.bottom + 34 * ppp as i32 / 96);
-        barra::colocar_aviso(self.hwnd, ancho, alto, bajo_el_logo, ppp);
+        let (de, a) = (self.izquierda(), ancho);
+        barra::colocar_aviso(self.hwnd, (de, a), alto, bajo_el_logo, ppp);
     }
 
     /// La ventana cambió de tamaño o de pantalla, o está por hacerlo.
@@ -584,8 +685,13 @@ impl App {
             ajuste: d.ajuste,
             posicion,
             // Firmando, la franja está aunque el documento no tenga ninguna firma.
-            area: if self.firmando() { self.area } else { self.libre },
+            area: if self.firmando() {
+                Area { ancho: self.libre.ancho, ..self.area }
+            } else {
+                self.libre
+            },
             franja: if self.firmando() { 0 } else { barra::alto_franja(self.libre.ppp) as u32 },
+            indice: self.izquierda() as u32,
             tengo,
             alrededor: true,
         });
@@ -621,14 +727,21 @@ impl App {
         // Lo que se pidió antes de lo último ya no interesa, salvo saber que el documento abrió y lo
         // que alcanzó a dibujarse.
         match r {
-            Respuesta::Abierto { turno, paginas, firmado, imprimible, copiable, edicion }
-                if turno >= self.apertura =>
-            {
+            Respuesta::Abierto {
+                turno,
+                paginas,
+                firmado,
+                con_indice,
+                imprimible,
+                copiable,
+                edicion,
+            } if turno >= self.apertura => {
                 self.decir_firma(firmado.then(barra::Firma::comprobando));
                 if let Some(d) = &mut self.doc {
                     (d.paginas, d.imprimible, d.copiable) = (paginas, imprimible, copiable);
                     d.edicion = edicion;
                 }
+                self.poner_indice(con_indice);
                 self.avisar(None);
                 // Con el panel abierto, lo buscado se busca también acá.
                 self.repetir_busqueda();
@@ -668,6 +781,14 @@ impl App {
                 }
                 return !self.esperando;
             }
+            Respuesta::Indice { turno, marcadores } if turno >= self.apertura => {
+                indice::poner(self.hwnd, marcadores);
+                self.seguir_indice();
+                if self.se_ve_el_indice() && self.barra.is_none() {
+                    let r = self.lugar_del_indice();
+                    unsafe { _ = InvalidateRect(Some(self.hwnd), Some(&r), false) };
+                }
+            }
             Respuesta::Texto { turno, pagina, texto } if turno >= self.apertura => {
                 self.llego_texto(pagina, texto)
             }
@@ -690,6 +811,7 @@ impl App {
                 self.fallar(&fallo);
                 self.doc = None;
                 self.decir_firma(None);
+                self.poner_indice(false);
                 self.actualizar();
                 return true;
             }
@@ -732,6 +854,7 @@ impl App {
         let Some(Abierto { apertura, .. }) = self.doc.take() else { return };
         self.cerrado = Some(apertura.ruta);
         self.decir_firma(None);
+        self.poner_indice(false);
         self.mostrar();
         barra::pedir_clave(self.hwnd, true);
         self.avisar(Some(textos::pedir_clave(apertura.clave.is_some())));
@@ -778,6 +901,7 @@ impl App {
                     _ => 0,
                 },
                 firmando: self.firmando(),
+                indice: self.con_indice.then_some(self.gustos.marcadores),
             },
             _ => Estado::default(),
         }
@@ -1037,11 +1161,12 @@ impl App {
             r.right = r.right.max((l.x + l.ancho).min(w));
             r.bottom = r.bottom.max((l.y + l.alto).min(h));
         }
-        let y = self.arriba();
+        let (x, y) = (self.izquierda(), self.arriba());
         (r.right > r.left && r.bottom > r.top).then_some(RECT {
+            left: r.left + x,
             top: r.top + y,
+            right: r.right + x,
             bottom: r.bottom + y,
-            ..r
         })
     }
 
@@ -1071,7 +1196,7 @@ impl App {
         }
     }
 
-    /// `delta` es 120 por cada paso de una rueda común; un panel táctil manda valores menores.
+    /// `x` cuenta desde donde empieza la página. `delta` es 120 por cada paso de una rueda común; un panel táctil manda valores menores.
     pub fn rueda(&mut self, delta: i32, zoom: bool, x: i32, y: i32) {
         if zoom {
             let y = y - self.arriba();
@@ -1138,10 +1263,15 @@ impl App {
         let t = tema::actual();
         let (ancho, arriba) = (self.area.ancho as i32, self.arriba());
         if desde < arriba {
-            barra::pintar(dc, self.hwnd, ancho, self.area.ppp, &self.estado());
+            barra::pintar(dc, self.hwnd, self.libre.ancho as i32, self.area.ppp, &self.estado());
+        }
+        if self.se_ve_el_indice() {
+            indice::pintar(dc, self.hwnd, self.lugar_del_indice(), self.area.ppp);
         }
         // Cada cosa se pinta una sola vez, de adelante hacia atrás: así nada parpadea.
         unsafe {
+            // Desde acá, lo ancho se cuenta desde donde empieza la página.
+            _ = OffsetViewportOrgEx(dc, self.izquierda(), 0, None);
             IntersectClipRect(dc, 0, arriba, ancho, arriba + self.area.alto as i32);
             self.pintar_aviso(dc);
             self.pintar_hojas(dc, arriba);
@@ -1154,6 +1284,7 @@ impl App {
             let todo =
                 RECT { left: 0, top: arriba, right: ancho, bottom: arriba + self.area.alto as i32 };
             FillRect(dc, &todo, t.pincel_fondo);
+            _ = OffsetViewportOrgEx(dc, -self.izquierda(), 0, None);
         }
     }
 
