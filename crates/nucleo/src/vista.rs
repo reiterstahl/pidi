@@ -471,6 +471,22 @@ mod pruebas {
     }
 
     #[test]
+    fn mas_angosta_y_otra_vez_ancha_no_corre_la_hoja() {
+        let angosta = GRANDE.sin_costado(264);
+        let arriba = encuadrar(A4, Ajuste::Ancho, Posicion::Inicio, GRANDE);
+        let mitad = encuadrar(A4, Ajuste::Ancho, arriba.mover(0, -300), GRANDE);
+        for e in [arriba, mitad] {
+            let k = |a: Encuadre, area| {
+                encuadrar(A4, Ajuste::Ancho, Posicion::Inicio, area).escala / a.escala
+            };
+            let o = encuadrar(A4, Ajuste::Ancho, e.seguir(k(e, angosta), GRANDE, angosta), angosta);
+            assert_eq!(o.y == 10, e.y == 10);
+            let v = encuadrar(A4, Ajuste::Ancho, o.seguir(k(o, GRANDE), angosta, GRANDE), GRANDE);
+            assert!((v.y - e.y).abs() <= 1 && (e != arriba || v == e), "{e:?} {v:?}");
+        }
+    }
+
+    #[test]
     fn acercar_conserva_lo_que_esta_bajo_el_cursor() {
         let antes = encuadrar(A4, Ajuste::Zoom(2.0), Posicion::En(-200.0, -300.0), GRANDE);
         let p = (600.0, 400.0);

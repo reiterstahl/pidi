@@ -1,4 +1,4 @@
-﻿PIDI 1.2.0 - versión portable para Windows 10 y 11 (x64)
+﻿PIDI 1.3.0 - versión portable para Windows 10 y 11 (x64)
 
 Descomprimí la carpeta completa antes de usarla: pidi.exe necesita pdfium.dll al lado.
 No instala nada y nunca modifica tus documentos. Solo usa Internet para confirmar firmas
