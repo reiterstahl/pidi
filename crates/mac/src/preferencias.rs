@@ -3,7 +3,7 @@
 use objc2::runtime::AnyObject;
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSUserDefaults, ns_string};
 use pidi_nucleo::lector::Gustos;
-use pidi_nucleo::vista::Presentacion;
+use pidi_nucleo::vista::{Ajuste, Presentacion};
 
 const PRESENTACION: &str = "Presentacion";
 const SUAVE: &str = "DesplazamientoSuave";
@@ -16,6 +16,7 @@ pub fn leer() -> Gustos {
         presentacion: Presentacion { continua: p & 1 != 0, doble: p & 2 != 0 },
         suave: numero(SUAVE) != Some(0),
         marcadores: numero(MARCADORES) != Some(0),
+        ajuste: Ajuste::Legible,
     }
 }
 

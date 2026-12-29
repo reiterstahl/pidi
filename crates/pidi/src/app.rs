@@ -298,7 +298,7 @@ impl App {
             pedido = Pedido { pagina: d.pagina, ajuste: d.ajuste, posicion, ..pedido };
         }
         let clave = self.doc.as_ref().and_then(|d| d.apertura.clave.clone());
-        self.abrir_en(Apertura { ruta, clave }, pedido);
+        self.abrir_en(Apertura { clave, ..ruta.into() }, pedido);
         // Se sabe que está firmada: su franja ocupa el lugar de la otra sin esperar al documento.
         self.decir_firma(Some(barra::Firma::comprobando()));
     }
@@ -306,7 +306,7 @@ impl App {
     /// Prueba otra vez con el que pidió contraseña.
     pub fn entrar(&mut self, clave: String) {
         if let Some(ruta) = self.cerrado.take() {
-            self.abrir_con(Apertura { ruta, clave: Some(clave) });
+            self.abrir_con(Apertura { clave: Some(clave), ..ruta.into() });
         }
     }
 

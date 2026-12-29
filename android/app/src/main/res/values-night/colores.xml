@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fondo">#16181D</color>
+    <color name="barra">#202329</color>
+    <color name="texto">#E4E6EA</color>
+    <color name="detalle">#A3A8B3</color>
+    <color name="chispa">#FF4F2E</color>
+</resources>

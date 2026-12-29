@@ -1,5 +1,5 @@
-//! Lo que se está leyendo y cómo responde a cada acción, sin saber nada de ventanas. Lo usa la versión
-//! para macOS. No espera nunca a PDFium.
+//! Lo que se está leyendo y cómo responde a cada acción, sin saber nada de ventanas. Lo usan las
+//! versiones para macOS y Android. No espera nunca a PDFium.
 //!
 //! Los puntos se cuentan en píxeles desde la esquina del lugar de la página: la ventana ya descontó
 //! lo que ocupan la barra, la franja y el índice. Después de cada acción, `cambios` dice qué hay que
@@ -14,6 +14,7 @@ use crate::vista::{
 };
 use crate::{Apertura, Fallo, Mapa, Pedido, Respuesta, Trabajador, textos};
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,6 +26,8 @@ pub use letras::{Resalte, Unidad};
 pub const ESPERA: Duration = Duration::from_millis(150);
 /// Cuánto baja una flecha, en píxeles a 96 ppp.
 const LINEA: i32 = 48;
+/// Dos tamaños que a la vista son el mismo.
+const CASI: f32 = 0.01;
 /// Al deslizarse, en cuántos segundos se recorren dos tercios de lo que falta.
 const FRENADO: f32 = 0.055;
 /// Más lejos que esto se salta: pasar volando por muchas hojas marea.
@@ -42,6 +45,8 @@ pub struct Gustos {
     pub suave: bool,
     /// Si el documento trae un índice, se ve al lado de la página.
     pub marcadores: bool,
+    /// Con qué tamaño se abre un documento.
+    pub ajuste: Ajuste,
 }
 
 /// Lo que hay para la página y para lo que va a su alrededor.
@@ -199,7 +204,7 @@ pub struct Lector {
     en_marcador: Option<Option<(usize, i32)>>,
     doc: Option<Abierto>,
     /// El que espera su contraseña.
-    cerrado: Option<PathBuf>,
+    cerrado: Option<Apertura>,
     aviso: Option<Aviso>,
     letras: letras::Letras,
     laminas: Vec<Lamina>,
@@ -232,7 +237,7 @@ fn primer_pedido(marco: Marco, gustos: &Gustos) -> Pedido {
     Pedido {
         pagina: 0,
         presentacion: gustos.presentacion,
-        ajuste: Ajuste::Legible,
+        ajuste: gustos.ajuste,
         posicion: Posicion::Inicio,
         area: marco.area,
         franja: marco.franja,
@@ -286,6 +291,12 @@ impl Lector {
         self.abrir_con(std::path::absolute(&ruta).unwrap_or(ruta).into());
     }
 
+    /// Uno que ya está abierto. Del nombre solo se usa lo que se muestra.
+    pub fn abrir_archivo(&mut self, nombre: String, archivo: File) {
+        let archivo = Some(Arc::new(archivo));
+        self.abrir_con(Apertura { ruta: nombre.into(), clave: None, archivo });
+    }
+
     fn abrir_con(&mut self, a: Apertura) {
         let turno = self.trabajador.abrir(a.clone(), primer_pedido(self.marco, &self.gustos));
         (self.turno, self.apertura) = (turno, turno);
@@ -301,7 +312,7 @@ impl Lector {
             imprimible: false,
             copiable: false,
             edicion: Edicion::default(),
-            ajuste: Ajuste::Legible,
+            ajuste: self.gustos.ajuste,
             hojas: HashMap::new(),
             malas: HashSet::new(),
             lugar: None,
@@ -313,8 +324,8 @@ impl Lector {
 
     /// Prueba otra vez con el que pidió contraseña.
     pub fn entrar(&mut self, clave: String) {
-        if let Some(ruta) = self.cerrado.take() {
-            self.abrir_con(Apertura { ruta, clave: Some(clave) });
+        if let Some(a) = self.cerrado.take() {
+            self.abrir_con(Apertura { clave: Some(clave), ..a });
         }
     }
 
@@ -331,7 +342,7 @@ impl Lector {
     }
 
     pub fn nombre(&self) -> Option<&str> {
-        let cerrado = || self.cerrado.as_ref()?.file_name()?.to_str();
+        let cerrado = || self.cerrado.as_ref()?.ruta.file_name()?.to_str();
         self.doc.as_ref().map(|d| &*d.nombre).or_else(cerrado)
     }
 
@@ -654,9 +665,10 @@ impl Lector {
 
     fn pedir_clave(&mut self) {
         let Some(Abierto { apertura, .. }) = self.doc.take() else { return };
-        self.cerrado = Some(apertura.ruta);
+        let mala = apertura.clave.is_some();
+        self.cerrado = Some(apertura);
         self.cerrar();
-        self.avisar(Some(Aviso::Clave { mala: apertura.clave.is_some() }));
+        self.avisar(Some(Aviso::Clave { mala }));
     }
 
     fn fallar(&mut self, f: &Fallo) {
@@ -806,10 +818,22 @@ impl Lector {
         let zoom = zoom.clamp(vista::ZOOM_MINIMO, vista::ZOOM_MAXIMO);
         let punto = punto.unwrap_or((area.ancho as f32 / 2.0, area.alto as f32 / 2.0));
         let (fila, e) = l.fila_en(punto.1 as i32);
+        // De vuelta al ancho con el que se abre: que lo siga siendo al girar la pantalla.
+        let a_lo_ancho = vista::encuadrar(
+            (e.ancho as f32 / e.escala, e.alto as f32 / e.escala),
+            Ajuste::Ancho,
+            Posicion::Inicio,
+            area,
+        );
+        let lejos = |z: f32| (z / a_lo_ancho.zoom(area) - 1.0).abs();
+        // Solo al acercarse a él: dos dedos que recién empiezan a separarse también dan pasos así.
+        let vuelve = self.gustos.ajuste == Ajuste::Ancho
+            && lejos(zoom) < CASI
+            && lejos(zoom) < lejos(e.zoom(area));
         if fila != l.fila {
             d.pagina = fila;
         }
-        d.ajuste = Ajuste::Zoom(zoom);
+        d.ajuste = if vuelve { Ajuste::Ancho } else { Ajuste::Zoom(zoom) };
         self.mirar(e.acercar(punto, zoom, area));
     }
 

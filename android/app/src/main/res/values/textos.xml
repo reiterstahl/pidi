@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app" translatable="false">Pidi</string>
+    <string name="abrir">Open a PDF</string>
+    <string name="abrir_otro">Open another PDF…</string>
+    <string name="buscar">Find</string>
+    <string name="mas">More</string>
+    <string name="marcadores">Bookmarks</string>
+    <string name="ir_a">Go to page…</string>
+    <string name="ir">Go</string>
+    <string name="pagina_de">Page %1$d of %2$d</string>
+    <string name="cancelar">Cancel</string>
+    <string name="entendido">OK</string>
+    <string name="volver">Back</string>
+    <string name="siguiente">Next result</string>
+    <string name="anterior">Previous result</string>
+    <string name="clave">This document needs a password</string>
+    <string name="clave_mala">That password did not work. Try again.</string>
+    <string name="contrasena">Password</string>
+    <string name="entrar">Open</string>
+    <string name="copiar">Copy</string>
+    <string name="elegir_todo">Select all</string>
+    <string name="copiado">Copied</string>
+    <string name="no_copiable">The author of this document does not allow copying its text.</string>
+    <string name="demasiado">That is too much text to copy at once. Select a part of it.</string>
+    <string name="seguir_enlace">Open this link?</string>
+    <string name="no_se_abrio">Could not open the link.</string>
+    <string name="sin_lector">No app here can choose files.</string>
+    <string name="no_se_pudo">Could not open the document</string>
+    <string name="no_se_pudo_detalle">The app that has it did not hand it over. Try opening it again from there.</string>
+    <string name="pagina_mala">This page could not be shown</string>
+    <string name="acerca">About Pidi</string>
+    <string name="acerca_detalle">Version %1$s, a prototype.\n\nIt asks for no permissions, not even Internet: your documents stay on your phone.</string>
+    <string name="la_web">Website</string>
+    <string name="pagina_web">https://pidi.centeran.com/</string>
+</resources>

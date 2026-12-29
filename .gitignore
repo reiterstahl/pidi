@@ -5,3 +5,7 @@
 /terceros
 __pycache__
 /complementos/target
+/android/.gradle
+/android/build
+/android/app/build
+/android/local.properties

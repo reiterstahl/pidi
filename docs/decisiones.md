@@ -288,6 +288,20 @@ El agente es un programa del Banco Central que firma archivos. No tiene una mane
 - **La firma de la app es local.** El modo reforzado queda encendido, con una excepción (`disable-library-validation`) para poder cargar PDFium. Con una firma de Apple, esa excepción se quita. Hasta entonces macOS bloquea la primera apertura, y el LEEME del dmg dice qué hacer.
 - **Sirve desde macOS 13, en Apple Silicon y en Intel:** es lo que pide PDFium. `probar-mac` la usa con teclado y ratón en los equipos de GitHub, a partir del mismo dmg que se reparte.
 
+## Android
+
+Un prototipo que solo lee, en `crates/android` y `android/`. El núcleo es el mismo de siempre, en Rust; las pantallas son de Android, en Kotlin y sin bibliotecas aparte.
+
+- **No pide ningún permiso, ni siquiera Internet.** Los documentos se los entrega Android, uno por uno. La app no se incluye en las copias de seguridad del teléfono.
+- **Solo recibe documentos de otra aplicación (`content://`).** Con una ruta, alguien podría pedirle a Pidi que abra un archivo que es solo de Pidi.
+- **No quedan copias.** Si el documento llega como un chorro, se copia en un archivo que pierde el nombre antes de recibir nada. Así no queda una parte guardada aunque Android cierre a Pidi a la mitad.
+- **Abre a todo el ancho,** no a tamaño legible: en un teléfono es lo que se espera. Al girarlo sigue a todo el ancho, si así estaba.
+- **Desde Android 10.** El paquete para teléfonos es de 64 bits, y las bibliotecas van alineadas a 16 KB.
+- **PDFium corre en el mismo proceso que la app.** Falta separarlo; Android tiene procesos aislados para eso.
+- **Las firmas no se comprueban todavía,** y se avisa igual que en Mac.
+- **La llave con la que se firma es de pruebas.** La definitiva, y el nombre `com.centeran.pidi`, se confirman antes de publicar: después no se pueden cambiar.
+- `tools/compilar-android.sh` lo arma y `tools/probar-android.sh` lo usa con dedos dentro de un Android.
+
 ## Las versiones se compilan en GitHub
 
 Hasta la 1.2.0, lo que se publicaba se compilaba en la computadora de desarrollo. Desde la siguiente lo hace el flujo `publicar.yml`, en equipos de GitHub, a partir de una etiqueta en `main`. Lo pide SignPath para firmar, y además cualquiera puede ver de qué código salió cada archivo.

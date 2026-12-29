@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="abrir">Abrir un PDF</string>
+    <string name="abrir_otro">Abrir otro PDF…</string>
+    <string name="buscar">Buscar</string>
+    <string name="mas">Más</string>
+    <string name="marcadores">Marcadores</string>
+    <string name="ir_a">Ir a la página…</string>
+    <string name="ir">Ir</string>
+    <string name="pagina_de">Página %1$d de %2$d</string>
+    <string name="cancelar">Cancelar</string>
+    <string name="entendido">Entendido</string>
+    <string name="volver">Volver</string>
+    <string name="siguiente">Resultado siguiente</string>
+    <string name="anterior">Resultado anterior</string>
+    <string name="clave">Este documento pide una contraseña</string>
+    <string name="clave_mala">Esa contraseña no es. Probá de nuevo.</string>
+    <string name="contrasena">Contraseña</string>
+    <string name="entrar">Abrir</string>
+    <string name="copiar">Copiar</string>
+    <string name="elegir_todo">Seleccionar todo</string>
+    <string name="copiado">Copiado</string>
+    <string name="no_copiable">Quien hizo este documento no permite copiar su texto.</string>
+    <string name="demasiado">Es demasiado texto para copiarlo de una vez. Elegí una parte.</string>
+    <string name="seguir_enlace">¿Abrir este enlace?</string>
+    <string name="no_se_abrio">No se pudo abrir el enlace.</string>
+    <string name="sin_lector">No hay una aplicación para elegir archivos.</string>
+    <string name="no_se_pudo">No se pudo abrir el documento</string>
+    <string name="no_se_pudo_detalle">La aplicación que lo tiene no lo entregó. Probá abrirlo otra vez desde ahí.</string>
+    <string name="pagina_mala">Esta página no se pudo mostrar</string>
+    <string name="acerca">Acerca de Pidi</string>
+    <string name="acerca_detalle">Versión %1$s, un prototipo.\n\nNo pide ningún permiso, ni siquiera el de Internet: tus documentos no salen de tu teléfono.</string>
+    <string name="la_web">Página web</string>
+    <string name="pagina_web">https://pidi.centeran.com/es/</string>
+</resources>

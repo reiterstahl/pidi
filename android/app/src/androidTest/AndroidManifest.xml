@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Hace de la otra aplicación: la que entrega los documentos. -->
+        <provider
+            android:name="com.centeran.pidi.Muestras"
+            android:authorities="com.centeran.pidi.muestras"
+            android:exported="true" />
+    </application>
+</manifest>

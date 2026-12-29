@@ -35,7 +35,7 @@ impl Mesa {
 
     fn nueva(continua: bool) -> Self {
         let presentacion = Presentacion { continua, doble: false };
-        Self::con(Gustos { presentacion, suave: false, marcadores: true })
+        Self::con(Gustos { presentacion, suave: false, marcadores: true, ajuste: Ajuste::Legible })
     }
 
     fn abrir(&mut self, nombre: &str) {
@@ -232,4 +232,43 @@ fn la_franja_va_solo_si_esta_firmado() {
     m.l.medir(Marco { area: Area { ancho: 700, alto: 500, ppp: 96 }, ..MARCO });
     m.quieto(1);
     assert_eq!(m.l.area(), Area { ancho: 700, alto: 460, ppp: 96 });
+}
+
+#[test]
+fn abre_lo_que_entrega_otra_aplicacion() {
+    let archivo = |n: &str| File::open(raiz().join("muestras").join(n)).unwrap();
+    let mut m = Mesa::nueva(true);
+    m.l.abrir_archivo("De otro lado.pdf".into(), archivo("informe.pdf"));
+    m.quieto(1);
+    assert_eq!(m.l.nombre(), Some("De otro lado.pdf"));
+
+    // La contraseña se prueba con el mismo archivo: por la ruta no se lo encontraría.
+    m.l.abrir_archivo("Cerrado.pdf".into(), archivo("protegido.pdf"));
+    m.hasta("que pida la contraseña", |l| l.aviso() == Some(&Aviso::Clave { mala: false }));
+    assert_eq!(m.l.nombre(), Some("Cerrado.pdf"));
+    m.l.entrar("no es".into());
+    m.hasta("que la rechace", |l| l.aviso() == Some(&Aviso::Clave { mala: true }));
+    m.l.entrar("pidi".into());
+    m.quieto(1);
+}
+
+#[test]
+fn de_vuelta_al_ancho_sigue_al_girar() {
+    let presentacion = Presentacion { continua: true, doble: false };
+    let ajuste = Ajuste::Ancho;
+    let mut m = Mesa::con(Gustos { presentacion, suave: false, marcadores: false, ajuste });
+    m.abrir("informe.pdf");
+    m.quieto(1);
+    let ancho = |m: &Mesa| m.l.por_pintar()[0].lugar.ancho;
+    let justo = ancho(&m);
+    // De a poco, como dos dedos.
+    for _ in 0..200 {
+        m.l.acercar(1.005, (300.0, 200.0));
+    }
+    assert!(ancho(&m) > 5 * justo / 2, "{} de {justo}", ancho(&m));
+    m.l.acercar(2.5 * justo as f32 / ancho(&m) as f32, (300.0, 200.0));
+    m.l.acercar(1.0 / 2.5, (300.0, 200.0));
+    assert!(m.l.estado().al_ancho);
+    m.l.medir(Marco { area: Area { ancho: 800, alto: 1200, ppp: 96 }, franja: 0 });
+    assert_eq!(ancho(&m), 780);
 }

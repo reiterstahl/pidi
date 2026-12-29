@@ -13,6 +13,7 @@ use crate::tiempos::marcar;
 use crate::vista::{Ajuste, Area, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes};
 use std::collections::VecDeque;
 use std::ffi::c_void;
+use std::fs::File;
 use std::ops::Range;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -39,11 +40,14 @@ const HALLAZGOS_MAXIMOS: usize = 200_000;
 pub struct Apertura {
     pub ruta: PathBuf,
     pub clave: Option<String>,
+    /// Ya abierto, cuando la ruta no alcanza para leerlo: en Android los documentos los entrega otra
+    /// aplicación. La ruta queda solo para el nombre.
+    pub archivo: Option<Arc<File>>,
 }
 
 impl From<PathBuf> for Apertura {
     fn from(ruta: PathBuf) -> Self {
-        Self { ruta, clave: None }
+        Self { ruta, clave: None, archivo: None }
     }
 }
 
@@ -132,7 +136,7 @@ pub enum Respuesta {
     Firmas {
         turno: u64,
         firmas: Vec<Firma>,
-        archivo: std::io::Result<std::fs::File>,
+        archivo: std::io::Result<File>,
         contrasena: String,
     },
     /// El índice, después de la primera página. Solo si trae uno.
@@ -475,7 +479,7 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
             }
         }
         let mut recien_abierto = false;
-        if let Some(Apertura { ruta, clave }) = abrir {
+        if let Some(apertura) = abrir {
             // Primero se cierra el anterior: nunca hay dos en memoria.
             abierto = None;
             (buscando, copiando, recordado) = (None, None, Recordado::default());
@@ -483,7 +487,7 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
             entregado.clear();
             marcar("documento_inicio");
             let motor = motor.as_ref().map_err(Clone::clone);
-            match motor.and_then(|m| m.abrir(&ruta, clave.as_deref())) {
+            match motor.and_then(|m| m.abrir_una(&apertura)) {
                 Ok(d) => {
                     marcar("documento_abierto");
                     let firmado = d.firmado();
@@ -650,8 +654,7 @@ impl Saliendo {
         // En el papel no se puede corregir una fuente después: se empieza con todas a mano.
         motor.inspect(|m| m.listar_fuentes());
         Self {
-            documento: motor
-                .and_then(|m| m.abrir(&i.documento.ruta, i.documento.clave.as_deref()).ok()),
+            documento: motor.and_then(|m| m.abrir_una(&i.documento).ok()),
             edicion: i.edicion,
             paginas: i.paginas.into_iter(),
             impresora: i.impresora,
