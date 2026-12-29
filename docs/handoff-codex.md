@@ -2,11 +2,11 @@
 
 ## Estado
 
-| | Windows x64 | macOS Apple Silicon |
+| | Windows x64 | macOS |
 |---|---|---|
-| Compila | Sí, cruzado desde Linux | El núcleo pasa `cargo check`; no hay ventana |
-| Pruebas del núcleo | En Linux x64, con PDFium 8230 | Pendiente |
-| Uso con ventana | En Wine: 20 escenas | Pendiente |
+| Compila | Sí, cruzado desde Linux | Sí, en una Mac. Desde Linux solo se revisan los tipos |
+| Pruebas del núcleo | En Linux x64, con PDFium 8230 | En Apple Silicon e Intel: flujo «Mac» |
+| Uso con ventana | En Wine: 20 escenas | En macOS 15 y 26, con `probar-mac` |
 | Windows real | Windows 11, 4K a 150 %: pasa `tools/probar-windows.ps1` | — |
 
 Pendientes y cómo comprobarlos:
@@ -19,9 +19,9 @@ Pendientes y cómo comprobarlos:
 - **Pruebas en cada PR:** el flujo «Pruebas» compila y prueba con Wine en los equipos de GitHub. Nunca conectar un ejecutor propio: en un repositorio público, cualquiera podría correr código en él con un PR.
 - **Complemento de firma:** `tools/compilar-firma.sh --pruebas`, y después `tools/probar-firma.sh` (motor, con pyHanko) y `tools/probar-firma-wine.sh` (con ventanas). El flujo «Windows» lo prueba en un Windows real. El 27/12/2026 firmó con una tarjeta de verdad: eso solo lo prueba una persona, con su PIN, porque tres equivocados la bloquean. Ese día también firmó con el Agente GAUDI y un teléfono de verdad; las pruebas usan el agente de mentira de `tools/autoridad.py`.
 - **Núcleo en un Mac:** `tools/pdfium.sh mac-univ && cargo test -p pidi-nucleo`.
-- **Ventana de macOS:** falta escribirla, con `application:openURLs:` para Finder, tanto al lanzarse como estando abierta.
+- **La app de macOS:** el flujo «Mac» la arma y la usa al subir una rama `mac/…`. Deja el dmg y las capturas. Falta que la pruebe una persona, con trackpad y con una impresora.
 
-**Alcance actual: solo Windows.** Rolando decidió dejar macOS para después.
+**Alcance actual: Windows, y macOS en preparación.** Rolando pidió empezar con macOS el 29/12/2026. Falta comprobar firmas y firmar.
 
 ## Lanzar
 

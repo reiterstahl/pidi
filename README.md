@@ -212,6 +212,7 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 | [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) | Its compiled library, at a fixed version with a verified SHA-256 |
 | [windows-rs](https://github.com/microsoft/windows-rs) | Direct access to the Windows API |
 | Win32 and GDI | Window, toolbar and drawing |
+| AppKit, Core Animation and PDFKit, through [objc2](https://github.com/madsmtm/objc2) | On macOS: window, drawing and printing |
 | Windows CryptoAPI | Checking digital signatures |
 | Direct3D 11 and Desktop Duplication | How the benchmark watches the screen |
 | [NSIS](https://nsis.sourceforge.io) | Installer |
@@ -221,8 +222,9 @@ PDFium still reads untrusted files inside Pidi's own process. Isolating it is [a
 
 | Folder | Contents |
 |---|---|
-| `crates/nucleo` | Core: PDFium, its worker thread and page layout. Independent of the operating system |
+| `crates/nucleo` | Core: PDFium, its worker thread, page layout and interface text. Independent of the operating system |
 | `crates/pidi` | The Windows reader |
+| `crates/mac` | The macOS reader, in progress |
 | `crates/medidor` | The benchmark tool |
 | `complementos` | Optional parts, built separately: signing with Costa Rica's digital signature, using the [eSign](https://github.com/reiterstahl/esign) engine |
 | `muestras` | Sample PDFs, made up and free to redistribute |
@@ -247,6 +249,8 @@ tools/muestras.sh             # generates the sample PDFs again
 
 `tools/pdfium.sh` downloads PDFium the first time. The portable version already includes it: Pidi downloads nothing when it opens.
 
+The macOS version is built on a Mac, with `tools/mac/empaquetar.sh --repartir`.
+
 ## Roadmap
 
 - [x] Prototype: open, navigate and zoom
@@ -265,7 +269,7 @@ tools/muestras.sh             # generates the sample PDFs again
 - [x] Signing password-protected PDFs
 - [x] Your handwritten signature in the visible one
 - [x] Copying text with its formatting
-- [ ] macOS version
+- [ ] macOS version (in progress)
 
 ## License
 

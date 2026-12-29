@@ -24,7 +24,7 @@ La [revisión de seguridad al abrir PDF](seguridad-pdf.md) propone cómo aislar 
 
 ## Ventana Win32 directa
 
-Como en Zas: sin framework, para cuidar el arranque. Los botones y el campo son controles de Windows, así que funcionan con lectores de pantalla y teclado. En macOS se usará AppKit con el mismo núcleo.
+Como en Zas: sin framework, para cuidar el arranque. Los botones y el campo son controles de Windows, así que funcionan con lectores de pantalla y teclado. En macOS se usa AppKit con el mismo núcleo: ver [macOS](#macos).
 
 ## Orden de arranque
 
@@ -262,6 +262,19 @@ El agente es un programa del Banco Central que firma archivos. No tiene una mane
 - **Los datos del aviso no se pueden tocar,** y la imagen nunca los tapa. Una imagen no prueba nada; la firma digital sí.
 - **Para escribirla se usan las letras manuscritas que ya trae Windows.** Si no hay ninguna, esa opción queda apagada.
 - **Vive en `%LOCALAPPDATA%\Pidi\Firma`,** y se borra con el complemento.
+
+## macOS
+
+`crates/mac` es una app aparte, con controles de macOS. Lo que decide qué se ve (hojas, zoom, texto elegido, búsqueda, índice, avisos) está en `nucleo/src/lector.rs`, que no conoce ninguna ventana y se prueba en Linux. Pidi para Windows todavía tiene su propia versión de esa parte: pasarla a la común es un cambio sin nada nuevo a la vista, y va aparte.
+
+- **Las hojas van una debajo de la otra de fábrica.** En una Mac se lee deslizando dos dedos. En Windows sigue siendo hoja a hoja. Se cambia con el clic derecho y se recuerda.
+- **Un documento por ventana, y cada ventana es otro Pidi.** Es lo mismo que en Windows, y uno que se cae no se lleva a los demás. Soltar un PDF encima reemplaza al que está.
+- **Los atajos con ⌘ son los de siempre en macOS.** ⌘F busca en los dos idiomas y ⌘M minimiza. Las letras solas siguen al idioma, igual que en Windows.
+- **PDFium va dentro de la app y se carga por su ruta completa.**
+- **Imprimir lo hace PDFKit,** que es parte de macOS y se carga recién al pedirlo. Antes se revisa que el archivo no haya cambiado.
+- **Las firmas no se comprueban todavía.** La franja avisa que el documento tiene una firma y que Pidi para Mac aún no puede comprobarla. No usa ni verde ni rojo: sería decir algo que no se sabe.
+- **La firma de la app es local.** El modo reforzado queda encendido, con una excepción (`disable-library-validation`) para poder cargar PDFium. Con una firma de Apple, esa excepción se quita. Hasta entonces macOS bloquea la primera apertura, y el LEEME del dmg dice qué hacer.
+- **Sirve desde macOS 12, en Apple Silicon y en Intel.** `probar-mac` la usa con teclado y ratón en los equipos de GitHub, a partir del mismo dmg que se reparte.
 
 ## Las versiones se compilan en GitHub
 

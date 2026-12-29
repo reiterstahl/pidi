@@ -212,6 +212,7 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 | [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) | Su biblioteca compilada, en una versión fija y con SHA-256 comprobado |
 | [windows-rs](https://github.com/microsoft/windows-rs) | Acceso directo a la API de Windows |
 | Win32 y GDI | Ventana, barra y dibujo |
+| AppKit, Core Animation y PDFKit, con [objc2](https://github.com/madsmtm/objc2) | En macOS: ventana, dibujo e impresión |
 | CryptoAPI de Windows | Comprobar firmas digitales |
 | Direct3D 11 y Desktop Duplication | Con lo que el medidor mira la pantalla |
 | [NSIS](https://nsis.sourceforge.io) | Instalador |
@@ -221,8 +222,9 @@ PDFium sigue leyendo archivos ajenos dentro del proceso de Pidi. Aislarlo es [un
 
 | Carpeta | Contenido |
 |---|---|
-| `crates/nucleo` | Núcleo: PDFium, su hilo de trabajo y el encuadre de la página. No depende del sistema operativo |
+| `crates/nucleo` | Núcleo: PDFium, su hilo de trabajo, el encuadre de la página y los textos. No depende del sistema operativo |
 | `crates/pidi` | El lector para Windows |
+| `crates/mac` | El lector para macOS, en preparación |
 | `crates/medidor` | La herramienta de medición |
 | `complementos` | Lo optativo, que se compila aparte: la firma digital de Costa Rica, con el motor de [eSign](https://github.com/reiterstahl/esign) |
 | `muestras` | PDF de prueba, inventados y redistribuibles |
@@ -245,6 +247,8 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 
 `tools/pdfium.sh` baja PDFium la primera vez. La versión portable ya lo incluye: Pidi no descarga nada al abrirse.
 
+La versión para macOS se arma en una Mac, con `tools/mac/empaquetar.sh --repartir`.
+
 ## Hoja de ruta
 
 - [x] Prototipo: abrir, navegar y ampliar
@@ -263,7 +267,7 @@ tools/firmas.sh               # vuelve a generar los PDF firmados, con certifica
 - [x] Firmar los PDF con contraseña
 - [x] Tu firma de puño y letra en el aviso
 - [x] Copiar el texto con su formato
-- [ ] Versión para macOS
+- [ ] Versión para macOS (en preparación)
 
 ## Licencia
 
