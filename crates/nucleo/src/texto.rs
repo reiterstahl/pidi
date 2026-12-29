@@ -50,13 +50,15 @@ struct Tramo {
     caja: Caja,
 }
 
-/// A dónde lleva un enlace. No hay más: ni archivos, ni programas, ni acciones.
+/// A dónde lleva lo que se puede tocar en una hoja. No hay más: ni archivos, ni programas, ni acciones.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Destino {
     /// Una página web o un correo, tal como se le puede pasar a Windows.
     Web(String),
     /// Otro lugar del documento. `arriba`, en puntos desde el borde de la hoja, si lo dice.
     Pagina { numero: usize, hoja: (f32, f32), arriba: Option<f32> },
+    /// La seña de una firma: lo que se sabe de las firmas del documento. Que haya seña no quiere decir que haya firma.
+    Firma,
 }
 
 impl Destino {

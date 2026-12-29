@@ -527,6 +527,19 @@ fn dice_a_donde_llevan_los_enlaces() {
     assert!(t.hay_en(((e.caja.x0 + e.caja.x1) / 2.0, e.caja.y0 + 20.0), 1.0));
 }
 
+#[test]
+fn la_sena_de_una_firma_se_puede_tocar() {
+    let m = motor();
+    let senas = |cual: &str| {
+        let t = m.abrir(&muestra(cual), None).unwrap().texto_y_enlaces(0).unwrap();
+        t.enlaces.iter().filter(|e| e.destino == Destino::Firma).count()
+    };
+    assert_eq!(
+        (senas("firmas/valida.pdf"), senas("enlaces.pdf"), senas("formulario.pdf")),
+        (1, 0, 0)
+    );
+}
+
 fn leer_indice(d: &Documento) -> Vec<Marcador> {
     let mut l = LeyendoIndice::default();
     // De a uno, como si el tiempo no alcanzara nunca.

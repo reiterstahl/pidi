@@ -2,6 +2,7 @@
 //! exige siempre es lo mismo: responder, y poder abrir otro después. Antes: tools/pdfium.sh
 
 use pidi_nucleo::complemento::Edicion;
+use pidi_nucleo::texto::Destino;
 use pidi_nucleo::vista::{Ajuste, Area, Posicion, Presentacion};
 use pidi_nucleo::{Hoja, Impresion, Impresora, Pedido, Respuesta, Salida, Trabajador};
 use std::path::{Path, PathBuf};
@@ -195,6 +196,50 @@ fn enlaces_de_mas() {
     });
     assert!(n <= 5000, "{n} enlaces");
     sigue_andando(&t, &rx, "después de los enlaces");
+}
+
+/// La seña se puede tocar si es un campo con su firma, o si lleva el enlace que pone eSign para GAUDI. Lo que diga el
+/// documento no alcanza para que haga otra cosa.
+#[test]
+fn que_senas_se_pueden_tocar() {
+    let (t, rx) = trabajador();
+    let firma = "<</Type/Sig/Filter/Adobe.PPKLite/Contents<00>/ByteRange[0 1 2 3]>>";
+    let campo =
+        |r: &str, v: &str| format!("<</Type/Annot/Subtype/Widget/FT/Sig/T(f)/Rect[{r}]{v}>>");
+    let enlace = |que: &str, accion: &str| {
+        format!("<</Type/Annot/Subtype/Link/Rect[100 600 300 700]/Contents({que})/A<<{accion}>>>>")
+    };
+    let gaudi = "Abrir el panel de firmas digitales";
+    let named = "/S/Named/N/ShowHideSignatures";
+    for (que, anotacion, sirve) in [
+        ("un campo firmado", campo("100 600 300 700", "/V 5 0 R"), true),
+        ("uno sin firmar", campo("100 600 300 700", ""), false),
+        ("uno que no se ve", campo("0 0 0 0", "/V 5 0 R"), false),
+        ("una casilla", campo("100 600 300 700", "/V 5 0 R").replace("/FT/Sig", "/FT/Btn"), false),
+        ("el enlace de GAUDI", enlace(gaudi, named), true),
+        ("otra acción", enlace("Imprimir", "/S/Named/N/Print"), false),
+        ("un programa con ese nombre", enlace(gaudi, "/S/Launch/F(calc.exe)"), false),
+        ("un nombre larguísimo", enlace(&"a".repeat(100_000), named), false),
+    ] {
+        let a = Archivo::nuevo(
+            "senas",
+            &pdf(&[
+                "<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R]/SigFlags 3>>>>".into(),
+                "<</Type/Pages/Kids[3 0 R]/Count 1>>".into(),
+                "<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Annots[4 0 R]>>".into(),
+                anotacion,
+                firma.into(),
+            ]),
+        );
+        responde(&t, &rx, &a.0, pedido(Ajuste::Pagina, false, false), que);
+        t.textos([0]);
+        let hay = hasta(&rx, que, |r| match r {
+            Respuesta::Texto { texto, .. } => Some(texto.enlace_en((200.0, 150.0)).cloned()),
+            _ => None,
+        });
+        assert_eq!(hay, sirve.then_some(Destino::Firma), "{que}");
+    }
+    sigue_andando(&t, &rx, "después de las señas");
 }
 
 /// Una impresora que no imprime: anota cuántas hojas le llegaron.

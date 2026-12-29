@@ -12,7 +12,7 @@ use crate::tiempos::{marcar, marcar_en};
 use crate::vista::{Pieza, Puesto, medida};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{CString, c_char, c_double, c_float, c_int, c_ulong, c_void};
+use std::ffi::{CStr, CString, c_char, c_double, c_float, c_int, c_ulong, c_void};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -535,7 +535,9 @@ impl Documento {
         let api = &self.biblioteca.api;
         if let Some(p) = self.abiertas.iter().find(|p| p.numero == numero) {
             // SAFETY: la página está abierta.
-            return Ok(unsafe { leer_texto(api, self.doc, p.puntero, enlaces, estilos) });
+            return Ok(unsafe {
+                leer_texto(api, self.doc, self.formulario, p.puntero, enlaces, estilos)
+            });
         }
         let indice = c_int::try_from(numero).map_err(|_| Fallo::Pagina(numero))?;
         // SAFETY: el documento está abierto, y PDFium revisa que el índice exista.
@@ -544,7 +546,7 @@ impl Documento {
             if puntero.is_null() {
                 return Err(Fallo::Pagina(numero));
             }
-            let texto = leer_texto(api, self.doc, puntero, enlaces, estilos);
+            let texto = leer_texto(api, self.doc, self.formulario, puntero, enlaces, estilos);
             (api.FPDF_ClosePage)(puntero);
             Ok(texto)
         }
@@ -706,6 +708,7 @@ impl Drop for Documento {
 unsafe fn leer_texto(
     api: &Api,
     doc: Puntero,
+    formulario: Puntero,
     pagina: Puntero,
     con_enlaces: bool,
     estilos: Option<&mut Estilos>,
@@ -735,13 +738,18 @@ unsafe fn leer_texto(
         };
         let mut enlaces =
             if con_enlaces { enlaces_puestos(api, doc, pagina, &caja) } else { vec![] };
+        let firmas = if con_enlaces { senas(api, formulario, pagina, &caja) } else { vec![] };
         let texto = (api.FPDFText_LoadPage)(pagina);
         if texto.is_null() {
+            enlaces.extend(firmas);
             return Texto::nuevo(hoja, vec![]).con_enlaces(enlaces);
         }
         if con_enlaces {
             let quedan = ENLACES_MAXIMOS - enlaces.len();
             enlaces.extend(enlaces_escritos(api, texto, &caja).into_iter().take(quedan));
+            // Al final: si adentro de la seña hay un enlace, vale el enlace.
+            let quedan = ENLACES_MAXIMOS - enlaces.len();
+            enlaces.extend(firmas.into_iter().take(quedan));
         }
         let letra = |i: c_int| {
             let mut r = Rectangulo::default();
@@ -846,7 +854,7 @@ unsafe fn enlaces_puestos(
             vistos += 1;
             let mut r = Rectangulo::default();
             if (api.FPDFLink_GetAnnotRect)(enlace, &mut r) != 0
-                && let Some(destino) = destino_de(api, doc, enlace)
+                && let Some(destino) = destino_de(api, doc, pagina, enlace)
             {
                 lista.push(Enlace { caja: caja(&r), destino });
             }
@@ -857,7 +865,7 @@ unsafe fn enlaces_puestos(
     lista
 }
 
-unsafe fn destino_de(api: &Api, doc: Puntero, enlace: Puntero) -> Option<Destino> {
+unsafe fn destino_de(api: &Api, doc: Puntero, pagina: Puntero, enlace: Puntero) -> Option<Destino> {
     unsafe {
         let mut lugar = (api.FPDFLink_GetDest)(doc, enlace);
         if lugar.is_null() {
@@ -876,12 +884,67 @@ unsafe fn destino_de(api: &Api, doc: Puntero, enlace: Puntero) -> Option<Destino
                     let fin = b.iter().position(|&c| c == 0).unwrap_or(b.len());
                     return Destino::web(&String::from_utf8_lossy(&b[..fin]));
                 }
+                ACCION_DESCONOCIDA if es_de_firmas(api, pagina, enlace) => {
+                    return Some(Destino::Firma);
+                }
                 _ => return None,
             }
         }
         let Meta { pagina, hoja, arriba } = meta_de(api, doc, lugar)?;
         Some(Destino::Pagina { numero: pagina, hoja, arriba })
     }
+}
+
+/// El que pone el motor de eSign sobre la seña cuando la firma la hace GAUDI, que no deja un campo a la vista. En
+/// Acrobat abre el panel de firmas; PDFium no dice qué hace, pero sí cómo se llama.
+unsafe fn es_de_firmas(api: &Api, pagina: Puntero, enlace: Puntero) -> bool {
+    const NOMBRE: &str = "Abrir el panel de firmas digitales";
+    unsafe {
+        let a = (api.FPDFLink_GetAnnot)(pagina, enlace);
+        if a.is_null() {
+            return false;
+        }
+        let mut b = [0u16; 64];
+        let clave = c"Contents".as_ptr();
+        let n =
+            (api.FPDFAnnot_GetStringValue)(a, clave, b.as_mut_ptr(), size_of_val(&b) as c_ulong);
+        (api.FPDFPage_CloseAnnot)(a);
+        // Trae el cero del final. Si no entró, no se escribió nada.
+        let n = (n as usize / 2).saturating_sub(1).min(b.len());
+        String::from_utf16_lossy(&b[..n]) == NOMBRE
+    }
+}
+
+/// Dónde se ven las firmas: los campos de firma que ya tienen una y ocupan lugar en la hoja.
+unsafe fn senas(
+    api: &Api,
+    formulario: Puntero,
+    pagina: Puntero,
+    caja: &dyn Fn(&Rectangulo) -> Caja,
+) -> Vec<Enlace> {
+    /// En puntos. Las invisibles miden cero, o casi.
+    const MINIMO: f32 = 4.0;
+    if formulario.is_null() {
+        return vec![];
+    }
+    let una = |i| unsafe {
+        let a = (api.FPDFPage_GetAnnot)(pagina, i);
+        if a.is_null() {
+            return None;
+        }
+        let mut r = Rectangulo::default();
+        let tiene = |k: &CStr| (api.FPDFAnnot_HasKey)(a, k.as_ptr()) != 0;
+        let sirve = (api.FPDFAnnot_GetFormFieldType)(formulario, a) == CAMPO_DE_FIRMA
+            // El que está dividido en partes guarda la firma en otro lado.
+            && (tiene(c"V") || tiene(c"Parent"))
+            && (api.FPDFAnnot_GetRect)(a, &mut r) != 0;
+        (api.FPDFPage_CloseAnnot)(a);
+        let caja = caja(&r);
+        let se_ve = caja.x1 - caja.x0 >= MINIMO && caja.y1 - caja.y0 >= MINIMO;
+        (sirve && se_ve).then_some(Enlace { caja, destino: Destino::Firma })
+    };
+    let cuantas = unsafe { (api.FPDFPage_GetAnnotCount)(pagina) }.min(ENLACES_MAXIMOS as c_int);
+    (0..cuantas).filter_map(una).collect()
 }
 
 /// A qué hoja lleva, y a qué altura si lo dice.

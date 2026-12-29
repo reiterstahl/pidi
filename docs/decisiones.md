@@ -149,6 +149,14 @@ En memoria hay un documento, hasta seis páginas interpretadas y los pedazos dib
 - **Llegan junto con el texto de las hojas que se ven,** así que no demoran la primera página ni la búsqueda.
 - **Un enlace se puede elegir y copiar como cualquier texto:** se sigue al soltar el botón, si el ratón no se movió.
 
+### La seña de una firma
+
+Tocarla hace lo mismo que la franja (pedido de Rolo, 29/12/2026): para la gente, la seña es la firma.
+
+- **Sirve si es un campo de firma que ya tiene una y ocupa lugar en la hoja,** o si lleva el enlace que pone el motor de eSign cuando firma GAUDI, que no deja un campo a la vista.
+- **Muestra lo que Pidi comprobó, nunca lo que diga la seña.** Un documento puede traer una dibujada: si no hay ninguna firma, Pidi dice que es solo un dibujo.
+- **Si adentro hay un enlace, vale el enlace.**
+
 ## Marcadores
 
 - **Solo aparecen si el documento los trae.** En los demás no hay botón, ni renglón en el menú, ni su tecla hace nada.

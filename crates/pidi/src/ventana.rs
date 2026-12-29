@@ -1078,6 +1078,7 @@ fn contar_destino(h: HWND, punto: Option<(i32, i32)>) {
                 Some(match a.enlace_en(x, y)? {
                     Destino::Web(d) => d.strip_prefix("mailto:").unwrap_or(d).to_string(),
                     Destino::Pagina { numero, .. } => textos::ir_a_pagina(numero + 1),
+                    Destino::Firma => textos::ver_la_firma().to_string(),
                 })
             })
             .flatten()
@@ -1109,11 +1110,21 @@ fn seguir_enlace(h: HWND, x: i32, y: i32) {
         Destino::Pagina { numero, hoja, arriba } => {
             _ = con_app(|a| a.seguir_enlace(numero, hoja, arriba));
         }
+        Destino::Firma => ver_la_firma(h),
         Destino::Web(d) => {
             if dinamico::abrir_direccion(h, &d).is_err() {
                 decir(h, textos::no_se_abrio());
             }
         }
+    }
+}
+
+/// Lo mismo que la franja: el certificado de quien firmó. Si no hay uno para mostrar, dice por qué.
+fn ver_la_firma(h: HWND) {
+    match con_app(|a| a.firma_dicha()).flatten() {
+        None => decir(h, textos::sena_sin_firma()),
+        Some(f) if f.firmantes.is_empty() => decir(h, format!("{}\n{}", f.texto, f.detalle).trim()),
+        Some(_) => hacer(h, Accion::Certificado),
     }
 }
 
