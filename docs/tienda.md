@@ -33,7 +33,8 @@ El paquete queda en el artefacto `paquete-para-la-tienda`. Las capturas de la fi
 1. En Partner Center, reservar el nombre **Pidi**.
 2. En **Product identity**, copiar los tres datos a [identidad.json](../tienda/identidad.json): `Package/Identity/Name` en `nombre`, `Package/Identity/Publisher` en `editor` y `Package/Properties/PublisherDisplayName` en `autor`. No son secretos: van adentro de cualquier paquete.
 3. Correr el trabajo **Tienda** y bajar `paquete-para-la-tienda`.
-4. Llenar el envío con lo de abajo y con las fichas en [español](../tienda/ficha/es.md) y en [inglés](../tienda/ficha/en.md).
+4. Llenar la ficha de una vez: en Partner Center, **Export listing**. Con ese CSV y las capturas, `python3 tools/ficha-tienda.py exportado.csv capturas pidi-ficha` arma una carpeta con los textos en [español](../tienda/ficha/es.md) y en [inglés](../tienda/ficha/en.md). Se carga con **Import listings › Import folder**.
+5. Completar el resto del envío con lo de abajo.
 
 | Dónde | Qué poner |
 |---|---|
@@ -44,8 +45,6 @@ El paquete queda en el artefacto `paquete-para-la-tienda`. Las capturas de la fi
 | Contacto de soporte | `https://github.com/reiterstahl/pidi/issues` |
 | ¿Accede a información personal? | Sí. Con la firma activada, guarda en el equipo el nombre y la identificación de quien firma |
 | Clasificación por edades | Es una utilidad: sin violencia, compras, chat ni contenido de otras personas |
-| Capturas | Las cuatro de cada idioma, en orden |
-| Ícono de la ficha | [icono.png](../tienda/ficha/icono.png) |
 
 ### Por qué usa `runFullTrust`
 

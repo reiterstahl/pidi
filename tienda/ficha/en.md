@@ -54,6 +54,13 @@ Source code: https://github.com/reiterstahl/pidi
 
 pdf reader, pdf viewer, open pdf, read pdf, digital signature, free pdf, fast pdf
 
+## Screenshots
+
+- Bookmarks, right next to the page.
+- Finds as you type, ignoring accents and capitals.
+- Tells you who signed, and whether anything changed since.
+- Dark theme, following Windows.
+
 ## What's new in this version
 
-The first version of Pidi in the Microsoft Store.
+Empty in the first submission: Microsoft asks for that.

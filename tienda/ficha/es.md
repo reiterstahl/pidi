@@ -54,6 +54,13 @@ Código fuente: https://github.com/reiterstahl/pidi
 
 lector pdf, visor pdf, abrir pdf, leer pdf, firma digital, pdf gratis, pdf rápido
 
+## Capturas
+
+- Los marcadores, al lado de la página.
+- Busca mientras escribís, sin importar las tildes.
+- Te dice quién firmó y si algo cambió después.
+- Tema oscuro, según tu Windows.
+
 ## Novedades de esta versión
 
-La primera versión de Pidi en la Microsoft Store.
+Vacías en el primer envío: Microsoft lo pide así.
