@@ -18,6 +18,13 @@ jobs:
       - shell: bash
         run: tools/pdfium.sh win-x64
       - run: cargo test --locked -p pidi -p pidi-nucleo --no-fail-fast -- --nocapture
+      # Este equipo se descarta al terminar: acá sí se puede confiar en la autoridad de Costa Rica.
+      - name: Con los certificados de Costa Rica instalados
+        shell: pwsh
+        run: |
+          certutil -f -addstore Root muestras\costa-rica\raiz-v2.crt | Select-Object -Last 1
+          cargo test --locked -p pidi con_los_certificados_instalados -- --ignored --nocapture
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -107,6 +107,7 @@ Antes de buscar la primera fuente que un PDF no trae, PDFium enumera todas las i
 - **Con varias firmas**, la franja dice desde cuál no hay cambios. Quien firma último responde por lo que se ve.
 - **Primero sin conexión, después en línea.** La franja dice enseguida lo que se sabe y se corrige cuando llega la respuesta. Cada certificado espera a la red 10 segundos como máximo. Si nadie contesta, queda en verde y lo aclara.
 - **Un desconocido no recibe visitas.** Rolando aceptó la conexión con esa condición. Si falta la autoridad, solo se permite que Windows actualice su lista (`CERT_CHAIN_DISABLE_AIA`). Las direcciones del certificado se usan recién cuando la cadena es confiable.
+- **Windows no trae la autoridad de Costa Rica.** No está en la lista de Microsoft (30/12/2026): la ponen los programas de Firma Digital. Si es lo único que falta, la franja lo dice y ofrece `soportefirmadigital.com`. Sigue en ámbar, y Pidi no instala nada: en quién confiar lo decide cada persona. El nombre del emisor lo puede copiar cualquiera, así que solo elige el texto. Si la cadena trae su autoridad, tiene que coincidir la huella que publica el Banco Central; si la verdadera ya está instalada, el aviso no aparece, porque instalarla no arreglaría nada.
 - **Wine ignora `CERT_CHAIN_DISABLE_AIA`:** visitaba al desconocido, y lo descubrió la prueba. Ahí se omite ese paso, que tampoco serviría porque Wine no actualiza la lista. En Windows la misma prueba confirma que no lo visita.
 - **La fecha de anulación la compara Pidi.** Windows marca el certificado como anulado sin importar cuándo se firmó. Vale si un sello confiable es anterior a la anulación; si no se sabe la fecha, no se disculpa.
 - **El certificado lo muestra Windows** (`CryptUIDlgViewCertificateW`), con un clic en la franja. Se abre sin permiso para salir a la red y sin el botón de instalarlo: mirar un certificado no debe avisarle a nadie ni terminar confiando en un desconocido. La prueba en Windows comprueba lo primero.
@@ -209,7 +210,7 @@ El de Windows: español si está en español, y si no, inglés. Sin opción en e
 
 ## Versiones nuevas
 
-Igual que en Zas: el último renglón del menú dice qué versión es y abre `pidi.centeran.com/version/#1.3.0` en el navegador. La página compara y avisa. Pidi no se conecta ni busca solo, y lo que va después del `#` el navegador no lo manda. La última versión se anota a mano en `pidi-web` (`src/textos.js`) al publicar cada una.
+Igual que en Zas: el último renglón del menú dice qué versión es y abre `pidi.centeran.com/version/#1.4.1` en el navegador. La página compara y avisa. Pidi no se conecta ni busca solo, y lo que va después del `#` el navegador no lo manda. La última versión se anota a mano en `pidi-web` (`src/textos.js`) al publicar cada una.
 
 ## Lector predeterminado
 
