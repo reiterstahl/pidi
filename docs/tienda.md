@@ -11,7 +11,7 @@ El paquete lleva los mismos programas que el instalador. Pidi se da cuenta de qu
 
 ## Decisiones
 
-- **Un solo permiso especial, `runFullTrust`.** Lo necesita cualquier programa de Windows clásico. No se pide `unvirtualizedResources`: Pidi abriría unos milisegundos antes, pero la identificación y la firma manuscrita de la persona quedarían en el equipo después de desinstalarlo, y Microsoft tiene que aprobarlo aparte.
+- **Un solo permiso especial, `runFullTrust`.** Lo necesita cualquier programa de Windows clásico. No se pide `unvirtualizedResources`: Pidi abriría entre 10 y 30 ms antes, pero la identificación y la firma manuscrita de la persona quedarían en el equipo después de desinstalarlo, y Microsoft tiene que aprobarlo aparte.
 - **Las copias para el Agente GAUDI van en `LocalState`,** la carpeta del paquete que los demás programas sí ven. Lo que se escribe en el resto de AppData, Windows lo desvía a un lugar que GAUDI no mira.
 - **El paquete se sube sin firmar.** Lo firma Microsoft al aprobarlo. Esa firma no sirve para el instalador de la web.
 
@@ -24,7 +24,9 @@ El trabajo [Tienda](../.github/workflows/tienda.yml), lanzado a mano desde GitHu
 3. Lo instala en un Windows descartable y lo usa como una persona: abre, activa la firma, firma con una tarjeta de mentira y con un GAUDI de mentira, y lo desinstala.
 4. Mide cuánto tarda en abrir, contra el mismo Pidi sin paquete.
 
-El paquete queda en el artefacto `paquete-para-la-tienda`.
+El 30 de diciembre de 2026, en dos equipos de GitHub y con 25 aperturas por caso, el paquete tardó entre 25 y 52 ms más con la factura, y entre 36 y 64 ms más con el escaneo.
+
+El paquete queda en el artefacto `paquete-para-la-tienda`. Las capturas de la ficha, en `capturas`: son las que empiezan con `es-1` a `es-4` y `en-1` a `en-4`.
 
 ## Subirlo la primera vez
 
@@ -42,6 +44,7 @@ El paquete queda en el artefacto `paquete-para-la-tienda`.
 | Contacto de soporte | `https://github.com/reiterstahl/pidi/issues` |
 | ¿Accede a información personal? | Sí. Con la firma activada, guarda en el equipo el nombre y la identificación de quien firma |
 | Clasificación por edades | Es una utilidad: sin violencia, compras, chat ni contenido de otras personas |
+| Capturas | Las cuatro de cada idioma, en orden |
 | Ícono de la ficha | [icono.png](../tienda/ficha/icono.png) |
 
 ### Por qué usa `runFullTrust`
