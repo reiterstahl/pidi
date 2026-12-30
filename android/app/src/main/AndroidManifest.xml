@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Sin ningún permiso, ni siquiera el de Internet: Pidi solo lee lo que la persona le abre. -->
+<!-- Pidi solo lee lo que la persona le abre. Internet es para una sola cosa: preguntarle a quien emitió un
+     certificado de Costa Rica si lo anuló. Lo hace `complementos/firma-movil/src/respuesta.rs`. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Para saber si está GAUDI Móvil, y darle el documento solo a ella. -->
     <queries>
         <package android:name="com.bccr.fvacanalmovil" />

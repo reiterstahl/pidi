@@ -293,12 +293,12 @@ El agente es un programa del Banco Central que firma archivos. No tiene una mane
 
 Un prototipo que lee y firma, en `crates/android` y `android/`. El núcleo es el mismo de siempre, en Rust; las pantallas son de Android, en Kotlin y sin bibliotecas aparte.
 
-- **No pide ningún permiso, ni siquiera Internet.** Los documentos se los entrega Android, uno por uno. La app no se incluye en las copias de seguridad del teléfono.
+- **El único permiso es el de Internet,** y es para una sola consulta: si anularon un certificado (ver abajo). Android lo da sin preguntar. Los documentos se los entrega Android, uno por uno. La app no se incluye en las copias de seguridad del teléfono.
 - **Solo recibe documentos de otra aplicación (`content://`).** Con una ruta, alguien podría pedirle a Pidi que abra un archivo que es solo de Pidi.
 - **De lo que se lee no quedan copias.** Si el documento llega como un chorro, se copia en un archivo que pierde el nombre antes de recibir nada. Así no queda una parte guardada aunque Android cierre a Pidi a la mitad.
 - **Abre a todo el ancho,** no a tamaño legible: en un teléfono es lo que se espera. Al girarlo sigue a todo el ancho, si así estaba.
 - **Desde Android 10.** El paquete para teléfonos es de 64 bits, y las bibliotecas van alineadas a 16 KB.
-- **PDFium corre en el mismo proceso que la app.** Falta separarlo; Android tiene procesos aislados para eso.
+- **PDFium corre en el mismo proceso que la app.** Falta separarlo; Android tiene procesos aislados para eso. Desde que la app puede usar Internet importa más: un PDF que lograra tomar el control de PDFium tendría por dónde salir.
 - **La llave con la que se firma es de pruebas.** La definitiva, y el nombre `com.centeran.pidi`, se confirman antes de publicar: después no se pueden cambiar.
 - **Las licencias van en un solo texto,** en «Acerca de Pidi». Lo junta `tools/licencias.py`.
 - `tools/compilar-android.sh` lo arma y `tools/probar-android.sh` lo usa con dedos dentro de un Android. Con `ESCENA=GAUDI` corren solo las escenas que lo digan en el nombre.
@@ -311,9 +311,10 @@ Pidi no firma: pone la seña, le entrega la copia a GAUDI Móvil (`com.bccr.fvac
 - **La seña dice lo que la persona escribió, así que se comprueba al volver.** Si el nombre no es el del certificado, Pidi lo corrige y ofrece prepararla otra vez. Si la cédula es otra, no se guarda.
 - **La copia que vuelve tiene que empezar igual a la que salió.** Así se sabe que es esa y que nadie cambió lo de adentro. Al abrir cualquier PDF se comparan primero solo los últimos 4 KB de la copia: leer no espera por esto.
 - **Se entrega solo a GAUDI Móvil, para leer y una vez.** Pidi no aparece en la lista de «Compartir» con esa copia: la elige por su nombre de paquete. El `ContentProvider` está cerrado y no tiene más que esa copia y la firmada.
-- **Todo se comprueba sin Internet,** con la raíz nacional que trae el motor de eSign y lo que haya en el documento. Las autoridades intermedias de Costa Rica también van en Pidi (`complementos/firma-movil/certificados`), porque muchos documentos no las traen. No hacen confiable a nadie.
+- **GAUDI Móvil no avisa que terminó.** Firma y ofrece «Compartir este documento»; si se toca «Finalizar», la copia queda en «Ver documentos firmados». Android no deja mirar lo que otra aplicación guarda adentro, así que la pantalla de espera explica los dos caminos y abre GAUDI sin mandarle la copia de nuevo. Si algún día devuelve el documento, Pidi ya lo recibe.
+- **Primero se comprueba todo sin salir,** con la raíz nacional que trae el motor de eSign y lo que haya en el documento. Las autoridades intermedias de Costa Rica también van en Pidi (`complementos/firma-movil/certificados`), porque muchos documentos no las traen. No hacen confiable a nadie.
 - **Las reglas son las de Windows.** Qué cambió después de firmar lo decide el núcleo (`dictaminar`), y una tabla de pruebas usa los mismos documentos. Para lo que vuelve de GAUDI se exige más: que sea la copia que se le dio y que la firme la persona de la seña.
-- **Verde es que se comprobó todo,** también que el certificado no estaba anulado. Si eso es lo único que falta, la franja dice quién firmó y qué falta saber, sin color. En Windows eso se le pregunta al emisor; acá haría falta el permiso de Internet.
+- **Verde es que se comprobó todo,** también que el certificado no estaba anulado. Si eso es lo único que falta, la franja dice quién firmó y qué falta saber, sin color. Eso se le pregunta al emisor, como en Windows, y solo si la firma ya llegó a la raíz nacional: un PDF cualquiera no puede avisarle a su autor que lo abrieron. Mientras contesta se puede leer y firmar.
 - **Una firma de otro país se muestra como «Dice estar firmado por…».** Rojo es solo para un documento que cambió, o un certificado anulado.
 - **La firma va en una biblioteca aparte,** `libpidi_firma_movil.so`, que se carga al firmar o al comprobar. Pesa más que el lector, y así abrir un documento cuesta lo mismo que antes.
 - **La seña que se arrastra la dibuja Android** (`PdfRenderer`) y no PDFium, que atiende una cosa por vez. Es el mismo PDF que después se estampa.

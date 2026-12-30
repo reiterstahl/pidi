@@ -23,6 +23,9 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.TextView
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /** Usa Pidi como una persona, con dedos de verdad para Android. La corre `tools/probar-android.sh`. */
@@ -312,24 +315,62 @@ class Pruebas : Instrumentation() {
             alla { p.franja.tono == Franja.Tono.DUDA && "Ana Ejemplo" in p.franja.titulo.text }
         }
         conRaiz("firmas/raiz.cer")
-        for ((cual, dice) in listOf(
-            "valida" to (Franja.Tono.DUDA to R.string.sin_confirmar_titulo),
-            "largo-plazo" to (Franja.Tono.BIEN to R.string.vale),
-            "agregada" to (Franja.Tono.DUDA to R.string.agregada_titulo),
-            "vencida" to (Franja.Tono.DUDA to R.string.vencida_titulo),
-            "desconocida" to (Franja.Tono.DUDA to R.string.desconocida_titulo),
-            "alterada" to (Franja.Tono.MAL to R.string.alterada_titulo),
+        // Sin nadie que conteste.
+        mirarFirma("valida", Franja.Tono.DUDA, R.string.sin_confirmar_titulo)
+        val puerta = emisor()
+        apretarOtraVez()
+        for ((cual, tono, dice) in listOf(
+            Triple("valida", Franja.Tono.BIEN, R.string.vale),
+            Triple("anulada", Franja.Tono.MAL, R.string.alterada_titulo),
+            Triple("largo-plazo", Franja.Tono.BIEN, R.string.vale),
+            Triple("agregada", Franja.Tono.DUDA, R.string.agregada_titulo),
+            Triple("vencida", Franja.Tono.DUDA, R.string.vencida_titulo),
+            Triple("desconocida", Franja.Tono.DUDA, R.string.desconocida_titulo),
+            Triple("alterada", Franja.Tono.MAL, R.string.alterada_titulo),
         )) {
-            abrir("archivo/firmas/$cual.pdf")
-            hasta("$cual: el color que va") { alla { p.franja.tono == dice.first } }
-            foto("firma-$cual")
-            alla { p.franja.performClick() }
-            hasta("$cual: y lo explica") { dicePanel(dice.second) }
-            foto("firma-$cual-detalle")
             alla { p.finishAndRemoveTask() }
+            mirarFirma(cual, tono, dice)
         }
+        puerta.close()
         abrir("archivo/enlaces.pdf")
         ver("y si no trae, no dice nada", alla { !p.franja.isShown })
+    }
+
+    private fun mirarFirma(cual: String, tono: Franja.Tono, dice: Int) {
+        abrir("archivo/firmas/$cual.pdf")
+        hasta("$cual: el color que va") { alla { p.franja.tono == tono && p.doc.comprobacion?.consultando == false } }
+        foto("firma-$cual-$tono")
+        alla { p.franja.performClick() }
+        hasta("$cual: y lo explica") { dicePanel(dice) }
+        foto("firma-$cual-$tono-detalle")
+    }
+
+    /** Con el detalle de una firma sin confirmar a la vista. */
+    private fun apretarOtraVez() {
+        apretar(R.string.preguntar_otra_vez)
+        hasta("si el emisor contesta después, pasa a verde") { alla { p.franja.tono } == Franja.Tono.BIEN }
+    }
+
+    /** Hace de emisor de los certificados de prueba, que traen esta dirección. Solo entrega las listas de anulados. */
+    private fun emisor(): ServerSocket {
+        val puerta = ServerSocket(47611, 8, InetAddress.getByName("127.0.0.1"))
+        thread {
+            while (!puerta.isClosed) {
+                val c = runCatching(puerta::accept).getOrNull() ?: break
+                c.use {
+                    val pide = it.getInputStream().bufferedReader()
+                    val cual = pide.readLine().orEmpty().split(' ', '/').getOrElse(2) { "" }
+                    while (!pide.readLine().isNullOrEmpty()) continue
+                    val datos = runCatching { context.assets.open("firmas/$cual").use { a -> a.readBytes() } }.getOrDefault(ByteArray(0))
+                    it.getOutputStream().apply {
+                        write("HTTP/1.1 200 OK\r\nContent-Length: ${datos.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        write(datos)
+                        flush()
+                    }
+                }
+            }
+        }
+        return puerta
     }
 
     // --- Firmar ----------------------------------------------------------------------------------
@@ -344,6 +385,8 @@ class Pruebas : Instrumentation() {
         val raiz = targetContext.cacheDir.resolve("raiz.cer")
         context.assets.open(cual).use { de -> raiz.outputStream().use(de::copyTo) }
         Os.setenv("PIDI_PRUEBA_RAIZ", raiz.path, true)
+        // Con esta, la consulta puede ir a una dirección de adentro del teléfono.
+        Os.setenv("PIDI_PRUEBA_TSA", "http://127.0.0.1:47611/tsa", true)
     }
 
     private fun textos(v: View): List<TextView> = when (v) {
@@ -422,7 +465,7 @@ class Pruebas : Instrumentation() {
         foto("5-otro")
 
         apretar(R.string.firmar_con_gaudi)
-        hasta("al volver, dice qué falta") { dicePanel(R.string.termina) }
+        hasta("al volver, dice qué falta") { dicePanel(R.string.termina) && dicePanel(R.string.ya_finalizo) }
         foto("6-esperar")
         val original = context.assets.open("factura.pdf").use { it.readBytes() }
         val copia = recibida("recibida.pdf")

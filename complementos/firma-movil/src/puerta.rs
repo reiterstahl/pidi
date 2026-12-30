@@ -6,7 +6,7 @@ use crate::sesion::Sesion;
 use esign_motor::persona::Persona;
 use jni::errors::{Error, LogErrorAndDefault};
 use jni::objects::{JClass, JFloatArray, JString};
-use jni::sys::{jfloat, jint, jlong};
+use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{Env, EnvUnowned};
 use pidi_firma::disenos;
 use pidi_firma::firma::Fallo;
@@ -74,7 +74,8 @@ fn llano(t: &str) -> String {
 fn resultado(r: &Respuesta) -> &'static str {
     match (r.estado, r.vigencia) {
         (Estado::Valida, Vigencia::SinConfirmar) => "sinconfirmar",
-        (Estado::Valida, _) => "confirmada",
+        (Estado::Valida, Vigencia::Confirmada) => "confirmada",
+        (Estado::Valida, Vigencia::AlFirmar) => "alfirmar",
         (Estado::Agregados, _) => "agregada",
         (Estado::Vencida, _) => "vencida",
         // Lo segundo lo usa Windows: acá las autoridades de Costa Rica van adentro.
@@ -244,13 +245,14 @@ extern "system" fn Java_com_centeran_pidi_Firma_revisar<'a>(
     })
 }
 
-/// Qué se sabe de las firmas de un documento: «bien», el resultado y un renglón por persona, con el nombre, su
+/// Qué se sabe de las firmas de un documento: «bien», el resultado, si se puede saber más en línea y un renglón por persona, con el nombre, su
 /// identificación, la hora en segundos si alguien la certifica y quién emitió su certificado.
 #[unsafe(no_mangle)]
 extern "system" fn Java_com_centeran_pidi_Firma_comprobar<'a>(
     env: EnvUnowned<'a>,
     _: JClass,
     archivo: jint,
+    en_linea: jboolean,
 ) -> JString<'a> {
     let uno = |f: Firmante| {
         let p = f.persona;
@@ -260,9 +262,10 @@ extern "system" fn Java_com_centeran_pidi_Firma_comprobar<'a>(
     };
     contestar(env, |_| {
         let abierto = prestado(archivo).ok_or(Fallo::NoSeLee);
-        Ok(match abierto.and_then(|a| firmado_por(&leer(archivo)?, &a)) {
+        Ok(match abierto.and_then(|a| firmado_por(&leer(archivo)?, &a, en_linea)) {
             Ok(r) => {
-                let principio = format!("bien\n{}", resultado(&r));
+                let falta = if r.falta { "falta" } else { "" };
+                let principio = format!("bien\n{}\n{falta}", resultado(&r));
                 std::iter::once(principio).chain(r.firmantes.into_iter().map(uno)).collect()
             }
             Err(f) => mal(f),

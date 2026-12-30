@@ -62,7 +62,7 @@ fn copia(muestra: &str) -> Vec<u8> {
 fn mirar(contenido: &[u8]) -> Result<Respuesta, Fallo> {
     let mut a = tempfile::tempfile().unwrap();
     a.write_all(contenido).unwrap();
-    firmado_por(contenido, &a)
+    firmado_por(contenido, &a, false)
 }
 
 #[test]

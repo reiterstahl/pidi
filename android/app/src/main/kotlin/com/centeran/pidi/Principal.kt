@@ -33,6 +33,9 @@ import android.window.OnBackInvokedDispatcher
 import java.util.Locale
 import kotlin.concurrent.thread
 
+/** Lo que devuelva GAUDI al terminar, si alguna vez lo hace. */
+internal const val DE_GAUDI = 3
+
 /** La pantalla de un documento. */
 class Principal : Activity() {
     internal lateinit var doc: Documento
@@ -268,6 +271,7 @@ class Principal : Activity() {
             datos?.data?.let(::abrir)
         }
         if (cual == GUARDAR && como == RESULT_OK) datos?.data?.let(firmar::guardarEn)
+        if (cual == DE_GAUDI && como == RESULT_OK) datos?.data?.let(::abrir)
     }
 
     @Suppress("DEPRECATION")

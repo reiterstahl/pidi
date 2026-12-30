@@ -87,6 +87,8 @@ class Firmar(
                 franja.mostrar(Franja.Tono.NEUTRA, a.getString(R.string.firmado), a.getString(R.string.comprobando))
                 comprobar()
             }
+            c.consultando ->
+                franja.mostrar(Franja.Tono.NEUTRA, enUnRenglon(c), a.getString(R.string.consultando), ::detallar)
             else -> franja.mostrar(c.como.tono, enUnRenglon(c), a.getString(c.como.corto), ::detallar)
         }
         pie.visibility = when {
@@ -118,14 +120,23 @@ class Firmar(
         pidiendoComprobar = true
         doc.usado = true
         val para = doc
+        // Mientras tanto pudo abrirse otro.
+        fun contar(c: Comprobacion) = ui {
+            pidiendoComprobar = false
+            if (para.archivo === archivo) para.comprobacion = c
+            reflejar()
+        }
         Firma.HILO.execute {
-            val c = Comprobacion.hacer(archivo)
-            ui {
-                pidiendoComprobar = false
-                // Mientras tanto pudo abrirse otro.
-                if (para.archivo === archivo) para.comprobacion = c
-                reflejar()
+            val c = Comprobacion.hacer(archivo, false)
+            contar(c)
+            if (!c.consultando) return@execute
+            // El suyo, para que no importe si se cierra el documento antes de que contesten.
+            val otro = try {
+                archivo.dup()
+            } catch (_: IOException) {
+                return@execute contar(Comprobacion(c.como, c.quienes, c.fallo, true))
             }
+            Firma.EN_LINEA.execute { otro.use { contar(Comprobacion.hacer(it, true)) } }
         }
     }
 
@@ -133,9 +144,17 @@ class Firmar(
     private fun detallar() {
         val c = doc.comprobacion ?: return
         abrirPanel {
-            val bien = c.como == Comprobacion.Como.CONFIRMADA
+            val bien = c.como.tono == Franja.Tono.BIEN
+            val sinConfirmar = c.como == Comprobacion.Como.SIN_CONFIRMAR
             titulo(if (bien && c.quienes.size > 1) R.string.valen else c.como.titulo, c.como.tono.icono)
-            if (c.como.largo != 0) decir(if (c.fallo?.cual == "clave") R.string.fallo_clave else c.como.largo, 14)
+            if (c.como.largo != 0) decir(
+                when {
+                    c.fallo?.cual == "clave" -> R.string.fallo_clave
+                    sinConfirmar && c.consultando -> R.string.consultando_detalle
+                    else -> c.como.largo
+                },
+                14,
+            )
             if (!c.fallo?.detalle.isNullOrEmpty()) dato(R.string.motivo, c.fallo.detalle)
             for (q in c.quienes) {
                 dato(if (c.como == Comprobacion.Como.DESCONOCIDA) R.string.dice_ser else R.string.firmo, q.nombre)
@@ -148,9 +167,14 @@ class Firmar(
             }
             if (bien) {
                 dato(R.string.desde_que_se_firmo, a.getString(R.string.no_cambio))
-                dato(R.string.si_fue_anulado, a.getString(R.string.no_estaba_anulado))
+                val hoy = c.como == Comprobacion.Como.CONFIRMADA
+                dato(R.string.si_fue_anulado, a.getString(if (hoy) R.string.no_esta_anulado else R.string.no_estaba_anulado))
             }
-            boton(R.string.entendido, false, 20)
+            if (sinConfirmar && c.enLinea) boton(R.string.preguntar_otra_vez, true, 20) {
+                doc.comprobacion = null
+                reflejar()
+            }
+            boton(R.string.entendido, false, if (sinConfirmar && c.enLinea) 10 else 20)
         }
     }
 
@@ -505,13 +529,19 @@ class Firmar(
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         i.clipData = ClipData.newRawUri(p.documento, u)
         try {
-            a.startActivity(i)
+            // Hoy GAUDI no devuelve nada por acá. Si algún día lo hace, no va a hacer falta compartirla.
+            a.startActivityForResult(i, DE_GAUDI)
             doc.esperando = true
             rechazo = null
             reflejar()
         } catch (_: ActivityNotFoundException) {
             faltaGaudi()
         }
+    }
+
+    /** Tal como la dejó: la copia firmada queda en su lista, y desde ahí se puede compartir. */
+    private fun abrirGaudi() {
+        a.startActivity(a.packageManager.getLaunchIntentForPackage(GAUDI) ?: return faltaGaudi())
     }
 
     /** La persona volvió a Pidi. Puede que ya lo haya terminado en otra ventana, o que le falte. */
@@ -546,7 +576,9 @@ class Firmar(
                     }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 }, 14)
             }
-            boton(R.string.volver_a_gaudi, true, 20) { entregar(p) }
+            decir(R.string.ya_finalizo, 18)
+            boton(R.string.buscar_en_gaudi, true, 14, ::abrirGaudi)
+            boton(R.string.enviar_otra_vez, false) { entregar(p) }
             boton(R.string.descartar_copia, false, 10, ::descartar)
         }
     }
