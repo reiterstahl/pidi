@@ -16,7 +16,7 @@ Un lector de PDF sencillo para Windows, con una sola obsesión: que la página a
 [![Última versión](https://img.shields.io/github/v/release/reiterstahl/pidi?style=flat-square&label=Versi%C3%B3n&color=FF4F2E&labelColor=343840)](https://github.com/reiterstahl/pidi/releases/latest)
 [![Licencia GPL-3.0](https://img.shields.io/badge/Licencia-GPL--3.0-FF4F2E?style=flat-square&labelColor=343840)](LICENSE)
 
-Hermano de **[Zas](https://github.com/reiterstahl/zas)**, el visor de imágenes, y **[Mouser](https://github.com/reiterstahl/mouser)**, que mantiene el cursor a la misma altura entre monitores.
+Hermano de **[Zas](https://github.com/reiterstahl/zas)**, el visor de imágenes, y **[Mausi](https://github.com/reiterstahl/mausi)**, que mantiene el cursor a la misma altura entre monitores.
 
 **[⬇ Descargar Pidi 1.4.0 para Windows (.exe, 6,2 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.4.0/Instalar-Pidi-1.4.0.exe)**
 
