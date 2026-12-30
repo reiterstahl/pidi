@@ -207,8 +207,6 @@ impl Objeto<'_> {
     fn contenido(&self) -> Option<Vec<(u32, Valor)>> {
         self.es("ObjStm").then_some(())?;
         let d = self.dic()?;
-        // Con esto, seguiría en otro.
-        (!d.contains_key(&b"Extends"[..])).then_some(())?;
         let (n, primero) = (d.get(&b"N"[..])?.entero()?, d.get(&b"First"[..])?.entero()?);
         let datos = self.datos()?;
         let mut indice = Texto { d: &datos, i: 0 };
@@ -721,6 +719,9 @@ fn revisar(d: &[u8], fin: usize, contrasena: &str) -> Option<()> {
                 tablas.insert(desde, (o.tabla()?, o.dic()?.clone()));
             }
             if o.es("ObjStm") {
+                // Decir que sigue en otro es común en lo firmado, y no cambia dónde está cada objeto. Para
+                // guardar un sello no hace falta.
+                (!o.dic()?.contains_key(&b"Extends"[..])).then_some(())?;
                 let dentro = o.contenido()?;
                 let numeros: Vec<u32> = dentro.iter().map(|(n, _)| *n).collect();
                 // Con dos del mismo número no se sabría a cuál apunta la tabla.
@@ -790,6 +791,7 @@ fn revisar(d: &[u8], fin: usize, contrasena: &str) -> Option<()> {
             v.citas(&mut citados);
         }
     }
+    let comprobacion = solo_comprobacion(&firmado.trailer, raiz, &viejos);
     let c = Cambios { nuevos: &nuevos, viejos: &viejos };
     let catalogo = viejos.get(&raiz)?.0.dic()?;
     let formulario = catalogo.get(&b"AcroForm"[..]);
@@ -839,6 +841,7 @@ fn revisar(d: &[u8], fin: usize, contrasena: &str) -> Option<()> {
                                 && ahora.values().all(sin_partes)
                     };
                     *v == o.valor
+                        || comprobacion.contains(n)
                         || v.dic().zip(o.valor.dic()).is_some_and(|(a, b)| permitido(a, b))
                 }
                 Some(_) => false,
@@ -847,6 +850,38 @@ fn revisar(d: &[u8], fin: usize, contrasena: &str) -> Option<()> {
         }
     }
     Some(())
+}
+
+/// Lo que solo usan los datos para comprobar firmas. Quien firma después suma los suyos ahí mismo, y
+/// cambiarlos vale lo mismo que apuntar el catálogo a otros. Nada del documento puede pasar por ahí.
+fn solo_comprobacion(
+    trailer: &Dic,
+    raiz: u32,
+    viejos: &HashMap<u32, (Valor, bool)>,
+) -> HashSet<u32> {
+    let alcanza = |desde: HashSet<u32>| {
+        let (mut vistos, mut faltan) = (HashSet::from([raiz]), Vec::from_iter(desde));
+        while let Some(n) = faltan.pop() {
+            if vistos.insert(n)
+                && let Some((v, _)) = viejos.get(&n)
+            {
+                let mut mas = HashSet::new();
+                v.citas(&mut mas);
+                faltan.extend(mas);
+            }
+        }
+        vistos
+    };
+    let (mut datos, mut demas) = (HashSet::new(), HashSet::new());
+    trailer.values().for_each(|v| v.citas(&mut demas));
+    for (k, v) in viejos.get(&raiz).and_then(|r| r.0.dic()).into_iter().flatten() {
+        v.citas(if k == b"DSS" { &mut datos } else { &mut demas });
+    }
+    if datos.is_empty() {
+        return datos;
+    }
+    let demas = alcanza(demas);
+    alcanza(datos).into_iter().filter(|n| !demas.contains(n)).collect()
 }
 
 fn sin_partes(v: &Valor) -> bool {
@@ -1099,7 +1134,8 @@ mod pruebas {
             let dic = format!("<<{dic}/Filter/FlateDecode/Length {}>>stream\n", z.len());
             [dic.as_bytes(), &z, b"\nendstream"].concat()
         };
-        let dic = format!("/Type/ObjStm/N {}/First {}", dentro.len(), indice.len());
+        // El relleno deja lugar para cambiarlo por `/Extends` sin mover nada.
+        let dic = format!("/Type/ObjStm/Relleno 7 0 R/N {}/First {}", dentro.len(), indice.len());
         poner(d, n, &flujo(dic, (indice + &datos).as_bytes()));
         filas.extend(dentro.iter().enumerate().map(|(i, o)| (o.0, 2, n, i as u8)));
         let i = d.len();
@@ -1202,6 +1238,66 @@ mod pruebas {
         let catalogo = CATALOGO.replace("/Pages", "/DSS<</Certs[]>>/Pages");
         agregar(&mut d, &[(1, &catalogo)], "");
         agregar(&mut d, &[(5, "<</Title(Contrato)>>")], "");
+        assert!(revisar(&d, fin, "").is_some());
+    }
+
+    /// Quien firma segundo suma sus certificados a los que dejó el primero.
+    #[test]
+    fn los_datos_de_otra_firma_pueden_crecer() {
+        let con = |catalogo: &str, pagina: &str, cambios: &[(u32, &str)], modo| {
+            let mut d = firmado();
+            let pagina = format!("{PAGINA}{pagina}>>");
+            agregar_en(
+                &mut d,
+                &[
+                    (1, &CATALOGO.replace("/Pages", &format!("{catalogo}/Pages"))),
+                    (3, &pagina),
+                    (6, "<</Certs 11 0 R/VRI<</AB 12 0 R>>>>"),
+                    (7, "<</Length 3>>\nstream\nabc\nendstream"),
+                    (11, "[7 0 R]"),
+                    (12, "<</Cert[7 0 R]>>"),
+                ],
+                modo,
+            );
+            let fin = d.len();
+            agregar_en(&mut d, cambios, modo);
+            revisar(&d, fin, "").is_some()
+        };
+        let mas = [
+            (6, "<</Certs 11 0 R/VRI<</AB 12 0 R/CD 14 0 R>>>>"),
+            (11, "[7 0 R 13 0 R]"),
+            (13, "<</Length 3>>\nstream\ndef\nendstream"),
+            (14, "<</Cert[13 0 R]>>"),
+        ];
+        for modo in [Clasico, Comprimido, Mixto] {
+            assert!(con("/DSS 6 0 R", "", &mas, modo), "{modo:?}");
+            // Si algo más los usa, ya no son solo eso.
+            assert!(!con("/DSS 6 0 R", "/Otro 11 0 R", &mas, modo), "{modo:?}");
+            assert!(!con("/DSS 6 0 R/Otro 6 0 R", "", &mas, modo), "{modo:?}");
+            assert!(!con("", "", &mas, modo), "{modo:?}");
+            // Que los datos nombren una página no la vuelve parte de ellos.
+            for cambio in [(3, "<</Type/Page>>"), (2, "<</Type/Pages/Kids[]>>"), (23, "<<>>")] {
+                assert!(!con("/DSS<</Certs[6 0 R 3 0 R 2 0 R]>>", "", &[cambio], modo), "{modo:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn un_grupo_encadenado_vale_si_ya_estaba() {
+        let encadenar = |mut d: Vec<u8>| {
+            let i = d.windows(8).rposition(|v| v == b"/Relleno").unwrap();
+            d[i..i + 8].copy_from_slice(b"/Extends");
+            d
+        };
+        let mut d = firmado();
+        let fin = d.len();
+        agregar_en(&mut d, &[(5, "<</Title(Otra vez)>>")], Comprimido);
+        assert!(revisar(&d, fin, "").is_some());
+        let mut d = encadenar(d);
+        assert!(Revision::leer(&d, "").unwrap().todos().is_some());
+        assert!(revisar(&d, fin, "").is_none(), "después de la firma, no");
+        let fin = d.len();
+        agregar_en(&mut d, &[(5, "<</Title(Y otra)>>")], Clasico);
         assert!(revisar(&d, fin, "").is_some());
     }
 
