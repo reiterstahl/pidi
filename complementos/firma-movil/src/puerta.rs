@@ -1,7 +1,7 @@
 //! Las funciones que `Firma.kt` declara. Los documentos llegan y salen por descriptores: Kotlin nunca los
 //! tiene en la memoria. Casi todas tardan, así que no van en el hilo de la pantalla.
 
-use crate::respuesta::{Firmante, firmado_por};
+use crate::respuesta::{Firmante, Respuesta, firmado_por};
 use crate::sesion::Sesion;
 use esign_motor::persona::Persona;
 use jni::errors::{Error, LogErrorAndDefault};
@@ -12,6 +12,7 @@ use pidi_firma::disenos;
 use pidi_firma::firma::Fallo;
 use pidi_firma::telefono::{self, TIPOS};
 use pidi_nucleo::complemento::Sitio;
+use pidi_nucleo::firmas::{Estado, Vigencia};
 use std::fs::File;
 use std::io::Write;
 use std::mem::ManuallyDrop;
@@ -61,9 +62,27 @@ fn escribir(archivo: jint, que: &[u8]) -> Result<(), Fallo> {
     f.write_all(que).and_then(|()| f.sync_all()).map_err(|_| Fallo::NoSeGuarda)
 }
 
-/// Un renglón por dato: ninguno puede traer otro adentro.
+/// Un renglón por dato: ninguno puede traer otro adentro, ni desordenar el texto de la pantalla. Lo que dice
+/// un certificado lo escribió quien lo pidió.
 fn llano(t: &str) -> String {
-    t.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+    let raro = |c: &char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}');
+    let limpio = t.chars().filter(|c| !raro(c)).map(|c| if c.is_control() { ' ' } else { c });
+    limpio.take(200).collect()
+}
+
+/// Con qué palabra conoce Kotlin cada resultado.
+fn resultado(r: &Respuesta) -> &'static str {
+    match (r.estado, r.vigencia) {
+        (Estado::Valida, Vigencia::SinConfirmar) => "sinconfirmar",
+        (Estado::Valida, _) => "confirmada",
+        (Estado::Agregados, _) => "agregada",
+        (Estado::Vencida, _) => "vencida",
+        // Lo segundo lo usa Windows: acá las autoridades de Costa Rica van adentro.
+        (Estado::SinConfianza | Estado::FaltaAutoridad, _) => "desconocida",
+        (Estado::NoComprobable, _) => "novale",
+        (Estado::Revocada, _) => "anulada",
+        (Estado::Alterada, _) => "alterada",
+    }
 }
 
 /// «mal», cuál y el detalle. Los textos los pone Kotlin.
@@ -225,8 +244,8 @@ extern "system" fn Java_com_centeran_pidi_Firma_revisar<'a>(
     })
 }
 
-/// Quiénes firmaron un documento, si todas sus firmas valen: «bien» y un renglón por cada uno, con el nombre,
-/// el documento, la hora en segundos y quién emitió su certificado.
+/// Qué se sabe de las firmas de un documento: «bien», el resultado y un renglón por persona, con el nombre, su
+/// identificación, la hora en segundos si alguien la certifica y quién emitió su certificado.
 #[unsafe(no_mangle)]
 extern "system" fn Java_com_centeran_pidi_Firma_comprobar<'a>(
     env: EnvUnowned<'a>,
@@ -235,12 +254,17 @@ extern "system" fn Java_com_centeran_pidi_Firma_comprobar<'a>(
 ) -> JString<'a> {
     let uno = |f: Firmante| {
         let p = f.persona;
-        let datos = [p.nombre, p.tipo, p.identificacion, f.hora.to_string(), f.emisor];
+        let hora = f.hora.map(|h| h.to_string()).unwrap_or_default();
+        let datos = [p.nombre, p.tipo, p.identificacion, hora, f.emisor];
         format!("\n{}", datos.map(|d| llano(&d)).join("\t"))
     };
     contestar(env, |_| {
-        Ok(match leer(archivo).and_then(|c| firmado_por(&c)) {
-            Ok(todos) => std::iter::once("bien".into()).chain(todos.into_iter().map(uno)).collect(),
+        let abierto = prestado(archivo).ok_or(Fallo::NoSeLee);
+        Ok(match abierto.and_then(|a| firmado_por(&leer(archivo)?, &a)) {
+            Ok(r) => {
+                let principio = format!("bien\n{}", resultado(&r));
+                std::iter::once(principio).chain(r.firmantes.into_iter().map(uno)).collect()
+            }
             Err(f) => mal(f),
         })
     })

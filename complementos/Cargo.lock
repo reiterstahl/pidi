@@ -927,11 +927,18 @@ dependencies = [
 name = "pidi-firma-movil"
 version = "0.1.0"
 dependencies = [
+ "cms",
+ "const-oid 0.9.6",
+ "der 0.7.10",
  "esign-motor",
  "jni",
  "lopdf",
  "pidi-firma",
  "pidi-nucleo",
+ "sha2 0.10.9",
+ "tempfile",
+ "x509-cert",
+ "x509-tsp",
 ]
 
 [[package]]

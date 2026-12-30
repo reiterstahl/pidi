@@ -1,11 +1,13 @@
 package com.centeran.pidi
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -17,6 +19,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
+import android.view.accessibility.AccessibilityWindowInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.TextView
 import kotlin.math.abs
@@ -48,6 +52,7 @@ class Pruebas : Instrumentation() {
             "lo que no se abre" to ::rechazar,
             "una firma" to ::firma,
             "firmar con GAUDI" to ::firmarConGaudi,
+            "el teclado" to ::teclado,
             "lo que vuelve de GAUDI" to ::vuelve,
             "lo que no se puede firmar" to ::noSeFirma,
             "buscar" to ::buscar,
@@ -303,10 +308,25 @@ class Pruebas : Instrumentation() {
         abrir("archivo/firmas/valida.pdf")
         hasta("avisa que trae una firma") { alla { p.franja.isShown && p.franja.height > 0 } }
         ver("arriba de la hoja, sin taparla", alla { p.franja.bottom <= (p.hoja.parent as View).top })
-        hasta("sin la raíz nacional, dice que no la pudo comprobar") { alla { p.franja.tono } == Franja.Tono.DUDA }
-        abrir("archivo/firmas/alterada.pdf")
-        hasta("y si lo cambiaron no la da por buena") {
-            alla { p.franja.isShown && p.franja.tono in listOf(Franja.Tono.DUDA, Franja.Tono.MAL) }
+        hasta("de otra autoridad, no la da por buena") {
+            alla { p.franja.tono == Franja.Tono.DUDA && "Ana Ejemplo" in p.franja.titulo.text }
+        }
+        conRaiz("firmas/raiz.cer")
+        for ((cual, dice) in listOf(
+            "valida" to (Franja.Tono.DUDA to R.string.sin_confirmar_titulo),
+            "largo-plazo" to (Franja.Tono.BIEN to R.string.vale),
+            "agregada" to (Franja.Tono.DUDA to R.string.agregada_titulo),
+            "vencida" to (Franja.Tono.DUDA to R.string.vencida_titulo),
+            "desconocida" to (Franja.Tono.DUDA to R.string.desconocida_titulo),
+            "alterada" to (Franja.Tono.MAL to R.string.alterada_titulo),
+        )) {
+            abrir("archivo/firmas/$cual.pdf")
+            hasta("$cual: el color que va") { alla { p.franja.tono == dice.first } }
+            foto("firma-$cual")
+            alla { p.franja.performClick() }
+            hasta("$cual: y lo explica") { dicePanel(dice.second) }
+            foto("firma-$cual-detalle")
+            alla { p.finishAndRemoveTask() }
         }
         abrir("archivo/enlaces.pdf")
         ver("y si no trae, no dice nada", alla { !p.franja.isShown })
@@ -317,8 +337,12 @@ class Pruebas : Instrumentation() {
     /** La raíz de la autoridad de mentira: la biblioteca de las pruebas la acepta, la que se entrega no. */
     private fun conGaudi() {
         Firmar.GAUDI = context.packageName
+        conRaiz("gaudi/raiz.cer")
+    }
+
+    private fun conRaiz(cual: String) {
         val raiz = targetContext.cacheDir.resolve("raiz.cer")
-        context.assets.open("gaudi/raiz.cer").use { de -> raiz.outputStream().use(de::copyTo) }
+        context.assets.open(cual).use { de -> raiz.outputStream().use(de::copyTo) }
         Os.setenv("PIDI_PRUEBA_RAIZ", raiz.path, true)
     }
 
@@ -407,6 +431,42 @@ class Pruebas : Instrumentation() {
         ver("con su nombre, y sin poder tocarlo (${dice.replace('\n', ' ')})", dice == "factura.pdf\nsolo se lee")
         apretar(R.string.descartar_copia)
         ver("se puede descartar", Copias(targetContext).pendiente() == null && alla { !p.franja.isShown })
+    }
+
+    /** Dónde empieza el teclado, según Android y no según Pidi. Nulo si no está. */
+    private fun arribaDelTeclado(): Int? {
+        val donde = Rect()
+        val t = uiAutomation.windows.find { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } ?: return null
+        t.getBoundsInScreen(donde)
+        return donde.top.takeIf { donde.height() > 100 }
+    }
+
+    /** Lo que se escribe tiene que quedar a la vista, con el teclado abierto. */
+    private fun teclado() {
+        serviceInfo()
+        Quien.borrar(targetContext)
+        abrir("archivo/factura.pdf")
+        alla { p.firmar.pedirQuien(null) }
+        hasta("pregunta quién firma") { dicePanel(R.string.quien) }
+        val campos = enElPanel().filterIsInstance<EditText>()
+        for ((n, campo) in campos.withIndex()) {
+            alla {
+                campo.requestFocus()
+                campo.context.getSystemService(InputMethodManager::class.java).showSoftInput(campo, 0)
+            }
+            hasta("sube el teclado ${n + 1}") { arribaDelTeclado() != null }
+            SystemClock.sleep(900)
+            val (arriba, abajo) = alla { IntArray(2).also(campo::getLocationOnScreen)[1].let { it to it + campo.height } }
+            val teclado = arribaDelTeclado() ?: 0
+            foto("teclado-${n + 1}")
+            ver("el campo ${n + 1} queda a la vista ($arriba a $abajo, teclado en $teclado)", arriba > 0 && abajo <= teclado)
+        }
+    }
+
+    private fun serviceInfo() {
+        uiAutomation.serviceInfo = uiAutomation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
     }
 
     private fun enPanelSinTurno() = p.firmar.panel?.let { textos(it.lugar) }.orEmpty()

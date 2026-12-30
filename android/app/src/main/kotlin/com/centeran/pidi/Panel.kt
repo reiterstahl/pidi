@@ -14,6 +14,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -54,15 +55,16 @@ class Panel(contexto: Context) : Dialog(contexto, R.style.Panel) {
     init {
         val r = contexto.resources
         val radio = r.dp(22).toFloat()
-        val rollo = ScrollView(contexto).apply {
+        // El marco se achica con el teclado, y así lo de adentro se corre solo hasta donde se escribe.
+        val marco = FrameLayout(contexto).apply {
             background = GradientDrawable().apply {
                 setColor(contexto.getColor(R.color.panel))
                 cornerRadii = floatArrayOf(radio, radio, radio, radio, 0f, 0f, 0f, 0f)
             }
             clipToOutline = true
-            addView(lugar)
+            addView(ScrollView(contexto).apply { addView(lugar) }, MATCH_PARENT, WRAP_CONTENT)
         }
-        setContentView(rollo)
+        setContentView(marco)
         lugar.setPadding(r.dp(20), r.dp(22), r.dp(20), r.dp(20))
         window!!.apply {
             setLayout(min(r.displayMetrics.widthPixels, r.dp(560)), WRAP_CONTENT)
@@ -74,12 +76,14 @@ class Panel(contexto: Context) : Dialog(contexto, R.style.Panel) {
             @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             if (Build.VERSION.SDK_INT >= 30) {
-                // Llega hasta el borde de abajo, y lo de adentro queda por encima de los botones del teléfono.
+                // Llega hasta el borde de abajo, y lo de adentro queda por encima del teclado y de los botones del
+                // teléfono. Sin esta marca, a un panel Android le dice siempre que no ocupan nada.
+                addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
                 attributes = attributes.apply { fitInsetsTypes = 0 }
                 setDecorFitsSystemWindows(false)
-                rollo.setOnApplyWindowInsetsListener { _, b ->
-                    val s = b.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.ime())
-                    lugar.setPadding(r.dp(20), r.dp(22), r.dp(20), r.dp(20) + s.bottom)
+                marco.setOnApplyWindowInsetsListener { _, b ->
+                    val s = b.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                    marco.setPadding(0, s.top, 0, s.bottom)
                     WindowInsets.CONSUMED
                 }
             }

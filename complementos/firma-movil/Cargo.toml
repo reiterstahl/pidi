@@ -15,10 +15,20 @@ crate-type = ["cdylib", "rlib"]
 pruebas = ["pidi-firma/pruebas"]
 
 [dependencies]
+# Las mismas versiones que usa el motor de eSign para los certificados.
+cms = "0.2.3"
+const-oid = { version = "0.9", features = ["db"] }
+der = { version = "0.7", features = ["alloc", "oid", "std"] }
 esign-motor = { git = "https://github.com/reiterstahl/esign", rev = "d81be077dae2fdc3e6fa07b779db9da40bd4f97d" }
 lopdf = { version = "0.48", default-features = false }
 pidi-firma = { path = "../firma" }
 pidi-nucleo = { path = "../../crates/nucleo" }
+sha2 = { version = "0.10", features = ["oid"] }
+x509-cert = "0.2.5"
+x509-tsp = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "0.22", default-features = false }

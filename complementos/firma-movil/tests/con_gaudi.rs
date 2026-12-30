@@ -5,10 +5,12 @@
 use esign_motor::persona::Persona;
 use pidi_firma::firma::Fallo;
 use pidi_firma::telefono::{CEDULA, comprobar, persona};
-use pidi_firma_movil::respuesta::firmado_por;
+use pidi_firma_movil::respuesta::{Respuesta, firmado_por};
 use pidi_firma_movil::sesion::Sesion;
 use pidi_nucleo::complemento::Sitio;
+use pidi_nucleo::firmas::{Estado, Vigencia};
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -56,8 +58,11 @@ fn copia(muestra: &str) -> Vec<u8> {
     Sesion::nueva(m).unwrap().preparar(&andrea(), 0, SITIO).unwrap()
 }
 
-fn nombres(contenido: &[u8]) -> Result<Vec<String>, Fallo> {
-    firmado_por(contenido).map(|t| t.into_iter().map(|f| f.persona.nombre).collect())
+/// Como cuando se abre un documento cualquiera, sin saber de dónde viene.
+fn mirar(contenido: &[u8]) -> Result<Respuesta, Fallo> {
+    let mut a = tempfile::tempfile().unwrap();
+    a.write_all(contenido).unwrap();
+    firmado_por(contenido, &a)
 }
 
 #[test]
@@ -69,11 +74,12 @@ fn firma_y_se_comprueba() {
     assert_eq!(firmo.nombre, "ANDREA MUÑOZ VEGA");
 
     // Más tarde, sin la copia que se envió ni saber quién firmó.
-    let todos = firmado_por(&vuelve).unwrap();
-    assert_eq!(todos.len(), 1);
-    assert_eq!((&todos[0].persona, todos[0].hora), (&firmo, hora));
-    assert!(!todos[0].emisor.is_empty());
-    assert_eq!(firmado_por(&enviada), Err(Fallo::SinFirma));
+    let r = mirar(&vuelve).unwrap();
+    assert_eq!((r.estado, r.vigencia), (Estado::Valida, Vigencia::AlFirmar));
+    let [f] = &r.firmantes[..] else { panic!("{r:?}") };
+    assert_eq!((&f.persona, f.hora), (&firmo, Some(hora)));
+    assert!(!f.emisor.is_empty());
+    assert_eq!(mirar(&enviada), Err(Fallo::SinFirma));
 
     // Con estos dos se prueba la aplicación: ver `tools/probar-android.sh`.
     let par = g.0.join("movil");
@@ -86,17 +92,21 @@ fn firma_y_se_comprueba() {
 
     // Otra persona firma encima.
     let dos = g.firma("movil-dos", &vuelve, "gaudi vecina");
-    let quienes = nombres(&dos).unwrap();
-    assert!(quienes.len() == 2 && quienes[0] == firmo.nombre && quienes[1] != firmo.nombre);
+    let r = mirar(&dos).unwrap();
+    assert_eq!((r.estado, r.vigencia), (Estado::Valida, Vigencia::AlFirmar));
+    let quienes: Vec<_> = r.firmantes.iter().map(|f| &f.persona.nombre).collect();
+    assert!(quienes.len() == 2 && *quienes[0] == firmo.nombre && *quienes[1] != firmo.nombre);
 
     // Un número cambiado, algo agregado al final o cortado.
     let mut tocada = vuelve.clone();
     let medio = enviada.len() / 2;
     tocada[medio] ^= 1;
-    assert!(firmado_por(&tocada).is_err());
+    assert!(mirar(&tocada).map_or(true, |r| r.estado == Estado::Alterada));
     let agregada = [&vuelve[..], b"1 0 obj\n<<>>\nendobj\n%%EOF\n"].concat();
-    assert!(firmado_por(&agregada).is_err());
-    assert!(firmado_por(&vuelve[..vuelve.len() - 300]).is_err());
+    assert!(mirar(&agregada).map_or(true, |r| r.estado == Estado::Agregados));
+    // La firma está entera, pero lo que sigue quedó a medias: no se la da por buena.
+    let cortada = mirar(&vuelve[..vuelve.len() - 300]);
+    assert!(cortada.as_ref().map_or(true, |r| r.estado == Estado::Agregados), "{cortada:?}");
 }
 
 #[test]
@@ -109,7 +119,6 @@ fn dice_que_esta_mal() {
     assert_eq!(dice(&otro), Err(Fallo::OtroNombre("ANDREA MUÑOZ SOLÍS".into())));
     let cambia = g.firma("m-cambia", &enviada, "gaudi cambia");
     assert!(matches!(dice(&cambia), Err(Fallo::CopiaCambiada(_))));
-    // Tampoco vale si se la abre sin saber de dónde viene.
-    let r = firmado_por(&cambia);
-    assert!(r.is_err(), "{r:?}");
+    // Sin saber de dónde viene, es un documento más: lo que se cambió antes de firmar quedó firmado.
+    assert!(mirar(&cambia).is_ok());
 }

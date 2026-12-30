@@ -43,18 +43,32 @@ fun leerRespuesta(r: String): List<String> {
     return partes.drop(1)
 }
 
-/** Quiénes firmaron un documento, o por qué no se puede saber. */
-class Comprobacion(val quienes: List<Firmo>, val fallo: Fallo?) {
+/** Qué se sabe de las firmas de un documento, y quiénes lo firmaron. */
+class Comprobacion(val como: Como, val quienes: List<Firmo>, val fallo: Fallo?) {
+    /** `hora` es cero si nadie la certifica. */
     class Firmo(val nombre: String, val tipo: String, val numero: String, val hora: Long, val emisor: String)
+
+    /** Verde es solo lo que se comprobó entero, y rojo solo lo que está mal. Lo demás se explica, sin color. */
+    enum class Como(val dice: String, val tono: Franja.Tono, val corto: Int, val titulo: Int, val largo: Int) {
+        CONFIRMADA("confirmada", Franja.Tono.BIEN, R.string.sin_cambios, R.string.vale, 0),
+        SIN_CONFIRMAR("sinconfirmar", Franja.Tono.DUDA, R.string.sin_confirmar, R.string.sin_confirmar_titulo, R.string.sin_confirmar_detalle),
+        AGREGADA("agregada", Franja.Tono.DUDA, R.string.agregada, R.string.agregada_titulo, R.string.agregada_detalle),
+        VENCIDA("vencida", Franja.Tono.DUDA, R.string.vencida, R.string.vencida_titulo, R.string.vencida_detalle),
+        DESCONOCIDA("desconocida", Franja.Tono.DUDA, R.string.desconocida, R.string.desconocida_titulo, R.string.desconocida_detalle),
+        ANULADA("anulada", Franja.Tono.MAL, R.string.fallo_anulado, R.string.alterada_titulo, R.string.fallo_anulado),
+        ALTERADA("alterada", Franja.Tono.MAL, R.string.alterada, R.string.alterada_titulo, R.string.alterada),
+        NO_SE_SABE("novale", Franja.Tono.DUDA, R.string.no_se_comprobo, R.string.no_se_comprobo, R.string.no_vale),
+    }
 
     companion object {
         fun hacer(archivo: ParcelFileDescriptor) = try {
-            Comprobacion(leerRespuesta(Firma.comprobar(archivo.fd)).map {
+            val r = leerRespuesta(Firma.comprobar(archivo.fd))
+            Comprobacion(Como.entries.find { it.dice == r[0] } ?: Como.NO_SE_SABE, r.drop(1).map {
                 val (nombre, tipo, numero, hora, emisor) = it.split('\t')
-                Firmo(nombre, tipo, numero, hora.toLong(), emisor)
+                Firmo(nombre, tipo, numero, hora.toLongOrNull() ?: 0, emisor)
             }, null)
         } catch (f: Fallo) {
-            Comprobacion(emptyList(), f)
+            Comprobacion(Como.NO_SE_SABE, emptyList(), f)
         }
     }
 }

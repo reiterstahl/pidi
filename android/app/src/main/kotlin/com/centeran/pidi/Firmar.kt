@@ -87,14 +87,7 @@ class Firmar(
                 franja.mostrar(Franja.Tono.NEUTRA, a.getString(R.string.firmado), a.getString(R.string.comprobando))
                 comprobar()
             }
-            c.fallo == null ->
-                franja.mostrar(Franja.Tono.BIEN, porQuienes(c), a.getString(R.string.sin_cambios), ::detallar)
-            c.fallo.cual == "alterada" -> franja.mostrar(
-                Franja.Tono.MAL, a.getString(R.string.alterada_titulo), a.getString(R.string.alterada), ::detallar,
-            )
-            else -> franja.mostrar(
-                Franja.Tono.DUDA, a.getString(R.string.firmado), a.getString(R.string.no_se_comprobo), ::detallar,
-            )
+            else -> franja.mostrar(c.como.tono, enUnRenglon(c), a.getString(c.como.corto), ::detallar)
         }
         pie.visibility = when {
             colocando -> View.VISIBLE
@@ -107,8 +100,11 @@ class Firmar(
         a.acomodar()
     }
 
-    private fun porQuienes(c: Comprobacion): String {
+    private fun enUnRenglon(c: Comprobacion): String {
         val n = c.quienes.map { it.nombre }.distinct()
+        if (c.como.tono == Franja.Tono.MAL) return a.getString(R.string.alterada_titulo)
+        if (n.isEmpty() || c.como == Comprobacion.Como.NO_SE_SABE) return a.getString(R.string.firmado)
+        if (c.como == Comprobacion.Como.DESCONOCIDA) return a.getString(R.string.dice_firmado, n.joinToString())
         return when (n.size) {
             1 -> a.getString(R.string.firmado_por, n[0])
             2 -> a.getString(R.string.firmado_por_dos, n[0], n[1])
@@ -137,29 +133,20 @@ class Firmar(
     private fun detallar() {
         val c = doc.comprobacion ?: return
         abrirPanel {
-            if (c.fallo != null) {
-                val mala = c.fallo.cual == "alterada"
-                titulo(if (mala) R.string.alterada_titulo else R.string.no_se_comprobo, if (mala) R.drawable.mal else R.drawable.ojo)
-                decir(
-                    when (c.fallo.cual) {
-                        "alterada" -> R.string.alterada
-                        "cambiada" -> R.string.hay_cambios
-                        "anulado" -> R.string.fallo_anulado
-                        "clave" -> R.string.fallo_clave
-                        else -> R.string.no_vale
-                    },
-                    14,
-                )
-                if (c.fallo.detalle.isNotEmpty()) dato(R.string.motivo, c.fallo.detalle)
-            } else {
-                titulo(if (c.quienes.size == 1) R.string.vale else R.string.valen, R.drawable.bien)
-                for (q in c.quienes) {
-                    dato(R.string.firmo, q.nombre)
-                    dato(Quien.TIPOS.find { it == tipo(q.tipo) } ?: R.string.cedula, q.numero)
+            val bien = c.como == Comprobacion.Como.CONFIRMADA
+            titulo(if (bien && c.quienes.size > 1) R.string.valen else c.como.titulo, c.como.tono.icono)
+            if (c.como.largo != 0) decir(if (c.fallo?.cual == "clave") R.string.fallo_clave else c.como.largo, 14)
+            if (!c.fallo?.detalle.isNullOrEmpty()) dato(R.string.motivo, c.fallo.detalle)
+            for (q in c.quienes) {
+                dato(if (c.como == Comprobacion.Como.DESCONOCIDA) R.string.dice_ser else R.string.firmo, q.nombre)
+                if (q.numero.isNotEmpty()) dato(tipo(q.tipo), q.numero)
+                if (q.hora > 0) {
                     val cuando = DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT)
                     dato(R.string.cuando, cuando.format(Date(q.hora * 1000)))
-                    if (q.emisor.isNotEmpty()) dato(R.string.certificado_de, q.emisor)
                 }
+                if (q.emisor.isNotEmpty()) dato(R.string.certificado_de, q.emisor)
+            }
+            if (bien) {
                 dato(R.string.desde_que_se_firmo, a.getString(R.string.no_cambio))
                 dato(R.string.si_fue_anulado, a.getString(R.string.no_estaba_anulado))
             }
@@ -170,7 +157,8 @@ class Firmar(
     private fun tipo(dice: String) = when (dice) {
         "DIMEX" -> R.string.dimex
         "DIDI" -> R.string.didi
-        else -> R.string.cedula
+        "Cédula" -> R.string.cedula
+        else -> R.string.identificacion
     }
 
     /** Para la gente, la seña es la firma: tocarla cuenta lo que se sabe. Pero una seña sola no prueba nada. */
