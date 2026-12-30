@@ -168,6 +168,8 @@ certificado() {
   cierra_cert() { tecla Escape; for _ in $(seq 40); do [ -z "$(ventana_cert)" ] && return; sleep 0.1; done; falla 'Escape no cierra el certificado'; }
   abre 'Z:\firmas\valida.pdf'; espera_titulo 'valida.pdf - Pidi'; franja valida '225 243 232'
   raton 960 114; foto certificado-encima; xdotool click 1; espera_cert clic; foto certificado-ventana 1; cierra_cert
+  # La seña, en la página, hace lo mismo.
+  raton 812 412; foto certificado-sena; xdotool click 1; espera_cert seña; cierra_cert
   # Con el teclado: de atrás para adelante, la franja es lo primero.
   tecla shift+Tab; foto certificado-foco; tecla Return; espera_cert teclado; cierra_cert
   tecla 2; foto certificado-despues; cierra

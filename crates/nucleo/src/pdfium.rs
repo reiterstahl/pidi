@@ -99,6 +99,9 @@ pub const ERROR_SEGURIDAD: c_ulong = 5;
 /// Tipos de acción: ir a un lugar del documento, y abrir una dirección.
 pub const ACCION_IR: c_ulong = 1;
 pub const ACCION_DIRECCION: c_ulong = 3;
+/// Lo que PDFium dice de las que no conoce, como la de mostrar el panel de firmas.
+pub const ACCION_DESCONOCIDA: c_ulong = 0;
+pub const CAMPO_DE_FIRMA: c_int = 7;
 /// Cómo es una letra, según el PDF.
 pub const LETRA_PAREJA: c_int = 1;
 pub const LETRA_CON_REMATES: c_int = 1 << 1;
@@ -166,6 +169,14 @@ funciones! {
     FPDFLink_Enumerate: fn(Puntero, *mut c_int, *mut Puntero) -> c_int;
     FPDFLink_GetAnnotRect: fn(Puntero, *mut Rectangulo) -> c_int;
     FPDFLink_GetDest: fn(Puntero, Puntero) -> Puntero;
+    FPDFLink_GetAnnot: fn(Puntero, Puntero) -> Puntero;
+    FPDFPage_GetAnnotCount: fn(Puntero) -> c_int;
+    FPDFPage_GetAnnot: fn(Puntero, c_int) -> Puntero;
+    FPDFPage_CloseAnnot: fn(Puntero);
+    FPDFAnnot_GetRect: fn(Puntero, *mut Rectangulo) -> c_int;
+    FPDFAnnot_HasKey: fn(Puntero, *const c_char) -> c_int;
+    FPDFAnnot_GetStringValue: fn(Puntero, *const c_char, *mut u16, c_ulong) -> c_ulong;
+    FPDFAnnot_GetFormFieldType: fn(Puntero, Puntero) -> c_int;
     FPDFLink_GetAction: fn(Puntero) -> Puntero;
     FPDFBookmark_GetFirstChild: fn(Puntero, Puntero) -> Puntero;
     FPDFBookmark_GetNextSibling: fn(Puntero, Puntero) -> Puntero;

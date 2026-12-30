@@ -206,6 +206,7 @@ impl Contenido {
         let texto = match d {
             Destino::Web(w) => format!(" {w} "),
             Destino::Pagina { numero, .. } => format!(" {} ", textos::ir_a_pagina(numero + 1)),
+            Destino::Firma => format!(" {} ", textos::ver_la_firma()),
         };
         rotulo.setStringValue(&NSString::from_str(&texto));
         rotulo.sizeToFit();

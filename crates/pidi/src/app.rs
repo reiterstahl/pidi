@@ -462,6 +462,11 @@ impl App {
         self.decir_firma(Some(barra::Firma { tono, texto, detalle, firmantes }));
     }
 
+    /// Lo que dice la franja, si el documento tiene firmas.
+    pub fn firma_dicha(&self) -> Option<barra::Firma> {
+        self.firma.clone()
+    }
+
     pub fn firmantes(&self) -> Option<Rc<[Firmante]>> {
         self.firma.as_ref().map(|f| f.firmantes.clone())
     }

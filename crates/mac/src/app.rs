@@ -241,6 +241,11 @@ pub fn seguir(id: Id, d: &Destino) {
             }
         }
         Destino::Pagina { .. } => _ = con(id, |l| l.seguir_enlace(d)),
+        // Lo mismo que dice la franja.
+        Destino::Firma if ver(id, |l| l.estado().firmado) == Some(true) => {
+            decir(id, &format!("{}. {}", textos::firmado(), textos::sin_comprobar()));
+        }
+        Destino::Firma => decir(id, textos::sena_sin_firma()),
     }
 }
 

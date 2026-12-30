@@ -43,6 +43,9 @@ frases! {
     menu_cerrar: "Cerrar\tCtrl+W", "Close\tCtrl+W";
     ver_si_hay_nueva: "Ver si hay una nueva", "Check for a newer one";
     no_se_abrio: "No se pudo abrir el enlace.", "Could not open the link.";
+    ver_la_firma: "Ver la firma", "View the signature";
+    sena_sin_firma: "Esta seña es solo un dibujo. El documento no tiene ninguna firma digital.",
+        "This is only a drawing. The document has no digital signature.";
     sin_navegador: "No se pudo abrir el navegador.", "Could not open the browser.";
 
     no_imprimible: "Quien hizo este documento no permite imprimirlo.",
