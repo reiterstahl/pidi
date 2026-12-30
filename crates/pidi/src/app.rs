@@ -68,6 +68,7 @@ pub enum Accion {
     Presentar(Presentacion),
     AlternarSuave,
     AlternarEfecto,
+    AlternarFirmaDigital,
     Predeterminado,
     VerSiHayNueva,
     Copiar,
@@ -932,6 +933,17 @@ impl App {
         unsafe { _ = InvalidateRect(Some(self.hwnd), None, false) };
     }
 
+    /// No durante una firma: se quedaría a medias.
+    fn alternar_firma_digital(&mut self) {
+        if self.firmando() {
+            return;
+        }
+        preferencias::guardar_firma_digital(!preferencias::firma_digital());
+        if let Some(b) = &self.barra {
+            b.revisar_firmar();
+        }
+    }
+
     pub fn hacer(&mut self, a: Accion) {
         match a {
             Accion::Presentar(p) => return self.presentar(p),
@@ -944,6 +956,7 @@ impl App {
                 self.gustos.efecto ^= true;
                 return preferencias::guardar(&self.gustos);
             }
+            Accion::AlternarFirmaDigital => return self.alternar_firma_digital(),
             Accion::EmpujarAviso(dx, dy, estirar) => return self.empujar_aviso(dx, dy, estirar),
             Accion::SeleccionarTodo => return self.seleccionar_todo(),
             Accion::HallazgoSiguiente => return self.otro_hallazgo(true),

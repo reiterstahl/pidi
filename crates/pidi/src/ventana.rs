@@ -14,6 +14,7 @@ use pidi_nucleo::firmas::Dictamen;
 use pidi_nucleo::formato::Copiado;
 use pidi_nucleo::texto::Destino;
 use pidi_nucleo::tiempos::{self, marcar};
+use pidi_nucleo::tienda;
 use pidi_nucleo::{Respuesta, Salida, Trabajador};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -915,8 +916,13 @@ fn hacer(hwnd: HWND, a: Accion) {
         Accion::Predeterminado => predeterminado::elegir(hwnd),
         // Se conecta el navegador, y solo si se pide.
         Accion::VerSiHayNueva => {
-            if dinamico::abrir_direccion(hwnd, textos::pagina_version()).is_err() {
-                decir(hwnd, textos::sin_navegador());
+            // Lo que vino de la Store, lo actualiza la Store.
+            let (pagina, si_falla) = match tienda::familia() {
+                Some(_) => ("ms-windows-store://downloadsandupdates", textos::sin_tienda()),
+                None => (textos::pagina_version(), textos::sin_navegador()),
+            };
+            if dinamico::abrir_direccion(hwnd, pagina).is_err() {
+                decir(hwnd, si_falla);
             }
         }
         Accion::Cerrar => unsafe { _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) },
@@ -926,9 +932,26 @@ fn hacer(hwnd: HWND, a: Accion) {
                 barra::escribir_en(campo);
             }
         }
+        Accion::AlternarFirmaDigital => {
+            con_app(|app| app.hacer(a));
+            caber(hwnd);
+        }
         _ => {
             con_app(|app| app.hacer(a));
         }
+    }
+}
+
+/// Con otro botón en la barra, la ventana puede haber quedado más angosta que su mínimo. Al ponerle su
+/// mismo tamaño, Windows vuelve a preguntarlo.
+fn caber(hwnd: HWND) {
+    let mut r = RECT::default();
+    unsafe {
+        if IsZoomed(hwnd).as_bool() || GetWindowRect(hwnd, &mut r).is_err() {
+            return;
+        }
+        let modo = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
+        _ = SetWindowPos(hwnd, None, 0, 0, r.right - r.left, r.bottom - r.top, modo);
     }
 }
 
@@ -965,7 +988,7 @@ fn firmar(hwnd: HWND) {
 }
 
 fn firmar_de_nuevo(hwnd: HWND) {
-    let Some(programa) = firmador::instalado() else { return };
+    let Some(programa) = firmador::ofrecido() else { return };
     let Some((documento, edicion)) = con_app(|a| a.para_firmar()).flatten() else { return };
     let Some(tx) = ENVIAR.with_borrow(Clone::clone) else { return };
     if buscador::abierto(hwnd) {

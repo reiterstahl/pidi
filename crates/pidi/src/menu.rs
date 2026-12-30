@@ -3,6 +3,7 @@
 use crate::app::Accion;
 use crate::preferencias::Preferencias;
 use crate::{firmador, predeterminado, textos};
+use pidi_nucleo::tienda;
 use pidi_nucleo::vista::Presentacion;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -58,7 +59,8 @@ fn armar(m: HMENU, s: &Situacion, acciones: &mut Vec<Accion>) -> Result<()> {
         unsafe { CheckMenuItem(m, n, (MF_BYCOMMAND | modo).0) };
     }
     // Quien solo lee no se entera de que se puede.
-    if firmador::instalado().is_some() {
+    let firma = firmador::ofrecido().is_some();
+    if firma {
         renglon(textos::menu_firmar(), hay, Accion::Firmar)?;
     }
     separar()?;
@@ -76,10 +78,18 @@ fn armar(m: HMENU, s: &Situacion, acciones: &mut Vec<Accion>) -> Result<()> {
         unsafe { CheckMenuRadioItem(m, lugares[0], lugares[3], lugares[i], marcado)? };
     }
     separar()?;
+    // Lo que el instalador pregunta en una casilla, en la Store se elige acá.
+    let elegir_firma = tienda::familia().is_some() && firmador::instalado().is_some();
     for (texto, si, a) in [
         (textos::menu_suave(), p.suave, Accion::AlternarSuave),
         (textos::menu_efecto(), p.efecto, Accion::AlternarEfecto),
-    ] {
+    ]
+    .into_iter()
+    .chain(elegir_firma.then_some((
+        textos::menu_firma_digital(),
+        firma,
+        Accion::AlternarFirmaDigital,
+    ))) {
         let n = renglon(texto, true, a)?;
         let modo = if si { MF_CHECKED } else { MF_UNCHECKED };
         unsafe { CheckMenuItem(m, n, (MF_BYCOMMAND | modo).0) };

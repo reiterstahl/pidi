@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 equipo=${1:-pidi-windows}; medidor=${2:-}
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 destino=$PWD/.cache/windows; mkdir -p "$destino"
-scp -qr tools/probar-windows.ps1 tools/lanzar-en-escritorio.ps1 muestras/firmas "$equipo:C:/pidi-pruebas/"
+scp -qr tools/probar-windows.ps1 tools/probar-ayudas.ps1 tools/lanzar-en-escritorio.ps1 muestras/firmas "$equipo:C:/pidi-pruebas/"
 ssh -q "$equipo" "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\pidi-pruebas\\lanzar-en-escritorio.ps1 -Version $version ${medidor:+-Medidor \"$medidor\"}"
 scp -q "$equipo:C:/pidi-pruebas/salida/*.*" "$destino/"
 [[ -z $medidor ]] || scp -qr "$equipo:C:/pidi-pruebas/Pidi-$version/resultados" "$destino/"

@@ -88,21 +88,28 @@ pub fn encontrar(carpeta: &Path) -> Vec<Lector> {
 
 /// Un lector ya abierto recibiría el documento en su ventana y falsearía la medición.
 pub fn ya_abierto(exe: &Path) -> bool {
+    !procesos(exe).is_empty()
+}
+
+/// Los que están corriendo con ese nombre de archivo.
+pub fn procesos(exe: &Path) -> Vec<u32> {
     let Some(nombre) = exe.file_name().map(|n| n.to_string_lossy().to_lowercase()) else {
-        return false;
+        return Vec::new();
     };
+    let mut hallados = Vec::new();
     unsafe {
-        let Ok(foto) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return false };
+        let Ok(foto) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return hallados };
         let mut p =
             PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut sigue = Process32FirstW(foto, &mut p).is_ok();
-        let mut hallado = false;
-        while sigue && !hallado {
+        while sigue {
             let fin = p.szExeFile.iter().position(|&c| c == 0).unwrap_or(p.szExeFile.len());
-            hallado = String::from_utf16_lossy(&p.szExeFile[..fin]).to_lowercase() == nombre;
+            if String::from_utf16_lossy(&p.szExeFile[..fin]).to_lowercase() == nombre {
+                hallados.push(p.th32ProcessID);
+            }
             sigue = Process32NextW(foto, &mut p).is_ok();
         }
         _ = CloseHandle(foto);
-        hallado
     }
+    hallados
 }

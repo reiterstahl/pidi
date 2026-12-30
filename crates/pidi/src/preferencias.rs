@@ -2,6 +2,7 @@
 
 use pidi_nucleo::complemento::Medio;
 use pidi_nucleo::vista::Presentacion;
+use windows::Win32::Globalization::GetUserDefaultGeoName;
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, w};
@@ -11,6 +12,7 @@ const PRESENTACION: PCWSTR = w!("Presentacion");
 const SUAVE: PCWSTR = w!("DesplazamientoSuave");
 const MARCADORES: PCWSTR = w!("Marcadores");
 const EFECTO: PCWSTR = w!("EfectoApertura");
+const FIRMA_DIGITAL: PCWSTR = w!("FirmaDigital");
 
 #[derive(Clone, Copy)]
 pub struct Preferencias {
@@ -47,6 +49,22 @@ pub fn guardar(p: &Preferencias) {
     anotar(SUAVE, p.suave as u32);
     anotar(EFECTO, p.efecto as u32);
     anotar(MARCADORES, p.marcadores as u32);
+}
+
+/// Si se ofrece firmar, cuando Pidi vino de la Store: ahí el complemento está siempre, y solo les sirve
+/// a quienes tienen la firma digital de Costa Rica. De fábrica, según la región que diga Windows.
+pub fn firma_digital() -> bool {
+    numero(FIRMA_DIGITAL).map_or_else(en_costa_rica, |v| v != 0)
+}
+
+pub fn guardar_firma_digital(si: bool) {
+    anotar(FIRMA_DIGITAL, si as u32);
+}
+
+fn en_costa_rica() -> bool {
+    let mut b = [0u16; 8];
+    let n = unsafe { GetUserDefaultGeoName(&mut b) };
+    n == 3 && b[..2] == [b'C' as u16, b'R' as u16]
 }
 
 /// Con qué se firmó la última vez. Lo recuerda el complemento, que igual es quien decide: acá solo

@@ -28,7 +28,12 @@ pub fn tsa() -> String {
 /// Lo que Pidi guarda en este equipo, y no viaja a otros con la cuenta de Windows.
 fn carpeta() -> PathBuf {
     let casa = || std::env::home_dir().unwrap_or_default().join("AppData").join("Local");
-    std::env::var_os("LOCALAPPDATA").map_or_else(casa, PathBuf::from).join("Pidi")
+    let appdata = std::env::var_os("LOCALAPPDATA").map_or_else(casa, PathBuf::from);
+    #[cfg(windows)]
+    if let Some(c) = pidi_nucleo::tienda::carpeta(&appdata) {
+        return c;
+    }
+    appdata.join("Pidi")
 }
 
 /// Donde quedan las copias mientras se aprueban en el teléfono.

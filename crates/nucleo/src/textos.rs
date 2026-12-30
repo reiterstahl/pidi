@@ -39,8 +39,10 @@ frases! {
     menu_todo: "Seleccionar todo\tCtrl+A", "Select all\tCtrl+A";
     menu_suave: "Desplazamiento suave", "Smooth scrolling";
     menu_efecto: "Efecto de apertura", "Opening effect";
+    menu_firma_digital: "Firma digital de Costa Rica", "Costa Rica digital signature";
     menu_predeterminado: "Abrir siempre los PDF con Pidi…", "Always open PDFs with Pidi…";
     menu_cerrar: "Cerrar\tCtrl+W", "Close\tCtrl+W";
+    sin_tienda: "No se pudo abrir la Microsoft Store.", "Could not open the Microsoft Store.";
     ver_si_hay_nueva: "Ver si hay una nueva", "Check for a newer one";
     no_se_abrio: "No se pudo abrir el enlace.", "Could not open the link.";
     ver_la_firma: "Ver la firma", "View the signature";

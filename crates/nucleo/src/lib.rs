@@ -16,6 +16,8 @@ mod pdfium;
 pub mod texto;
 pub mod textos;
 pub mod tiempos;
+#[cfg(windows)]
+pub mod tienda;
 mod trabajador;
 pub mod vista;
 

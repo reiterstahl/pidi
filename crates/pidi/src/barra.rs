@@ -10,7 +10,7 @@ use crate::tema::{self, ACENTO, Tono};
 use crate::textos;
 use crate::{firmador, panel_firma};
 use pidi_nucleo::complemento::DISENOS_MAXIMOS;
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -121,12 +121,16 @@ thread_local! {
     static LETRAS: Cell<Letras> = const { Cell::new(Letras::NINGUNA) };
     /// Se está soltando el ratón sobre un botón.
     static CON_RATON: Cell<bool> = const { Cell::new(false) };
-    static SE_FIRMA: OnceCell<bool> = const { OnceCell::new() };
+    static SE_FIRMA: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-/// Si está el complemento. Se mira una sola vez.
+/// Si se ofrece firmar. Se mira una sola vez.
 fn se_firma() -> bool {
-    SE_FIRMA.with(|s| *s.get_or_init(|| firmador::instalado().is_some()))
+    SE_FIRMA.get().unwrap_or_else(|| {
+        let si = firmador::ofrecido().is_some();
+        SE_FIRMA.set(Some(si));
+        si
+    })
 }
 
 /// Si lo que se está haciendo se pidió con el ratón, y no con el teclado.
@@ -753,18 +757,28 @@ impl Barra {
             let con_indice = e.indice.is_some();
             let antes = ESTADO.replace(e);
             if antes.indice.is_some() != con_indice {
-                self.poner_marcadores(con_indice);
+                self.poner(MARCADORES, con_indice);
             }
             self.escribir();
         }
     }
 
-    /// Agrega el botón del índice, o lo quita, y corre a los demás.
-    fn poner_marcadores(&self, si: bool) {
+    /// Pone el botón de firmar o lo quita, si cambió lo que la persona quiere.
+    pub fn revisar_firmar(&self) {
+        let antes = se_firma();
+        SE_FIRMA.set(None);
+        if se_firma() != antes {
+            self.poner(FIRMAR, !antes);
+            self.escribir();
+        }
+    }
+
+    /// Agrega un botón, o lo quita, y corre a los demás.
+    fn poner(&self, id: u16, si: bool) {
         if si {
-            crear_boton(self.padre, nombre(MARCADORES), MARCADORES);
+            crear_boton(self.padre, nombre(id), id);
         } else {
-            let c = control(self.padre, MARCADORES);
+            let c = control(self.padre, id);
             devolver_foco(self.padre, c);
             unsafe { _ = DestroyWindow(c) };
         }
@@ -772,7 +786,7 @@ impl Barra {
         unsafe { _ = GetClientRect(self.padre, &mut r) };
         self.colocar(r.right, ppp());
         if si {
-            mostrar_encima(control(self.padre, MARCADORES));
+            mostrar_encima(control(self.padre, id));
         }
         r.bottom = alto(ppp());
         unsafe { _ = InvalidateRect(Some(self.padre), Some(&r), false) };
