@@ -56,6 +56,7 @@ cripto! {
     CertCloseStore: fn(HCERTSTORE, u32) -> BOOL;
     CertGetSubjectCertificateFromStore: fn(HCERTSTORE, u32, *const CERT_INFO) -> Certificado;
     CertFreeCertificateContext: fn(Certificado) -> BOOL;
+    CertGetCertificateContextProperty: fn(Certificado, u32, *mut c_void, *mut u32) -> BOOL;
     CertGetNameStringW: fn(Certificado, u32, u32, *const c_void, PWSTR, u32) -> u32;
     CertGetIntendedKeyUsage: fn(u32, *const CERT_INFO, *mut u8, u32) -> BOOL;
     CertGetEnhancedKeyUsage: fn(Certificado, u32, *mut CTL_USAGE, *mut u32) -> BOOL;
@@ -159,7 +160,7 @@ fn revisar_con(
         // La red no lo va a mejorar.
         Estado::Alterada | Estado::NoComprobable => return avisar(local, false, firmantes),
         // Puede que solo falte la autoridad: mejor no alarmar antes de tiempo.
-        Estado::SinConfianza => {}
+        Estado::SinConfianza | Estado::FaltaAutoridad => {}
         _ => avisar(local, true, firmantes),
     }
     let (final_, firmantes) = pasada(true);
@@ -242,6 +243,22 @@ struct Cadena {
     errores: u32,
     /// Cuándo se anuló el primero de ellos, si se sabe.
     anulada: Option<u64>,
+    /// Lo único que falla es que no está la autoridad de Costa Rica.
+    falta_costa_rica: bool,
+}
+
+/// La huella de «CA RAIZ NACIONAL - COSTA RICA v2», la que publica el Banco Central. Windows no la
+/// trae: la ponen los programas de Firma Digital.
+const RAIZ_COSTA_RICA: [u8; 20] = [
+    0x68, 0xA2, 0x4D, 0x2B, 0x2C, 0xB5, 0xC4, 0xCE, 0x9F, 0xE3, 0x00, 0xE3, 0xB6, 0xFC, 0xD1, 0xDF,
+    0xEE, 0xB9, 0xC3, 0x11,
+];
+
+/// Cómo se llaman las autoridades de Costa Rica. El nombre lo puede copiar cualquiera: solo sirve
+/// para dar una pista, nunca para confiar.
+fn es_de_costa_rica(emisor: &str) -> bool {
+    ["CA RAIZ NACIONAL - COSTA RICA", "CA SINPE - PERSONA "].iter().any(|n| emisor.starts_with(n))
+        || emisor.starts_with("CA POLITICA ") && emisor.contains(" - COSTA RICA")
 }
 
 const SIN_RESPUESTA: u32 = CERT_TRUST_REVOCATION_STATUS_UNKNOWN | CERT_TRUST_IS_OFFLINE_REVOCATION;
@@ -252,8 +269,13 @@ impl Cadena {
             0 => Estado::Valida,
             e if e & CERT_TRUST_IS_REVOKED != 0 => Estado::Revocada,
             CERT_TRUST_IS_NOT_TIME_VALID => Estado::Vencida,
+            _ if self.falta_costa_rica => Estado::FaltaAutoridad,
             _ => Estado::SinConfianza,
         }
+    }
+
+    fn sin_autoridad(&self) -> bool {
+        matches!(self.estado(), Estado::SinConfianza | Estado::FaltaAutoridad)
     }
 
     fn vigencia(&self) -> Vigencia {
@@ -376,7 +398,7 @@ impl Cripto {
                 otros.push(lista((*c).pbCertEncoded, (*c).cbCertEncoded).to_vec());
             }
             let certificado = lista((*cert).pbCertEncoded, (*cert).cbCertEncoded).to_vec();
-            *quien = Firmante { quien: self.nombre(cert), certificado, otros };
+            *quien = Firmante { quien: self.nombre(cert, 0), certificado, otros };
 
             let p = CMSG_CTRL_VERIFY_SIGNATURE_EX_PARA {
                 cbSize: size_of::<CMSG_CTRL_VERIFY_SIGNATURE_EX_PARA>() as u32,
@@ -474,12 +496,14 @@ impl Cripto {
         c
     }
 
-    unsafe fn nombre(&self, cert: Certificado) -> String {
+    /// De quién es el certificado o, con `CERT_NAME_ISSUER_FLAG`, quién lo emitió.
+    unsafe fn nombre(&self, cert: Certificado, opciones: u32) -> String {
         const LARGO: usize = 60;
         let mut b = [0u16; 256];
         let tipo = CERT_NAME_SIMPLE_DISPLAY_TYPE;
         let n = unsafe {
-            (self.CertGetNameStringW)(cert, tipo, 0, null(), PWSTR(b.as_mut_ptr()), b.len() as u32)
+            let (letras, largo) = (PWSTR(b.as_mut_ptr()), b.len() as u32);
+            (self.CertGetNameStringW)(cert, tipo, opciones, null(), letras, largo)
         } as usize;
         let t = String::from_utf16_lossy(&b[..n.saturating_sub(1)]);
         // Lo escribió quien pidió el certificado: que no pueda desordenar el texto de la franja.
@@ -532,7 +556,7 @@ impl Cripto {
         let armar = |red| unsafe { self.cadena(cert, almacen, medios.autoridades, hora, uso, red) };
         let mut c = armar(Red::Nada);
         // Wine no actualiza esa lista y, en su lugar, visitaría la dirección del desconocido.
-        if medios.consultar && c.estado() == Estado::SinConfianza && !en_wine() {
+        if medios.consultar && c.sin_autoridad() && !en_wine() {
             c = armar(Red::Autoridades);
         }
         // Recién con la autoridad reconocida se visita a quien emitió el certificado.
@@ -586,13 +610,78 @@ impl Cripto {
                 &mut c,
             );
             if !hay.as_bool() || c.is_null() {
-                return Cadena { errores: CERT_TRUST_IS_PARTIAL_CHAIN, anulada: None };
+                let errores = CERT_TRUST_IS_PARTIAL_CHAIN;
+                return Cadena { errores, anulada: None, falta_costa_rica: false };
             }
-            let r =
-                Cadena { errores: (*c).TrustStatus.dwErrorStatus, anulada: primera_anulacion(&*c) };
+            let r = Cadena {
+                errores: (*c).TrustStatus.dwErrorStatus,
+                anulada: primera_anulacion(&*c),
+                falta_costa_rica: self.falta_costa_rica(&*c),
+            };
             (self.CertFreeCertificateChain)(c);
             r
         }
+    }
+
+    /// Si con instalar los certificados de Costa Rica se podría saber si es confiable. No cambia lo
+    /// que vale la firma: solo qué se le explica a la persona.
+    unsafe fn falta_costa_rica(&self, c: &CERT_CHAIN_CONTEXT) -> bool {
+        const FALTA: u32 = CERT_TRUST_IS_PARTIAL_CHAIN | CERT_TRUST_IS_UNTRUSTED_ROOT;
+        const APARTE: u32 = SIN_RESPUESTA | CERT_TRUST_IS_NOT_TIME_VALID;
+        let errores = c.TrustStatus.dwErrorStatus;
+        if errores & FALTA == 0 || errores & !(FALTA | APARTE) != 0 {
+            return false;
+        }
+        unsafe {
+            let ultimo = lista(c.rgpChain, c.cChain)
+                .first()
+                .and_then(|&cadena| lista((*cadena).rgpElement, (*cadena).cElement).last());
+            let Some(&ultimo) = ultimo else { return false };
+            let cert = (*ultimo).pCertContext.cast_mut();
+            if !es_de_costa_rica(&self.nombre(cert, CERT_NAME_ISSUER_FLAG)) {
+                return false;
+            }
+            // Llegó hasta el final: tiene que ser la verdadera, no una con el mismo nombre.
+            if errores & CERT_TRUST_IS_UNTRUSTED_ROOT != 0
+                && self.huella(cert) != Some(RAIZ_COSTA_RICA)
+            {
+                return false;
+            }
+            !self.tiene_la_raiz()
+        }
+    }
+
+    /// Si la autoridad de Costa Rica ya está entre las de esta computadora o este usuario.
+    unsafe fn tiene_la_raiz(&self) -> bool {
+        let opciones = CERT_SYSTEM_STORE_CURRENT_USER
+            | CERT_STORE_READONLY_FLAG.0
+            | CERT_STORE_OPEN_EXISTING_FLAG.0;
+        unsafe {
+            let raices = w!("ROOT").as_ptr().cast();
+            let a = (self.CertOpenStore)(CERT_STORE_PROV_SYSTEM_W, 0, 0, opciones, raices);
+            if a.is_invalid() {
+                return false;
+            }
+            let _a = AlSalir(|| _ = (self.CertCloseStore)(a, 0));
+            let mut c = null_mut();
+            loop {
+                c = (self.CertEnumCertificatesInStore)(a, c);
+                if c.is_null() {
+                    return false;
+                }
+                if self.huella(c) == Some(RAIZ_COSTA_RICA) {
+                    _ = (self.CertFreeCertificateContext)(c);
+                    return true;
+                }
+            }
+        }
+    }
+
+    unsafe fn huella(&self, cert: Certificado) -> Option<[u8; 20]> {
+        let (mut b, mut n) = ([0; 20], 20);
+        let (cual, a) = (CERT_SHA1_HASH_PROP_ID, b.as_mut_ptr().cast());
+        let hay = unsafe { (self.CertGetCertificateContextProperty)(cert, cual, a, &mut n) };
+        (hay.as_bool() && n == 20).then_some(b)
     }
 
     /// La hora que certifica un tercero, si el sello es de esta firma y Windows confía en él.
@@ -742,6 +831,9 @@ mod pruebas {
             ("falsificada", (Alterada, SinConfirmar), "Ana Ejemplo"),
             ("desconocida", (SinConfianza, SinConfirmar), "Ana Ejemplo"),
             ("sitio-web", (SinConfianza, SinConfirmar), "www.ejemplo.test"),
+            ("falta-costa-rica", (FaltaAutoridad, SinConfirmar), "Ana Ejemplo"),
+            // Trae una autoridad propia con el nombre de la verdadera.
+            ("imita-costa-rica", (SinConfianza, SinConfirmar), "Ana Ejemplo"),
             ("valida", (Valida, Confirmada), "Ana Ejemplo"),
             ("dos-firmas", (Valida, Confirmada), "Ana Ejemplo, Luis Muestra"),
             ("largo-plazo", (Valida, Confirmada), "Ana Ejemplo"),
@@ -785,6 +877,49 @@ mod pruebas {
         }
         let d = motor.abrir(&raiz().join("muestras/factura.pdf"), None).unwrap();
         assert!(!d.firmado());
+    }
+
+    /// Los certificados verdaderos, que son públicos. `raiz` dice si también viene la autoridad.
+    fn politica_de_costa_rica(raiz_incluida: bool) -> Estado {
+        let cripto = Cripto::cargar().unwrap();
+        let leer = |n: &str| std::fs::read(raiz().join("muestras/costa-rica").join(n)).unwrap();
+        unsafe {
+            let a = (cripto.CertOpenStore)(CERT_STORE_PROV_MEMORY, 0, 0, 0, null());
+            if raiz_incluida {
+                cripto.sumar(a, &[leer("raiz-v2.crt")]);
+            }
+            let c = cripto.agregar(a, &leer("politica-persona-fisica-v2.crt"));
+            assert!(!c.is_null());
+            let medios = Medios { autoridades: Default::default(), otros: &[], consultar: false };
+            let estado = cripto.confianza(c, a, medios, None, None).estado();
+            _ = (cripto.CertFreeCertificateContext)(c);
+            _ = (cripto.CertCloseStore)(a, 0);
+            estado
+        }
+    }
+
+    #[test]
+    fn reconoce_a_la_autoridad_verdadera() {
+        assert_eq!(politica_de_costa_rica(false), Estado::FaltaAutoridad);
+        assert_eq!(politica_de_costa_rica(true), Estado::FaltaAutoridad);
+        assert!(es_de_costa_rica("CA SINPE - PERSONA FISICA v2"));
+        assert!(!es_de_costa_rica("Autoridad de Costa Rica"));
+    }
+
+    /// Confía en la autoridad de verdad: solo en un equipo que se descarta.
+    #[test]
+    #[ignore = "necesita los certificados de Costa Rica instalados"]
+    fn con_los_certificados_instalados() {
+        assert_eq!(politica_de_costa_rica(false), Estado::Valida);
+        let motor = Motor::cargar(&raiz().join("terceros/pdfium/win-x64/bin/pdfium.dll")).unwrap();
+        // Ya no falta nada: lo que siga sin reconocerse no se arregla instalando.
+        for n in ["falta-costa-rica", "imita-costa-rica"] {
+            let d = motor.abrir(&raiz().join(format!("muestras/firmas/{n}.pdf")), None).unwrap();
+            let (firmas, archivo) = d.firmas();
+            super::revisar(&firmas, archivo, "", |d, _, _| {
+                assert_eq!(d.estado, Estado::SinConfianza, "{n}")
+            });
+        }
     }
 
     /// Dice qué piensa este Windows de un documento cualquiera, sin abrir ventanas. No imprime

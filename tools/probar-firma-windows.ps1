@@ -1,37 +1,7 @@
 ﻿# Firma con el complemento, una tarjeta de mentira y la autoridad de tools/autoridad.py. Lo corre probar-windows.ps1 si el
 # complemento está al lado de Pidi. Nunca con una tarjeta de verdad: un PIN equivocado gasta un intento.
 if (-not $env:PIDI_PRUEBA_TARJETA) { throw 'falta la tarjeta de mentira' }
-function VentanaPin { $v = [W]::FindWindow('PidiFirma', [NullString]::Value); if ($v -ne 0 -and [W]::IsWindowVisible($v)) { $v } else { 0 } }
-function Espera($cuantas, $que) { foreach ($i in 1..$cuantas) { if (& $que) { return $true }; Start-Sleep -Milliseconds 100 }; $false }
-# Solo si la ventana del PIN está adelante.
-function EnPin($teclas) {
-  foreach ($k in $teclas) { if ([W]::GetForegroundWindow() -ne $script:pin) { throw 'la ventana del PIN no tiene el foco' }
-    [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 60 } }
-function PideFirmar($n) {
-  Tecla $letras.Firmar; Exige (Espera 80 { (Pixeles 242 247 245) -gt 300 }) "$n`: lee la tarjeta y muestra el aviso"; Foto "$n-colocando" }
-function AbrePin($n) {
-  Tecla 0x0D; $hay = Espera 50 { (VentanaPin) -ne 0 }; Start-Sleep -Milliseconds 300; $script:pin = VentanaPin
-  Exige ($hay -and [W]::GetForegroundWindow() -eq $script:pin) "$n`: la ventana del PIN queda adelante"
-  Exige (-not [W]::IsWindowEnabled($script:h)) "$n`: Pidi espera"
-  $b = [W]::Captura($script:pin); $b.Save("$salida\$n-pin.png"); $b.Dispose() }
-# Un clic de verdad en un botón que está adentro de otro control de Pidi.
-function Clic($panel, $id) {
-  $c = [W]::GetDlgItem([W]::GetDlgItem($script:h, $panel), $id); if ($c -eq 0) { throw "no está el botón $id" }
-  if ([W]::GetForegroundWindow() -ne $script:h) { throw 'Pidi no está adelante: se detiene la prueba' }
-  $r = New-Object W+R; [void][W]::GetWindowRect($c, [ref]$r)
-  [void][W]::SetCursorPos(($r.L + $r.Rr) / 2, ($r.T + $r.B) / 2); Start-Sleep -Milliseconds 200
-  [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 200 }
-# Con el teléfono: mientras va bien lo dice la franja, y no aparece ninguna ventana.
-function Copias { @(Get-ChildItem $env:PIDI_PRUEBA_GAUDI -Directory -Filter 'firma-*' -ErrorAction SilentlyContinue).Count }
-function Envia($n) {
-  $habia = Copias; Tecla 0x0D; Exige (Espera 80 { (Copias) -gt $habia }) "$n`: entrega la copia"; Start-Sleep -Milliseconds 800
-  Exige ((VentanaPin) -eq 0 -and [W]::IsWindowEnabled($script:h) -and [W]::GetForegroundWindow() -eq $script:h) "$n`: espera sin otra ventana"
-  Foto "$n-espera" }
-function Firmada($n, $titulo) {
-  Exige (Espera 200 { [W]::Titulo($script:h) -eq "$titulo.pdf - Pidi" }) "$n`: abre la copia firmada ($([W]::Titulo($script:h)))"
-  Exige (Espera 100 { (Pixeles 225 243 232) -gt 300 }) "$n`: la franja sale en verde"; Foto "$n-listo"
-  Exige ([W]::IsWindowEnabled($script:h) -and [W]::GetForegroundWindow() -eq $script:h) "$n`: se vuelve a Pidi" }
-
+$gaudi = $env:PIDI_PRUEBA_GAUDI
 $intentos = "$env:PIDI_PRUEBA_TARJETA\intentos"; $propio = "$salida\contrato ñandú.pdf"
 Copy-Item "$muestras\factura.pdf" $propio; $antes = (Get-FileHash $propio).Hash
 Abre $propio; PideFirmar 30-firma

@@ -1,9 +1,10 @@
 //! El complemento que firma, si está instalado. Es otro programa: Pidi lo abre recién al firmar, le
 //! dice dónde va el aviso y escucha lo que cuenta. El PIN lo pide él y nunca pasa por Pidi.
 
-use crate::textos;
+use crate::{preferencias, textos};
 use pidi_nucleo::Apertura;
 use pidi_nucleo::complemento::{Edicion, Noticia, Orden, entregar_clave};
+use pidi_nucleo::tienda;
 use std::io::BufReader;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,11 @@ use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 pub fn instalado() -> Option<PathBuf> {
     let ruta = std::env::current_exe().ok()?.with_file_name("firma").join("pidi-firma.exe");
     ruta.is_file().then_some(ruta)
+}
+
+/// Lo mismo, si además la persona quiere firmar. Con el instalador se elige ahí; con la Store, en el menú.
+pub fn ofrecido() -> Option<PathBuf> {
+    instalado().filter(|_| tienda::familia().is_none() || preferencias::firma_digital())
 }
 
 /// Al soltarlo se cierra su entrada, y con eso termina.

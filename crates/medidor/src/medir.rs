@@ -83,7 +83,8 @@ pub fn ejecutar(args: &[String]) -> Result<(), String> {
                 let v = valor()?;
                 let (nombre, exe) =
                     v.split_once('=').ok_or("--lector espera Nombre=C:\\ruta.exe")?;
-                // Una ruta no puede llevar «|»: lo que sigue son opciones para el lector.
+                // Una ruta no puede llevar «|»: lo que sigue son opciones para el lector. Con «@Clase» se abre por
+                // la asociación de Windows, como con un doble clic.
                 let (exe, args) = exe.split_once('|').unwrap_or((exe, ""));
                 let (nombre, exe, args) = (nombre.into(), exe.into(), args.into());
                 lista.push(Lector { nombre, exe, args, aparte: false });

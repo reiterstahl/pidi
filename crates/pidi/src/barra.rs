@@ -10,7 +10,7 @@ use crate::tema::{self, ACENTO, Tono};
 use crate::textos;
 use crate::{firmador, panel_firma};
 use pidi_nucleo::complemento::DISENOS_MAXIMOS;
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -121,12 +121,16 @@ thread_local! {
     static LETRAS: Cell<Letras> = const { Cell::new(Letras::NINGUNA) };
     /// Se está soltando el ratón sobre un botón.
     static CON_RATON: Cell<bool> = const { Cell::new(false) };
-    static SE_FIRMA: OnceCell<bool> = const { OnceCell::new() };
+    static SE_FIRMA: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
-/// Si está el complemento. Se mira una sola vez.
+/// Si se ofrece firmar. Se mira una sola vez.
 fn se_firma() -> bool {
-    SE_FIRMA.with(|s| *s.get_or_init(|| firmador::instalado().is_some()))
+    SE_FIRMA.get().unwrap_or_else(|| {
+        let si = firmador::ofrecido().is_some();
+        SE_FIRMA.set(Some(si));
+        si
+    })
 }
 
 /// Si lo que se está haciendo se pidió con el ratón, y no con el teclado.
@@ -300,13 +304,22 @@ pub struct Firma {
     pub texto: String,
     pub detalle: String,
     pub firmantes: Rc<[Firmante]>,
+    /// Con los certificados de Costa Rica instalados se podría saber más.
+    pub faltan: bool,
+}
+
+/// Lo que se elige en el menú de la franja.
+pub enum DeLaFranja {
+    Firmante(usize),
+    InstalarCertificados,
 }
 
 impl Firma {
     /// Tiene una, y todavía no se sabe más.
     pub fn comprobando() -> Self {
         let texto = textos::comprobando().into();
-        Self { tono: Tono::Neutro, texto, detalle: String::new(), firmantes: Rc::default() }
+        let (detalle, firmantes) = (String::new(), Rc::default());
+        Self { tono: Tono::Neutro, texto, detalle, firmantes, faltan: false }
     }
 }
 
@@ -359,17 +372,25 @@ pub fn devolver_foco(padre: HWND, c: HWND) {
     }
 }
 
-/// Si firmaron varios, pregunta de quién se quiere ver el certificado.
-pub fn elegir_firmante(padre: HWND, nombres: &[&str]) -> Option<usize> {
-    if nombres.len() < 2 {
-        return (nombres.len() == 1).then_some(0);
+/// Pregunta de quién se quiere ver el certificado, si firmaron varios, y si faltan los de Costa Rica
+/// ofrece la página que los tiene. Con una sola cosa para elegir, no pregunta.
+pub fn elegir_en_la_franja(padre: HWND, f: &Firma) -> Option<DeLaFranja> {
+    const INSTALAR: usize = 1;
+    const PRIMERO: usize = 2;
+    if f.firmantes.len() < 2 && !f.faltan {
+        return (f.firmantes.len() == 1).then_some(DeLaFranja::Firmante(0));
     }
     unsafe {
         let menu = CreatePopupMenu().ok()?;
-        for (i, n) in nombres.iter().enumerate() {
+        if f.faltan {
+            let texto = HSTRING::from(textos::instalar_certificados());
+            _ = AppendMenuW(menu, MF_STRING, INSTALAR, &texto);
+            _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+        }
+        for (i, f) in f.firmantes.iter().enumerate() {
             // Un solo `&` subrayaría la letra que sigue.
-            let texto = HSTRING::from(textos::certificado_de(n).replace('&', "&&"));
-            _ = AppendMenuW(menu, MF_STRING, i + 1, &texto);
+            let texto = HSTRING::from(textos::certificado_de(&f.quien).replace('&', "&&"));
+            _ = AppendMenuW(menu, MF_STRING, PRIMERO + i, &texto);
         }
         let (mut r, mut p) = (RECT::default(), POINT::default());
         _ = GetWindowRect(control(padre, FRANJA), &mut r);
@@ -378,7 +399,11 @@ pub fn elegir_firmante(padre: HWND, nombres: &[&str]) -> Option<usize> {
         let x = if PtInRect(&r, p).as_bool() { p.x } else { (r.left + r.right) / 2 };
         let elegido = TrackPopupMenu(menu, TPM_RETURNCMD, x, r.bottom, None, padre, None);
         _ = DestroyMenu(menu);
-        (elegido.0 as usize).checked_sub(1)
+        match elegido.0 as usize {
+            0 => None,
+            INSTALAR => Some(DeLaFranja::InstalarCertificados),
+            n => Some(DeLaFranja::Firmante(n - PRIMERO)),
+        }
     }
 }
 
@@ -753,18 +778,28 @@ impl Barra {
             let con_indice = e.indice.is_some();
             let antes = ESTADO.replace(e);
             if antes.indice.is_some() != con_indice {
-                self.poner_marcadores(con_indice);
+                self.poner(MARCADORES, con_indice);
             }
             self.escribir();
         }
     }
 
-    /// Agrega el botón del índice, o lo quita, y corre a los demás.
-    fn poner_marcadores(&self, si: bool) {
+    /// Pone el botón de firmar o lo quita, si cambió lo que la persona quiere.
+    pub fn revisar_firmar(&self) {
+        let antes = se_firma();
+        SE_FIRMA.set(None);
+        if se_firma() != antes {
+            self.poner(FIRMAR, !antes);
+            self.escribir();
+        }
+    }
+
+    /// Agrega un botón, o lo quita, y corre a los demás.
+    fn poner(&self, id: u16, si: bool) {
         if si {
-            crear_boton(self.padre, nombre(MARCADORES), MARCADORES);
+            crear_boton(self.padre, nombre(id), id);
         } else {
-            let c = control(self.padre, MARCADORES);
+            let c = control(self.padre, id);
             devolver_foco(self.padre, c);
             unsafe { _ = DestroyWindow(c) };
         }
@@ -772,7 +807,7 @@ impl Barra {
         unsafe { _ = GetClientRect(self.padre, &mut r) };
         self.colocar(r.right, ppp());
         if si {
-            mostrar_encima(control(self.padre, MARCADORES));
+            mostrar_encima(control(self.padre, id));
         }
         r.bottom = alto(ppp());
         unsafe { _ = InvalidateRect(Some(self.padre), Some(&r), false) };

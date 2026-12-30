@@ -1,0 +1,144 @@
+# El paquete para la Microsoft Store. Lo arma con los mismos programas que se entregan, lo usa instalado y le pasa la
+# revisión previa de Microsoft. Subirlo a Partner Center es siempre a mano. Ver docs/tienda.md.
+name: Tienda
+on:
+  workflow_dispatch:
+  push:
+    branches: ["prueba-tienda/**"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  programas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Hacer lugar
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - run: tools/compilar.sh
+      - name: Reunir lo que va en el paquete
+        run: |
+          mkdir -p p/firma; cp dist/Pidi-*/{pidi,medidor}.exe dist/Pidi-*/pdfium.dll dist/LICENCIAS.txt p/
+          cp dist/firma/{pidi-firma.exe,LICENCIAS.txt} p/firma/; (cd p && find . -type f -exec sha256sum {} +)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programas
+          path: p
+          if-no-files-found: error
+          retention-days: 7
+
+  paquete:
+    needs: programas
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: programas
+          path: p
+      - name: Armar el paquete
+        shell: powershell
+        run: |
+          New-Item entrega -ItemType Directory | Out-Null
+          $v = (Select-String Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          tools\tienda.ps1 -Programa p -Salida "entrega\Pidi-$v.msix" | Out-Null
+          Copy-Item "entrega\Pidi-$v.msix" prueba.msix; Get-FileHash "entrega\Pidi-$v.msix" | Format-List; (Get-Item prueba.msix).Length
+      # El que se sube va sin firmar: el certificado inventado solo sirve para probarlo.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paquete-para-la-tienda
+          path: entrega
+          if-no-files-found: error
+          retention-days: 30
+      - name: La revisión previa de Microsoft
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          tools\instalar-tienda.ps1 -Paquete prueba.msix
+          $k = 'C:\Program Files (x86)\Windows Kits\10\App Certification Kit\appcert.exe'
+          & $k reset; & $k test -appxpackagepath "$pwd\prueba.msix" -reportoutputpath "$pwd\informe.xml"
+          [xml]$x = Get-Content informe.xml
+          $x.SelectNodes('//TEST') | ForEach-Object { "$($_.RESULT.InnerText) · $($_.NAME) · opcional $($_.OPTIONAL)"; $_.MESSAGES.MESSAGE.TEXT }
+          "Total: $($x.REPORT.OVERALL_RESULT)"; if ($x.REPORT.OVERALL_RESULT -ne 'PASS') { exit 1 }
+
+  usar:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compilar, con el complemento de las pruebas
+        shell: bash
+        run: |
+          tools/pdfium.sh win-x64
+          cargo build --release --locked -p pidi & pidi=$!
+          pip install -q pyHanko==0.38.2
+          (cd complementos && cargo build --release --locked --features pidi-firma/pruebas); wait $pidi
+          mkdir -p p/firma u f; cp target/release/pidi.exe terceros/pdfium/win-x64/bin/pdfium.dll p/
+          cp complementos/target/release/{pidi-firma.exe,tarjeta_falsa.dll} p/firma/
+          for d in p p/firma; do cp LICENSE $d/LICENCIAS.txt; done
+      - name: Usarlo como una persona
+        shell: powershell
+        timeout-minutes: 10
+        run: |
+          tools\tienda.ps1 -Programa p -Salida "$pwd\u\prueba.msix" | Out-Null
+          tools\instalar-tienda.ps1 -Paquete "$pwd\u\prueba.msix"
+          # La autoridad hace también de GAUDI: mira la carpeta donde Pidi le deja las copias.
+          $a = "$pwd\u\autoridad"; $g = "$env:LOCALAPPDATA\Packages\$((Get-AppxPackage Centeran.Pidi).PackageFamilyName)\LocalState\GAUDI"
+          New-Item $a, $g -ItemType Directory -Force | Out-Null; New-Item "$a\gaudi" -ItemType Junction -Target $g | Out-Null
+          Start-Process python -ArgumentList 'tools\autoridad.py', $a -RedirectStandardError autoridad.txt
+          foreach ($i in 1..60) { if (Test-Path "$a\lista") { break }; Start-Sleep 1 }
+          if (-not (Test-Path "$a\lista")) { Get-Content autoridad.txt; exit 1 }
+          certutil -f -addstore Root "$a\raiz.cer" | Select-Object -Last 1
+          $env:PIDI_PRUEBA_TARJETA = "$a\tarjeta"; $env:PIDI_PRUEBA_RAIZ = "$a\raiz.cer"; $env:PIDI_PRUEBA_TSA = 'http://127.0.0.1:47612/tsa'
+          $env:PIDI_PRUEBA_MODULO = "$pwd\p\firma\tarjeta_falsa.dll"
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\probar-tienda.ps1 -Paquete "$pwd\u\prueba.msix" -Carpeta "$pwd\u" -Autoridad $a
+          Get-Content u\salida\registro.txt -Encoding utf8; Get-Content autoridad.txt
+          if (-not (Select-String -Path u\salida\registro.txt -Pattern '^Fallas: 0' -Quiet)) { exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\fotos-tienda.ps1 -Carpeta "$pwd\f"
+          Get-Content f\salida\registro.txt -Encoding utf8
+          if (-not (Select-String -Path f\salida\registro.txt -Pattern '^Fallas: 0' -Quiet)) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: |
+            u/salida
+            f/salida
+          retention-days: 7
+
+  # Cuánto tarda en abrir con doble clic, contra el mismo Pidi sin paquete.
+  medir:
+    needs: programas
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: programas
+          path: p
+      - shell: powershell
+        run: |
+          tools\tienda.ps1 -Programa p -Salida prueba.msix | Out-Null; tools\instalar-tienda.ps1 -Paquete prueba.msix
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          $k = 'HKCU:\Software\Classes\Pidi.PDF\shell\open\command'; New-Item $k -Force | Out-Null
+          Set-ItemProperty $k '(default)' "`"$pwd\p\pidi.exe`" `"%1`""
+          $s = Get-AppxPackage Centeran.Pidi
+          $clase = (Get-Item HKCU:\Software\Classes\.pdf\OpenWithProgids).Property | Where-Object {
+            (Get-ItemProperty "HKCU:\Software\Classes\$_\Application" -ErrorAction Ignore).AppUserModelID -like "$($s.PackageFamilyName)!*" }
+          p\medidor.exe --corridas 25 --solo Pidi --documento "$pwd\muestras\factura.pdf" --documento "$pwd\muestras\escaneo.pdf" `
+            --lector "Instalador=$pwd\p\pidi.exe|@Pidi.PDF" --lector "Tienda=$($s.InstallLocation)\pidi.exe|@$clase"
+          exit $LASTEXITCODE

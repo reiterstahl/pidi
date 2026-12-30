@@ -124,6 +124,10 @@ sitio = emitir("www.ejemplo.test", media, usos=(Uso.SERVER_AUTH, Uso.CLIENT_AUTH
 ajena = emitir("Ana Ejemplo", otra)
 reloj = emitir("Sellos de prueba", media, usos=(Uso.TIME_STAMPING,), critico=True)
 buenos = [media, raiz]
+# Lo que se ve donde faltan los certificados de Costa Rica, y alguien que se hace pasar por ellos.
+imitada = emitir("CA RAIZ NACIONAL - COSTA RICA v2", archivo="otra-raiz", autoridad=True)
+sinpe = emitir("CA SINPE - PERSONA FISICA v2", imitada, "otra-sinpe", autoridad=True)
+tica = emitir("Ana Ejemplo", sinpe)
 anulados(raiz)
 anulados(media, [(nora, utc(2025, 1, 1))])
 anulados(otra)
@@ -143,6 +147,8 @@ listos = {
     "dos-firmas": firmar(valida, luis, buenos, campo="Firma2", lugar=300),
     "sin-respuesta": firmar(base, sola, buenos),
     "desconocida": firmar(base, ajena, []),  # sin su autoridad: tienta a ir a buscarla
+    "falta-costa-rica": firmar(base, tica, []),
+    "imita-costa-rica": firmar(base, tica, [sinpe, imitada]),
     "sitio-web": firmar(base, sitio, buenos),
     "vencida": firmar(base, eva, buenos),
     "vencida-con-sello": firmar(base, eva, buenos, sello=sello(utc(2021, 6, 1))),

@@ -335,11 +335,27 @@ def icono():
     img.save("arte/pidi.ico", sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
     img.save("arte/pidi-icono.png")
     # Los iconos de macOS dejan un margen alrededor.
-    n, margen = 4096, 100
-    caja = [n * 4 // 256, n * 4 // 256, n * 252 // 256, n * 252 // 256]
-    mac = Image.new("RGBA", (1024, 1024))
-    mac.paste(dibujar(n).crop(caja).resize((1024 - 2 * margen,) * 2, Image.LANCZOS), (margen, margen))
-    mac.save("arte/pidi.icns")
+    n = 4096
+    justo = dibujar(n).crop([n * 4 // 256, n * 4 // 256, n * 252 // 256, n * 252 // 256])
+
+    def con_margen(lado, margen):
+        img = Image.new("RGBA", (lado, lado))
+        img.paste(justo.resize((lado - 2 * margen,) * 2, Image.LANCZOS), (margen, margen))
+        return img
+
+    con_margen(1024, 100).save("arte/pidi.icns")
+    # Los del paquete de la Microsoft Store. Windows elige por el nombre: «scale» es para los mosaicos y las listas,
+    # «targetsize» para la barra de tareas y el Explorador, y «unplated» quiere decir sin un cuadro de color detrás.
+    logos = Path("tienda/logos")
+    logos.mkdir(parents=True, exist_ok=True)
+    for escala in (100, 125, 150, 200, 400):
+        for nombre, lado, margen in (("StoreLogo", 50, 0), ("Square44x44Logo", 44, 0), ("Square150x150Logo", 150, 27)):
+            con_margen(round(lado * escala / 100), round(margen * escala / 100)).save(
+                logos / f"{nombre}.scale-{escala}.png", optimize=True)
+    for lado in (16, 20, 24, 32, 40, 48, 64, 256):
+        for placa in ("", "_altform-unplated", "_altform-lightunplated"):
+            con_margen(lado, 0).save(logos / f"Square44x44Logo.targetsize-{lado}{placa}.png", optimize=True)
+    con_margen(300, 0).save("tienda/ficha/icono.png", optimize=True)
 
 
 def instalador():

@@ -137,6 +137,7 @@ dos-firmas verde
 largo-plazo verde
 alterada rojo
 desconocida ambar
+falta-costa-rica ambar
 vencida ambar
 agregada ambar'
   # Al pasar a un documento sin firma, la franja se va.
@@ -176,6 +177,9 @@ certificado() {
   abre 'Z:\firmas\dos-firmas.pdf'; espera_titulo 'dos-firmas.pdf - Pidi'; franja dos '225 243 232'
   raton 960 114; xdotool click 1; foto certificado-menu; tecla Down; tecla Down; tecla Return; espera_cert menu
   foto certificado-luis 1; cierra_cert; cierra
+  # Si faltan los de Costa Rica, antes del certificado ofrece la página que los tiene.
+  abre 'Z:\firmas\falta-costa-rica.pdf'; espera_titulo 'falta-costa-rica.pdf - Pidi'; franja falta '251 240 211'
+  raton 960 114; xdotool click 1; foto certificado-faltan; tecla Down; tecla Down; tecla Return; espera_cert faltan; cierra_cert; cierra
 }
 
 # El menú se maneja con el teclado: `elige 4` baja cuatro renglones y acepta.
