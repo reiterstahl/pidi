@@ -83,7 +83,7 @@ jobs:
           cargo build --release --locked -p pidi & pidi=$!
           pip install -q pyHanko==0.38.2
           (cd complementos && cargo build --release --locked --features pidi-firma/pruebas); wait $pidi
-          mkdir -p p/firma u; cp target/release/pidi.exe terceros/pdfium/win-x64/bin/pdfium.dll p/
+          mkdir -p p/firma u f; cp target/release/pidi.exe terceros/pdfium/win-x64/bin/pdfium.dll p/
           cp complementos/target/release/{pidi-firma.exe,tarjeta_falsa.dll} p/firma/
           for d in p p/firma; do cp LICENSE $d/LICENCIAS.txt; done
       - name: Usarlo como una persona
@@ -105,11 +105,16 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File tools\probar-tienda.ps1 -Paquete "$pwd\u\prueba.msix" -Carpeta "$pwd\u" -Autoridad $a
           Get-Content u\salida\registro.txt -Encoding utf8; Get-Content autoridad.txt
           if (-not (Select-String -Path u\salida\registro.txt -Pattern '^Fallas: 0' -Quiet)) { exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools\fotos-tienda.ps1 -Carpeta "$pwd\f"
+          Get-Content f\salida\registro.txt -Encoding utf8
+          if (-not (Select-String -Path f\salida\registro.txt -Pattern '^Fallas: 0' -Quiet)) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: capturas
-          path: u/salida
+          path: |
+            u/salida
+            f/salida
           retention-days: 7
 
   # Cuánto tarda en abrir con doble clic, contra el mismo Pidi sin paquete.

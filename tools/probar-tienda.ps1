@@ -19,7 +19,7 @@ function Menu($n, $bajar) {
   Tecla 0x5D; Start-Sleep -Milliseconds 300; foreach ($i in 1..$bajar) { [W]::keybd_event(0x28, 0, 0, 0); [W]::keybd_event(0x28, 0, 2, 0); Start-Sleep -Milliseconds 60 }
   Foto $n; [W]::keybd_event(0x0D, 0, 0, 0); [W]::keybd_event(0x0D, 0, 2, 0); Start-Sleep -Milliseconds 500 }
 function Boton { [W]::GetDlgItem($script:h, 32) -ne 0 }
-$PIN = 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x0D
+$cifras = 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x0D
 try {
   Exige (-not (Test-Path HKCU:\Software\Pidi)) 'antes no hay nada de Pidi en el registro'
   Abre "$muestras\factura.pdf"; Foto 1-factura; Exige ((Magenta) -gt 50) 'la página se ve'
@@ -31,7 +31,7 @@ try {
 
   # Con tarjeta.
   $propio = "$salida\contrato ñandú.pdf"; Copy-Item "$muestras\factura.pdf" $propio
-  Abre $propio; PideFirmar 10-tarjeta; AbrePin 10-tarjeta; EnPin $PIN; Firmada 11-tarjeta 'contrato ñandú-firmado'; Cierra
+  Abre $propio; PideFirmar 10-tarjeta; AbrePin 10-tarjeta; EnPin $cifras; Firmada 11-tarjeta 'contrato ñandú-firmado'; Cierra
   Exige (Test-Path "$salida\contrato ñandú-firmado.pdf") 'la copia firmada queda al lado, a la vista de todos'
 
   # Con el teléfono: un Agente GAUDI de mentira en el menú contextual, que es otro programa y vive fuera del paquete.
