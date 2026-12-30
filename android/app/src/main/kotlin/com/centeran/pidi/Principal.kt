@@ -35,6 +35,7 @@ import kotlin.concurrent.thread
 
 /** Lo que devuelva GAUDI al terminar, si alguna vez lo hace. */
 internal const val DE_GAUDI = 3
+private const val CARPETA = 4
 
 /** La pantalla de un documento. */
 class Principal : Activity() {
@@ -69,6 +70,8 @@ class Principal : Activity() {
         val origen = guardado?.getString(ORIGEN)?.let(Uri::parse) ?: pedido(intent)
         doc.pagina = guardado?.getInt(PAGINA) ?: 0
         if (origen != null) abrir(origen) else doc.con(Nucleo::bienvenida)
+        // Android puede cerrar a Pidi mientras la persona firma en GAUDI.
+        doc.esperando = guardado?.getBoolean(ESPERANDO) == true
     }
 
     private class Guardado(val doc: Documento, val titulo: String?)
@@ -90,6 +93,7 @@ class Principal : Activity() {
         super.onSaveInstanceState(aca)
         doc.origen?.let { aca.putString(ORIGEN, it.toString()) }
         aca.putInt(PAGINA, doc.estado().pagina)
+        aca.putBoolean(ESPERANDO, doc.esperando)
     }
 
     override fun onDestroy() {
@@ -222,7 +226,7 @@ class Principal : Activity() {
         else -> null
     }
 
-    private fun abrir(de: Uri) {
+    internal fun abrir(de: Uri) {
         elegido?.finish()
         firmar.otroDocumento()
         doc.origen = de
@@ -271,6 +275,7 @@ class Principal : Activity() {
             datos?.data?.let(::abrir)
         }
         if (cual == GUARDAR && como == RESULT_OK) datos?.data?.let(firmar::guardarEn)
+        if (cual == CARPETA && como == RESULT_OK) datos?.data?.let(firmar::permitir)
         if (cual == DE_GAUDI && como == RESULT_OK) datos?.data?.let(::abrir)
     }
 
@@ -283,6 +288,13 @@ class Principal : Activity() {
         } catch (_: ActivityNotFoundException) {
             decir(R.string.sin_lector)
         }
+    }
+
+    @Suppress("DEPRECATION")
+    fun pedirCarpeta() = try {
+        startActivityForResult(Carpeta.pedirla(), CARPETA)
+    } catch (_: ActivityNotFoundException) {
+        decir(R.string.sin_lector)
     }
 
     // --- El menú ---------------------------------------------------------------------------------
@@ -462,6 +474,7 @@ class Principal : Activity() {
     private companion object {
         const val ORIGEN = "origen"
         const val PAGINA = "pagina"
+        const val ESPERANDO = "esperando"
         const val ELEGIR = 1
         const val GUARDAR = 2
 

@@ -44,6 +44,7 @@ class Firmar(
 ) {
     private val doc get() = a.doc
     private val copias = Copias(a)
+    private val carpeta = Carpeta(a)
     private val ingles = Locale.getDefault().language != "es"
 
     /** Mientras se coloca la seña. */
@@ -53,6 +54,10 @@ class Firmar(
     private val muestras = HashMap<Int, Bitmap>()
     private var abriendo = false
     private var pidiendoComprobar = false
+    private var buscando = false
+
+    /** La carpeta que eligió no era la de GAUDI. */
+    private var eraOtra = false
 
     /** Lo que volvió de GAUDI y no sirvió: qué decir arriba. */
     private var rechazo: Int? = null
@@ -80,7 +85,7 @@ class Firmar(
             )
             r != null -> franja.mostrar(Franja.Tono.MAL, a.getString(R.string.no_guardada), a.getString(r))
             doc.esperando -> franja.mostrar(
-                Franja.Tono.NEUTRA, a.getString(R.string.todavia_no), a.getString(R.string.todavia_no_detalle), ::esperar,
+                Franja.Tono.NEUTRA, a.getString(R.string.todavia_no), a.getString(R.string.todavia_no_detalle), ::volvio,
             )
             !e.firmado -> franja.esconder()
             c == null -> {
@@ -529,7 +534,7 @@ class Firmar(
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         i.clipData = ClipData.newRawUri(p.documento, u)
         try {
-            // Hoy GAUDI no devuelve nada por acá. Si algún día lo hace, no va a hacer falta compartirla.
+            // Hoy GAUDI no devuelve nada por acá. Si algún día lo hace, no va a hacer falta buscarla.
             a.startActivityForResult(i, DE_GAUDI)
             doc.esperando = true
             rechazo = null
@@ -539,48 +544,87 @@ class Firmar(
         }
     }
 
-    /** Tal como la dejó: la copia firmada queda en su lista, y desde ahí se puede compartir. */
+    /** Tal como la persona la dejó, sin mandarle la copia de nuevo. */
     private fun abrirGaudi() {
         a.startActivity(a.packageManager.getLaunchIntentForPackage(GAUDI) ?: return faltaGaudi())
     }
 
-    /** La persona volvió a Pidi. Puede que ya lo haya terminado en otra ventana, o que le falte. */
+    /** La persona volvió a Pidi. Puede que la copia ya esté firmada, que lo haya terminado en otra ventana, o que falte. */
     fun volvio() {
-        if (!doc.esperando) return
+        if (!doc.esperando || buscando) return
         if (copias.pendiente() == null) {
             doc.esperando = false
-            reflejar()
-        } else {
-            esperar()
+            return reflejar()
+        }
+        if (carpeta.permitida() == null) return esperar()
+        buscando = true
+        val para = doc
+        Firma.HILO.execute {
+            val v = carpeta.nuevas(copias.preparada).firstNotNullOfOrNull { u ->
+                recibir(a, u)?.archivo?.use(::recibir)?.takeIf { it.como != "pendiente" }
+            }
+            ui {
+                buscando = false
+                when {
+                    !para.esperando -> Unit
+                    v == null -> esperar()
+                    v.como == "bien" -> {
+                        panel?.dismiss()
+                        a.abrir(Entrega.firmada(a))
+                    }
+                    else -> {
+                        para.esperando = false
+                        contar(v)
+                    }
+                }
+            }
         }
     }
 
+    /** Con la carpeta, la copia firmada se encuentra sola. Sin ella, se ofrece permitirla o compartir la copia a mano. */
     private fun esperar() {
         val p = copias.pendiente() ?: return
         abrirPanel {
-            titulo(R.string.termina)
-            for ((n, t) in listOf(
-                R.string.paso_1 to R.string.paso_1_detalle, R.string.paso_2 to R.string.paso_2_detalle,
-                R.string.paso_3 to R.string.paso_3_detalle,
-            ).withIndex()) {
-                poner(LinearLayout(a).apply {
-                    addView(texto(a, "${n + 1}", 15f, R.color.texto, true).apply {
-                        gravity = Gravity.CENTER
-                        background = redondeado(a, R.color.guia, 15)
-                    }, resources.dp(30), resources.dp(30))
-                    addView(LinearLayout(a).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(resources.dp(14), resources.dp(3), 0, 0)
-                        addView(texto(a, a.getString(t.first), 16f, R.color.texto, true))
-                        addView(texto(a, a.getString(t.second), 14f, R.color.detalle))
-                    }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                }, 14)
+            if (carpeta.permitida() == null) {
+                titulo(R.string.ya_firmaste)
+                decir(R.string.carpeta_detalle)
+                decir(if (eraOtra) R.string.carpeta_otra else R.string.carpeta_como)
+                boton(R.string.carpeta_permitir, true, 20) { a.pedirCarpeta() }
+                boton(R.string.compartir_desde_gaudi, false, 10, ::compartirDesdeGaudi)
+            } else {
+                titulo(R.string.termina)
+                paso(1, R.string.paso_1, R.string.paso_1_detalle)
+                paso(2, R.string.paso_2, R.string.paso_2_detalle)
+                boton(R.string.ir_a_gaudi, true, 20, ::abrirGaudi)
             }
-            decir(R.string.ya_finalizo, 18)
-            boton(R.string.buscar_en_gaudi, true, 14, ::abrirGaudi)
             boton(R.string.enviar_otra_vez, false) { entregar(p) }
             boton(R.string.descartar_copia, false, 10, ::descartar)
         }
+    }
+
+    private fun compartirDesdeGaudi() = abrirPanel {
+        titulo(R.string.compartir_desde_gaudi)
+        paso(1, R.string.a_mano_1, R.string.a_mano_1_detalle)
+        paso(2, R.string.a_mano_2, R.string.a_mano_2_detalle)
+        boton(R.string.ir_a_gaudi, true, 20, ::abrirGaudi)
+    }
+
+    private fun Panel.paso(n: Int, que: Int, detalle: Int) = poner(LinearLayout(a).apply {
+        addView(texto(a, "$n", 15f, R.color.texto, true).apply {
+            gravity = Gravity.CENTER
+            background = redondeado(a, R.color.guia, 15)
+        }, resources.dp(30), resources.dp(30))
+        addView(LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(resources.dp(14), resources.dp(3), 0, 0)
+            addView(texto(a, a.getString(que), 16f, R.color.texto, true))
+            addView(texto(a, a.getString(detalle), 14f, R.color.detalle))
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+    }, 14)
+
+    /** Lo que eligió como carpeta de GAUDI. Al volver a la pantalla, Pidi busca ahí. */
+    fun permitir(cual: Uri) {
+        eraOtra = !carpeta.permitir(cual)
     }
 
     private fun descartar() {

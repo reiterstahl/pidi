@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
@@ -11,14 +12,17 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.system.Os
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.View
-import android.view.ViewGroup
 import android.view.MotionEvent.PointerCoords
 import android.view.MotionEvent.PointerProperties
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -57,6 +61,7 @@ class Pruebas : Instrumentation() {
             "firmar con GAUDI" to ::firmarConGaudi,
             "el teclado" to ::teclado,
             "lo que vuelve de GAUDI" to ::vuelve,
+            "la carpeta de GAUDI" to ::carpeta,
             "lo que no se puede firmar" to ::noSeFirma,
             "buscar" to ::buscar,
             "licencias" to ::licencias,
@@ -465,7 +470,7 @@ class Pruebas : Instrumentation() {
         foto("5-otro")
 
         apretar(R.string.firmar_con_gaudi)
-        hasta("al volver, dice qué falta") { dicePanel(R.string.termina) && dicePanel(R.string.ya_finalizo) }
+        hasta("al volver, dice qué falta") { dicePanel(R.string.ya_firmaste) }
         foto("6-esperar")
         val original = context.assets.open("factura.pdf").use { it.readBytes() }
         val copia = recibida("recibida.pdf")
@@ -536,7 +541,7 @@ class Pruebas : Instrumentation() {
 
     private fun vuelve() {
         devolver("enviada")
-        hasta("sin firmar, dice qué falta") { dicePanel(R.string.termina) }
+        hasta("sin firmar, dice qué falta") { dicePanel(R.string.ya_firmaste) }
         ver("y la sigue esperando", Copias(targetContext).pendiente() != null)
         alla { p.finishAndRemoveTask() }
 
@@ -565,7 +570,7 @@ class Pruebas : Instrumentation() {
         ver("arriba, en rojo", alla { p.franja.tono } == Franja.Tono.MAL && alla { !p.pie.isShown })
         foto("9-otro-nombre")
         apretar(R.string.firmar_de_nuevo)
-        hasta("la prepara de nuevo y la entrega") { dicePanel(R.string.termina) }
+        hasta("la prepara de nuevo y la entrega") { dicePanel(R.string.ya_firmaste) }
         ver("con el nombre corregido", Copias(targetContext).pendiente()?.quien?.nombre == "ANDREA MUÑOZ SOLÍS")
         alla { p.finishAndRemoveTask() }
 
@@ -580,6 +585,81 @@ class Pruebas : Instrumentation() {
             dicePanel(R.string.sena_sola)
         }
         foto("10-sin-firma")
+    }
+
+    /** Lo deja donde lo dejaría GAUDI, en una carpeta de verdad. */
+    private fun enCarpeta(donde: String, nombre: String, cual: String) {
+        val v = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, nombre)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Documents/$donde")
+        }
+        val r = targetContext.contentResolver
+        val u = r.insert(MediaStore.Files.getContentUri("external"), v)!!
+        r.openOutputStream(u)!!.use { a -> context.assets.open(cual).use { it.copyTo(a) } }
+        dejados += u
+    }
+
+    private val dejados = mutableListOf<Uri>()
+
+    /** Toca un botón de otra aplicación: acá, los de Android para elegir una carpeta. */
+    private fun tocarAfuera(dice: String) = hasta("Android muestra «$dice»") {
+        val n = uiAutomation.windows.firstNotNullOfOrNull { v ->
+            v.root?.findAccessibilityNodeInfosByText(dice)?.find { it.text?.toString().equals(dice, true) && it.isEnabled }
+        }
+        generateSequence(n) { it.parent }.find { it.isClickable }?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    }
+
+    private fun permisos() = targetContext.contentResolver.persistedUriPermissions
+
+    private fun soltarPermisos() = permisos().forEach {
+        targetContext.contentResolver.releasePersistableUriPermission(it.uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    private fun carpeta() {
+        serviceInfo()
+        soltarPermisos()
+        try {
+            enCarpeta("Otra", "Ajeno.pdf", "informe.pdf")
+            enCarpeta(Carpeta.NOMBRE, "Ajeno.pdf", "informe.pdf")
+            devolver("enviada")
+            hasta("ofrece la carpeta") { dicePanel(R.string.carpeta_permitir) }
+            foto("11-carpeta")
+            ver("si elige otra, no se queda con el permiso", !alla { p.firmar.permitir(otraCarpeta()); permisos().any() })
+            apretar(R.string.carpeta_permitir)
+            tocarAfuera("Use this folder")
+            tocarAfuera("Allow")
+            hasta("sin la copia, la sigue esperando") { dicePanel(R.string.termina) }
+            foto("12-termina")
+            ver("el permiso queda, y es solo para leer", permisos().single().let { it.isReadPermission && !it.isWritePermission })
+
+            enCarpeta(Carpeta.NOMBRE, "Contrato.pdf", "gaudi/vuelve.pdf")
+            // Va a GAUDI, que no contesta nada, y vuelve: es lo que pasa con «Finalizar».
+            apretar(R.string.enviar_otra_vez)
+            hasta("al volver, la abre sola") { alla { p.franja.isShown && p.franja.tono == Franja.Tono.BIEN } }
+            ver("y es la firmada", alla { p.pie.isShown && p.tituloDelDocumento() == "Contrato-firmado.pdf" })
+            ver("ya no espera nada", Copias(targetContext).pendiente() == null && !dicePanel(R.string.termina))
+            alla { p.finishAndRemoveTask() }
+            borrarDejados()
+
+            devolver("enviada")
+            hasta("otra vez, sin pedir la carpeta") { dicePanel(R.string.termina) }
+            enCarpeta(Carpeta.NOMBRE, "Contrato.pdf", "gaudi/otra-persona.pdf")
+            apretar(R.string.enviar_otra_vez)
+            hasta("si firmó otro, lo dice") { dicePanel(R.string.otra_persona) }
+            apretar(R.string.descartar)
+        } finally {
+            borrarDejados()
+            soltarPermisos()
+        }
+    }
+
+    private fun otraCarpeta() =
+        DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:Documents/Otra")
+
+    private fun borrarDejados() {
+        for (u in dejados) targetContext.contentResolver.delete(u, null, null)
+        dejados.clear()
     }
 
     private fun noSeFirma() {
