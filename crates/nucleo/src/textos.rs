@@ -208,6 +208,19 @@ pub fn certificado_de(quien: &str) -> String {
     segun(format!("Certificado de {quien}"), format!("Certificate of {quien}"))
 }
 
+/// En el menú, cuando faltan. Dice adónde lleva.
+pub fn instalar_certificados() -> &'static str {
+    segun(
+        "Cómo instalar los certificados de Costa Rica (soportefirmadigital.com)",
+        "How to install Costa Rica's certificates (soportefirmadigital.com)",
+    )
+}
+
+/// La página oficial de soporte de la firma digital de Costa Rica.
+pub fn pagina_certificados() -> &'static str {
+    segun("https://www.soportefirmadigital.com/", "https://www.soportefirmadigital.com/en")
+}
+
 /// Lo que dice la franja: lo principal y un detalle. Solo afirma lo que Pidi comprobó.
 pub fn firma(d: &Dictamen, consultando: bool) -> (String, String) {
     let y = segun("y", "and");
@@ -218,6 +231,7 @@ pub fn firma(d: &Dictamen, consultando: bool) -> (String, String) {
         todos => format!("{} {}", todos.len(), segun("personas", "people")),
     };
     let por = format!("{} {quienes}", segun("Firmado por", "Signed by"));
+    let dice = format!("{} {quienes}", segun("Dice estar firmado por", "Claims to be signed by"));
     let suelto = |es: &str, en: &str| segun(es, en).to_string();
     match d.estado {
         Estado::Valida if consultando => (
@@ -260,10 +274,16 @@ pub fn firma(d: &Dictamen, consultando: bool) -> (String, String) {
             ),
         ),
         Estado::Vencida => (por, suelto("El certificado ya venció", "The certificate has expired")),
-        Estado::SinConfianza => (
-            format!("{} {quienes}", segun("Dice estar firmado por", "Claims to be signed by")),
-            suelto("Windows no puede confirmarlo", "Windows cannot confirm it"),
+        Estado::FaltaAutoridad => (
+            dice,
+            suelto(
+                "Faltan los certificados de Costa Rica en esta computadora",
+                "Costa Rica's certificates are missing on this computer",
+            ),
         ),
+        Estado::SinConfianza => {
+            (dice, suelto("Windows no puede confirmarlo", "Windows cannot confirm it"))
+        }
         Estado::NoComprobable => (
             suelto(
                 "Tiene una firma que Pidi no puede comprobar",

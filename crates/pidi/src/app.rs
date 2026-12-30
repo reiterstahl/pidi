@@ -18,7 +18,6 @@ use pidi_nucleo::vista::{
 use pidi_nucleo::{Apertura, Fallo, Impresion, Impresora, Mapa, Pedido, Respuesta, Trabajador};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -460,16 +459,13 @@ impl App {
         };
         let (texto, detalle) = textos::firma(d, consultando);
         let firmantes = firmantes.into();
-        self.decir_firma(Some(barra::Firma { tono, texto, detalle, firmantes }));
+        let faltan = d.estado == Firma::FaltaAutoridad;
+        self.decir_firma(Some(barra::Firma { tono, texto, detalle, firmantes, faltan }));
     }
 
     /// Lo que dice la franja, si el documento tiene firmas.
     pub fn firma_dicha(&self) -> Option<barra::Firma> {
         self.firma.clone()
-    }
-
-    pub fn firmantes(&self) -> Option<Rc<[Firmante]>> {
-        self.firma.as_ref().map(|f| f.firmantes.clone())
     }
 
     pub fn dar_bienvenida(&mut self) {

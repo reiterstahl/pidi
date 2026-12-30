@@ -66,6 +66,9 @@ try {
   Abre "$Carpeta\firmas\dos-firmas.pdf"; ClicFranja; Start-Sleep -Milliseconds 300; Foto 11-menu
   foreach ($k in 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
   Certificado 12-segundo; Cierra
+  Abre "$Carpeta\firmas\falta-costa-rica.pdf"; ClicFranja; Start-Sleep -Milliseconds 300; Foto 12-faltan
+  foreach ($k in 0x28, 0x28, 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }
+  Certificado 12-faltan-certificado; Cierra
   # Con el teclado: menú, siete renglones abajo, Hojas continuas. Con el complemento hay uno más, «Firmar…».
   $bajar = if (Test-Path "$Carpeta\Pidi-$Version\firma\pidi-firma.exe") { 8 } else { 7 }
   Abre "$muestras\largo.pdf"; Tecla 0x5D; foreach ($k in @(0x28) * $bajar + 0x0D) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0); Start-Sleep -Milliseconds 80 }

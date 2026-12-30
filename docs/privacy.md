@@ -11,6 +11,7 @@ Pidi has no accounts, no telemetry, no ads and no crash reports. Nothing about y
 | You open an unsigned document | Nothing |
 | You open a digitally signed document | Windows asks the certificate's issuer whether it was revoked. The issuer can see your IP address and which certificate was looked up, never the document. If Windows doesn't recognize the issuer, only Microsoft is contacted, for its list of authorities |
 | You click a link in a document | Your browser opens it. Pidi shows the address first |
+| You choose "How to install Costa Rica's certificates", on a signature that needs them | Your browser opens `www.soportefirmadigital.com`. Pidi doesn't tell it which document you have open |
 | You click the version line in the menu | Your browser opens `pidi.centeran.com`. Your version number stays in the browser. If Pidi came from the Microsoft Store, the Store opens instead |
 
 There are no other connections. Pidi doesn't look for updates on its own. If you installed it from the Microsoft Store, the Store downloads and updates it, and what the Store records is covered by Microsoft's privacy policy.

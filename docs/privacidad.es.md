@@ -11,6 +11,7 @@ Pidi no tiene cuentas, telemetría, anuncios ni informes de fallas. No les manda
 | Abrís un documento sin firma | Nada |
 | Abrís un documento con firma digital | Windows le pregunta a quien emitió el certificado si fue anulado. El emisor puede ver tu dirección IP y qué certificado se consultó, nunca el documento. Si Windows no reconoce al emisor, solo se consulta a Microsoft por su lista de autoridades |
 | Hacés clic en un enlace del documento | Lo abre tu navegador. Pidi muestra antes la dirección |
+| Elegís «Cómo instalar los certificados de Costa Rica», en una firma que los necesita | Tu navegador abre `www.soportefirmadigital.com`. Pidi no le dice qué documento tenés abierto |
 | Hacés clic en la versión, en el menú | Tu navegador abre `pidi.centeran.com`. El número de tu versión no sale del navegador. Si Pidi vino de la Microsoft Store, se abre la Store |
 
 No hay ninguna otra conexión. Pidi no busca versiones nuevas por su cuenta. Si lo instalaste desde la Microsoft Store, la Store lo descarga y lo actualiza, y lo que ella registra lo cubre la política de Microsoft.

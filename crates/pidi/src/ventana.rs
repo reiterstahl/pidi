@@ -857,10 +857,18 @@ fn hacer(hwnd: HWND, a: Accion) {
             }
         }
         Accion::Certificado => {
-            let quienes = con_app(|a| a.firmantes()).flatten().unwrap_or_default();
-            let nombres: Vec<&str> = quienes.iter().map(|f| f.quien.as_str()).collect();
-            if let Some(i) = barra::elegir_firmante(hwnd, &nombres) {
-                firmas::mostrar(hwnd, &quienes[i]);
+            if let Some(f) = con_app(|a| a.firma_dicha()).flatten() {
+                match barra::elegir_en_la_franja(hwnd, &f) {
+                    Some(barra::DeLaFranja::Firmante(i)) => firmas::mostrar(hwnd, &f.firmantes[i]),
+                    // Pidi no instala nada: en quién confiar lo decide cada persona.
+                    Some(barra::DeLaFranja::InstalarCertificados) => {
+                        let pagina = textos::pagina_certificados();
+                        if dinamico::abrir_direccion(hwnd, pagina).is_err() {
+                            decir(hwnd, textos::sin_navegador());
+                        }
+                    }
+                    None => {}
+                }
             }
             unsafe { _ = SetFocus(Some(hwnd)) };
         }

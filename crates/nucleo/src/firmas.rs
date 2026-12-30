@@ -27,6 +27,8 @@ pub enum Estado {
     Agregados,
     /// El certificado ya venció y nada prueba que se usó antes.
     Vencida,
+    /// El certificado dice ser de Costa Rica, y en esta computadora falta su autoridad nacional.
+    FaltaAutoridad,
     /// El sistema no reconoce a quien emitió el certificado, o no sirve para firmar documentos.
     SinConfianza,
     NoComprobable,
@@ -237,6 +239,8 @@ mod pruebas {
         let d = junta(Alterada, SinConfianza);
         assert_eq!((d.estado, d.quienes), (Alterada, vec!["Ana".to_string()]));
         assert_eq!(junta(Valida, Vencida).estado, Vencida);
+        // Instalar los certificados no alcanza si a otra firma no la reconoce nadie.
+        assert_eq!(junta(FaltaAutoridad, SinConfianza).estado, SinConfianza);
     }
 
     #[test]
