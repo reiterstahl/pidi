@@ -2,7 +2,7 @@
 
 [Español](firma-de-codigo.es.md)
 
-**Releases are not signed yet.** Version 1.4.0 and earlier have no digital signature. In December 2026, Pidi applied to [SignPath Foundation](https://signpath.org/), which signs open source projects. It has not been accepted yet, and we can apply again later. This page says how signed releases will work if it is accepted:
+**Releases are not signed yet.** Version 1.4.1 and earlier have no digital signature. In December 2026, Pidi applied to [SignPath Foundation](https://signpath.org/), which signs open source projects. It has not been accepted yet, and we can apply again later. This page says how signed releases will work if it is accepted:
 
 > Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
