@@ -209,7 +209,7 @@ El de Windows: español si está en español, y si no, inglés. Sin opción en e
 
 ## Versiones nuevas
 
-Igual que en Zas: el último renglón del menú dice qué versión es y abre `pidi.centeran.com/version/#1.3.0` en el navegador. La página compara y avisa. Pidi no se conecta ni busca solo, y lo que va después del `#` el navegador no lo manda. La última versión se anota a mano en `pidi-web` (`src/textos.js`) al publicar cada una.
+Igual que en Zas: el último renglón del menú dice qué versión es y abre `pidi.centeran.com/version/#1.4.0` en el navegador. La página compara y avisa. Pidi no se conecta ni busca solo, y lo que va después del `#` el navegador no lo manda. La última versión se anota a mano en `pidi-web` (`src/textos.js`) al publicar cada una.
 
 ## Lector predeterminado
 
