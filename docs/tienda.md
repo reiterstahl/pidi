@@ -1,5 +1,7 @@
 # Pidi en la Microsoft Store
 
+Publicado el 31 de diciembre de 2026: [apps.microsoft.com/detail/9N5LNBW64Z6X](https://apps.microsoft.com/detail/9N5LNBW64Z6X).
+
 El paquete lleva los mismos programas que el instalador. Pidi se da cuenta de que vino de la Store y cambia solo esto:
 
 | | Con el instalador | Con la Store |
