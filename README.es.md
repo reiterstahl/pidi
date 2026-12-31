@@ -20,6 +20,8 @@ Hermano de **[Zas](https://github.com/reiterstahl/zas)**, el visor de imágenes,
 
 **[⬇ Descargar Pidi 1.4.2 para Windows (.exe, 20,7 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Instalar-Pidi-1.4.2.exe)**
 
+**[Instalar desde la Microsoft Store](https://apps.microsoft.com/detail/9N5LNBW64Z6X)**
+
 **[pidi.centeran.com](https://pidi.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Pidi-portable-1.4.2.zip)
 
 [English](README.md) · **Español**
@@ -91,12 +93,13 @@ Los documentos escaneados son imágenes: ahí no hay texto para buscar ni copiar
 
 **Versión 1.4.2**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
 
-En [Releases](https://github.com/reiterstahl/pidi/releases) hay dos descargas:
+Hay tres maneras de tenerlo:
 
+- **[Microsoft Store](https://apps.microsoft.com/detail/9N5LNBW64Z6X)**: va firmado por Microsoft, se actualiza solo y ya incluye la [firma de documentos](#firmar-documentos). Las versiones nuevas pueden llegar unos días después que acá, porque Microsoft las revisa.
 - **[Instalador](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Instalar-Pidi-1.4.2.exe)**: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que vos lo elijas: al terminar de instalar, o después con clic derecho. Una casilla, sin marcar, agrega la [firma de documentos](#firmar-documentos).
 - **[Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Pidi-portable-1.4.2.zip)**: descomprimí la carpeta completa y soltá un PDF sobre `pidi.exe`. Trae también el medidor. No incluye la firma.
 
-El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia: «Más información» y luego «Ejecutar de todas formas».
+El instalador y la versión portable están en [Releases](https://github.com/reiterstahl/pidi/releases). No tienen firma digital, así que SmartScreen puede mostrar una advertencia: «Más información» y luego «Ejecutar de todas formas».
 
 ## Controles
 
@@ -144,7 +147,7 @@ Un documento sin firma no muestra nada. Si trae una, Pidi la comprueba después 
 
 ## Firmar documentos
 
-Es un complemento optativo, para quien tiene la firma digital de Costa Rica. Se elige al instalar; para agregarlo o quitarlo después, abrí el instalador otra vez. No hace falta instalar nada más de Pidi ni de [eSign](https://github.com/reiterstahl/esign): el motor de eSign ya viene adentro.
+Es un complemento optativo, para quien tiene la firma digital de Costa Rica. Se elige al instalar; para agregarlo o quitarlo después, abrí el instalador otra vez. En la versión de la Microsoft Store se prende y se apaga desde el menú. No hace falta instalar nada más de Pidi ni de [eSign](https://github.com/reiterstahl/esign): el motor de eSign ya viene adentro.
 
 1. Apretá **Firmar** en la barra.
 2. Elegí **tarjeta** o **teléfono**, el diseño del aviso (hay doce, o el tuyo), y arrastralo a su lugar.
