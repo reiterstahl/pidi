@@ -22,4 +22,7 @@ else
   instalador -DSACAR_DESINSTALADOR=/src/dist/por-firmar/Desinstalar.exe
   cp "dist/Pidi-$version"/{pidi,medidor}.exe dist/firma/pidi-firma.exe dist/por-firmar/
 fi
+revisar=("dist/Pidi-$version"/{pidi,medidor}.exe "dist/Pidi-$version/pdfium.dll" dist/firma/pidi-firma.exe dist/Instalar-Pidi-"$version".exe)
+[[ ! -s dist/por-firmar/Desinstalar.exe ]] || revisar+=(dist/por-firmar/Desinstalar.exe)
+tools/en-docker.sh python3 tools/identidad.py "$version" "${revisar[@]}"
 ls -l dist/*.exe dist/*.zip
