@@ -18,9 +18,9 @@ Un lector de PDF sencillo para Windows, con una sola obsesión: que la página a
 
 Hermano de **[Zas](https://github.com/reiterstahl/zas)**, el visor de imágenes, y **[Mausi](https://github.com/reiterstahl/mausi)**, que mantiene el cursor a la misma altura entre monitores.
 
-**[⬇ Descargar Pidi 1.4.1 para Windows (.exe, 6,2 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Instalar-Pidi-1.4.1.exe)**
+**[⬇ Descargar Pidi 1.4.2 para Windows (.exe, 20,7 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Instalar-Pidi-1.4.2.exe)**
 
-**[pidi.centeran.com](https://pidi.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Pidi-portable-1.4.1.zip)
+**[pidi.centeran.com](https://pidi.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Pidi-portable-1.4.2.zip)
 
 [English](README.md) · **Español**
 
@@ -89,12 +89,12 @@ Los documentos escaneados son imágenes: ahí no hay texto para buscar ni copiar
 
 ## Estado
 
-**Versión 1.4.1**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
+**Versión 1.4.2**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
 
 En [Releases](https://github.com/reiterstahl/pidi/releases) hay dos descargas:
 
-- **[Instalador](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Instalar-Pidi-1.4.1.exe)**: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que vos lo elijas: al terminar de instalar, o después con clic derecho. Una casilla, sin marcar, agrega la [firma de documentos](#firmar-documentos).
-- **[Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Pidi-portable-1.4.1.zip)**: descomprimí la carpeta completa y soltá un PDF sobre `pidi.exe`. Trae también el medidor. No incluye la firma.
+- **[Instalador](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Instalar-Pidi-1.4.2.exe)**: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que vos lo elijas: al terminar de instalar, o después con clic derecho. Una casilla, sin marcar, agrega la [firma de documentos](#firmar-documentos).
+- **[Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Pidi-portable-1.4.2.zip)**: descomprimí la carpeta completa y soltá un PDF sobre `pidi.exe`. Trae también el medidor. No incluye la firma.
 
 El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia: «Más información» y luego «Ejecutar de todas formas».
 
