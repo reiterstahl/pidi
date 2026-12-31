@@ -299,3 +299,5 @@ Hasta la 1.2.0, lo que se publicaba se compilaba en la computadora de desarrollo
 - **La clave no está acá.** La tiene SignPath, y cada firma la aprueba una persona. En GitHub solo hay un permiso para pedirla.
 - **`pdfium.dll` va sin firma,** porque SignPath solo firma lo propio.
 - **Por qué ahora:** el 28/12/2026 Defender confundió con un virus una versión de prueba que no estaba firmada. La firma no garantiza que no vuelva a pasar, pero ayuda.
+- **Todos los programas dicen qué son, de quién y qué versión traen.** El 31/12/2026 Defender borró el `pidi-firma.exe` de la 1.4.1 (`Trojan:Win32/Wacatac.C!ml`, su modelo automático); no tenía empresa ni derechos de autor. `armar.sh` falla si falta alguno de los siete datos (`tools/identidad.py`).
+- **El instalador va sin comprimir,** para que un antivirus vea los programas sin tener que sacarlos. En Fiu, hermano de Pidi, la alarma no volvió después de ese cambio, aunque no está probado que fuera la causa. La descarga pasa de 6,2 a 20,7 MB. Ninguna de las dos cosas reemplaza la firma.

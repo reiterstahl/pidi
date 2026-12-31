@@ -16,14 +16,17 @@ OutFile "..\dist\Instalar-Pidi-${VERSION}.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Pidi"
 InstallDirRegKey HKCU "Software\Pidi" "Carpeta"
-SetCompressor /SOLID lzma
+; Tal como son, para que un antivirus vea los programas sin tener que sacarlos.
+SetCompress off
 ManifestDPIAware true
 BrandingText "Pidi ${VERSION}"
 
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Pidi"
 VIAddVersionKey "FileDescription" "Instalador de Pidi"
-VIAddVersionKey "LegalCopyright" "GPL-3.0"
+VIAddVersionKey "OriginalFilename" "Instalar-Pidi-${VERSION}.exe"
+VIAddVersionKey "CompanyName" "Reiterstahl"
+VIAddVersionKey "LegalCopyright" "Copyright © 2026 Rolando QR. Licencia GNU GPL 3.0."
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 

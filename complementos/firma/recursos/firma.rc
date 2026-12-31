@@ -14,7 +14,9 @@ BEGIN
   BEGIN
     BLOCK "080A04B0"
     BEGIN
+      VALUE "CompanyName", "Reiterstahl"
       VALUE "FileDescription", "Pidi x eSign"
+      VALUE "LegalCopyright", "Copyright © 2026 Rolando QR. Licencia GNU GPL 3.0."
       VALUE "ProductName", "Pidi"
       VALUE "OriginalFilename", "pidi-firma.exe"
       VALUE "FileVersion", TEXTO(VERSION)
