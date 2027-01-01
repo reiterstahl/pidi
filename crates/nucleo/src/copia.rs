@@ -211,8 +211,10 @@ mod pruebas {
         let c = Carpeta::nueva("internet");
         let (o, destino) = (c.origen(b"bajado"), c.0.join("copia.pdf"));
         let nota = |r: &Path| format!("{}:Zone.Identifier", r.display());
-        if std::fs::write(nota(&o.ruta), "[ZoneTransfer]\r\nZoneId=3\r\n").is_err() {
-            return; // Wine, según dónde esté la carpeta
+        let r = std::fs::write(nota(&o.ruta), "[ZoneTransfer]\r\nZoneId=3\r\n");
+        // Wine no las tiene: falla, o la deja como un archivo más.
+        if r.is_err() || c.nombres().len() > 1 {
+            return;
         }
         let edicion = Edicion::del_archivo(&o.archivo).unwrap();
         assert_eq!(Origen { edicion, ..o }.guardar(&destino), Ok(()));
