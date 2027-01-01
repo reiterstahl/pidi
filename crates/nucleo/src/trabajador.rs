@@ -13,6 +13,7 @@ use crate::tiempos::marcar;
 use crate::vista::{Ajuste, Area, Encuadre, Pieza, Posicion, Presentacion, disponer, faltantes};
 use std::collections::VecDeque;
 use std::ffi::c_void;
+use std::fs::File;
 use std::ops::Range;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
@@ -114,6 +115,8 @@ pub enum Respuesta {
         imprimible: bool,
         copiable: bool,
         edicion: Edicion,
+        /// Para guardar una copia.
+        archivo: Option<File>,
     },
     /// Dónde va la página pedida, y cuánto miden las que tiene cerca.
     Lugar {
@@ -497,6 +500,7 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
                         imprimible,
                         copiable,
                         edicion: d.edicion(),
+                        archivo: d.archivo(),
                     });
                     recien_abierto = true;
                     abierto = Some(d);

@@ -25,7 +25,7 @@ frases! {
     pin: "PIN de la tarjeta", "Card PIN";
     firmar: "Firmar", "Sign";
     cancelar: "Cancelar", "Cancel";
-    cambiar: "Cambiar…", "Change…";
+    cambiar: "Guardar en…", "Save in…";
     cambiar_lugar: "Cambiar dónde se guarda", "Change where it is saved";
     numero: "Tu número de identificación", "Your ID number";
     quien_firma: "Tu nombre completo", "Your full name";
@@ -101,6 +101,11 @@ pub fn imagen_mala(dice: &str) -> String {
 
 pub fn se_guarda(nombre: &str) -> String {
     format!("{} {nombre}", segun("Se guarda como", "Saved as"))
+}
+
+/// Con la ruta entera: si es una carpeta temporal, se nota a tiempo.
+pub fn en_la_carpeta(carpeta: &str) -> String {
+    format!("{} {carpeta}", segun("en", "in"))
 }
 
 /// Cuando no se pudo entregar la copia: hay que elegirla a mano.
@@ -276,12 +281,12 @@ pub fn fallo(f: &Fallo) -> String {
              again. Nothing was saved.",
         ),
         Fallo::NoSeGuarda => segun(
-            "No se puede guardar en esa carpeta. Elegí otra con «Cambiar…».",
-            "It cannot be saved in that folder. Choose another one with “Change…”.",
+            "No se puede guardar en esa carpeta. Elegí otra con «Guardar en…».",
+            "It cannot be saved in that folder. Choose another one with “Save in…”.",
         ),
         Fallo::YaExiste => segun(
-            "Ya existe un archivo con ese nombre. Elegí otro con «Cambiar…».",
-            "A file with that name already exists. Choose another one with “Change…”.",
+            "Ya existe un archivo con ese nombre. Elegí otro con «Guardar en…».",
+            "A file with that name already exists. Choose another one with “Save in…”.",
         ),
         Fallo::Otro(d) => {
             return con(

@@ -10,6 +10,7 @@ use crate::textos;
 use crate::ventana::T_ESPERA;
 use crate::{disenos, indice, panel_firma};
 use pidi_nucleo::complemento::{Edicion, Medio};
+use pidi_nucleo::copia::Origen;
 use pidi_nucleo::firmas::{Dictamen, Estado as Firma};
 use pidi_nucleo::marca;
 use pidi_nucleo::vista::{
@@ -17,6 +18,7 @@ use pidi_nucleo::vista::{
 };
 use pidi_nucleo::{Apertura, Fallo, Impresion, Impresora, Mapa, Pedido, Respuesta, Trabajador};
 use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
@@ -50,6 +52,7 @@ pub enum Accion {
     IrAPagina,
     Certificado,
     Imprimir,
+    GuardarComo,
     Firmar,
     /// El botón principal de la franja para firmar.
     SeguirFirma,
@@ -111,6 +114,8 @@ struct Abierto {
     copiable: bool,
     /// Con qué contenido se abrió: se firma solo eso.
     edicion: Edicion,
+    /// Para guardar una copia aunque borren el original.
+    archivo: Option<File>,
     ajuste: Ajuste,
     /// Tamaño de las páginas que ya se conocen.
     hojas: HashMap<usize, (f32, f32)>,
@@ -260,6 +265,7 @@ impl App {
             imprimible: false,
             copiable: false,
             edicion: Edicion::default(),
+            archivo: None,
             ajuste: Ajuste::Legible,
             hojas: HashMap::new(),
             malas: HashSet::new(),
@@ -738,11 +744,12 @@ impl App {
                 imprimible,
                 copiable,
                 edicion,
+                archivo,
             } if turno >= self.apertura => {
                 self.decir_firma(firmado.then(barra::Firma::comprobando));
                 if let Some(d) = &mut self.doc {
                     (d.paginas, d.imprimible, d.copiable) = (paginas, imprimible, copiable);
-                    d.edicion = edicion;
+                    (d.edicion, d.archivo) = (edicion, archivo);
                 }
                 self.poner_indice(con_indice);
                 self.avisar(None);
@@ -1251,6 +1258,13 @@ impl App {
     pub fn para_imprimir(&self) -> Option<Result<(String, usize, usize), ()>> {
         let d = self.doc.as_ref().filter(|d| d.paginas > 0)?;
         Some(if d.imprimible { Ok((d.nombre.clone(), d.paginas, d.pagina)) } else { Err(()) })
+    }
+
+    /// Lo que se está leyendo, para copiarlo en otro lado.
+    pub fn para_guardar(&self) -> Option<Origen> {
+        let d = self.doc.as_ref().filter(|d| d.paginas > 0)?;
+        let archivo = d.archivo.as_ref()?.try_clone().ok()?;
+        Some(Origen { ruta: d.apertura.ruta.clone(), archivo, edicion: d.edicion })
     }
 
     pub fn imprimir(&self, paginas: Vec<usize>, impresora: Box<dyn Impresora>) {

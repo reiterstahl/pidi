@@ -25,7 +25,7 @@ try {
   Abre "$muestras\factura.pdf"; Foto 1-factura; Exige ((Magenta) -gt 50) 'la página se ve'
   Exige ([Paquete]::De($p.Handle) -eq $familia) "corre dentro del paquete ($([Paquete]::De($p.Handle)))"
   Exige (-not (Boton)) 'fuera de Costa Rica no ofrece firmar'
-  Menu 2-elegir-firma 12; Exige (Boton) 'se activa en el menú, y aparece el botón'; Foto 3-con-firma; Cierra
+  Menu 2-elegir-firma 13; Exige (Boton) 'se activa en el menú, y aparece el botón'; Foto 3-con-firma; Cierra
   Abre "$muestras\factura.pdf"; Exige (Boton) 'y queda para la próxima'; Cierra
   Exige (-not (Test-Path HKCU:\Software\Pidi)) 'lo que anota no sale del paquete'
 
@@ -69,7 +69,7 @@ Set-Content "$env:LOCALAPPDATA\AgenteFalso\llego.txt" @($Copia, (Test-Path -Lite
   Add-AppxPackage $Paquete; $pidi = "$((Get-AppxPackage $nombre).InstallLocation)\pidi.exe"
   Abre "$muestras\factura.pdf"; Exige (-not (Boton)) 'y al volver a instalarlo empieza de cero'
   # La Configuración de Windows, en la página de Pidi. Se mira en la foto: es la pantalla entera de un equipo descartable.
-  Menu 30-predeterminado 13; Start-Sleep 6
+  Menu 30-predeterminado 14; Start-Sleep 6
   $b = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $g.Dispose()
   $b.Save("$salida\31-configuracion.png"); $b.Dispose(); [void][W]::PostMessage($h, 0x10, 0, 0)
   Anota "Fallas: $script:fallas"

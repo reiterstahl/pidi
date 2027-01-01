@@ -435,6 +435,11 @@ impl Documento {
         self.lector.edicion
     }
 
+    /// Otro acceso al mismo archivo, para copiarlo sin depender de que siga en su lugar.
+    pub fn archivo(&self) -> Option<std::fs::File> {
+        self.lector.archivo.try_clone().ok()
+    }
+
     pub fn paginas(&self) -> usize {
         self.paginas
     }

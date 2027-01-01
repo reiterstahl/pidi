@@ -60,7 +60,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 
 **If it doesn't help you read the page, it stays out.**
 
-- Open, read, find, copy, zoom, print, close. That's all.
+- Open, read, find, copy, zoom, print, save a copy, close. That's all.
 - No editing, no accounts, no cloud. [Signing](#signing-documents) is a separate add-on: if you don't install it, Pidi never brings it up.
 - Your documents never leave your computer. Pidi only goes online to [confirm a digital signature](#digital-signatures) or, if you install the add-on, to [sign](#signing-documents). It doesn't look for new versions on its own either: the last line of the menu opens a page that tells you, and your version stays in the browser.
 - Nothing may delay the first page. Not even our own logo.
@@ -78,6 +78,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 - **Follow links** with a click, also web addresses that are only written in the text. The corner of the window says where each one goes.
 - **Select and copy** with the mouse, even from one page to the next. Double-click picks a word; triple-click, a line. Pasting into Word or an email keeps the font, size, bold, colors and links.
 - **Print** with <kbd>P</kbd>, using the Windows dialog. You can keep reading while it prints.
+- **Save as** with <kbd>Ctrl</kbd>+<kbd>S</kbd>: an exact copy, with its signatures and its password, in the folder you choose. The original is not touched, and Pidi never replaces an existing file.
 - **Long documents:** jump to any page. The file is read in parts instead of being loaded whole.
 - **Any page:** different sizes in the same document, rotated pages and filled-in forms.
 - **Digital signatures:** if the document is signed, a strip tells you who signed it and whether anything changed since, and a click opens the certificate. [What each color means](#digital-signatures).
@@ -119,6 +120,7 @@ The installer and the portable version are in [Releases](https://github.com/reit
 | Move around a page larger than the window | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Drag with the hand where there is no text, or with the middle button anywhere |
 | Choose how pages are shown, smooth movement and the opening effect | <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
 | Print | <kbd>P</kbd> or <kbd>Ctrl</kbd>+<kbd>P</kbd> | Right-click |
+| Save a copy in another folder | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Right-click |
 | Sign, if you installed it | <kbd>S</kbd> | Sign button |
 | Open another document | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
 | Move through the toolbar | <kbd>Tab</kbd> | |

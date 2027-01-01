@@ -68,24 +68,39 @@ pub fn archivo_soltado(hdrop: *mut c_void) -> Option<PathBuf> {
 
 /// Diálogo de Windows para elegir un documento. `None` si se cancela.
 pub fn elegir_archivo(hwnd: HWND) -> Option<PathBuf> {
+    preguntar(hwnd, s!("GetOpenFileNameW"), OFN_FILEMUSTEXIST, "", PCWSTR::null())
+}
+
+/// Dónde guardar una copia, con ese nombre para empezar. La carpeta es la última que se usó.
+pub fn elegir_destino(hwnd: HWND, nombre: &str) -> Option<PathBuf> {
+    let titulo = HSTRING::from(textos::guardar_como());
+    preguntar(hwnd, s!("GetSaveFileNameW"), OFN_NOREADONLYRETURN, nombre, PCWSTR(titulo.as_ptr()))
+}
+
+fn preguntar(
+    hwnd: HWND,
+    cual: PCSTR,
+    modo: OPEN_FILENAME_FLAGS,
+    nombre: &str,
+    titulo: PCWSTR,
+) -> Option<PathBuf> {
     type F = unsafe extern "system" fn(*mut OPENFILENAMEW) -> BOOL;
     let filtro: Vec<u16> = textos::filtro().encode_utf16().collect();
-    let mut ruta = vec![0u16; 32 * 1024];
+    let mut ruta: Vec<u16> = nombre.encode_utf16().collect();
+    ruta.resize(32 * 1024, 0);
     let mut o = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: hwnd,
         lpstrFilter: PCWSTR(filtro.as_ptr()),
         lpstrFile: PWSTR(ruta.as_mut_ptr()),
         nMaxFile: ruta.len() as u32,
-        Flags: OFN_EXPLORER
-            | OFN_HIDEREADONLY
-            | OFN_FILEMUSTEXIST
-            | OFN_PATHMUSTEXIST
-            | OFN_NOCHANGEDIR,
+        lpstrTitle: titulo,
+        lpstrDefExt: w!("pdf"),
+        Flags: OFN_EXPLORER | OFN_HIDEREADONLY | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | modo,
         ..Default::default()
     };
     unsafe {
-        let f: F = std::mem::transmute(funcion(w!("comdlg32.dll"), s!("GetOpenFileNameW")).ok()?);
+        let f: F = std::mem::transmute(funcion(w!("comdlg32.dll"), cual).ok()?);
         if !f(&mut o).as_bool() {
             return None;
         }

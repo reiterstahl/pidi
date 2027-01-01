@@ -41,9 +41,12 @@ firmar() {
   xdotool type 123456; tecla Return; foto firmar-avance 0.4; firmado 'contrato ñandú №1-firmado'; sin_pin firmado
   franja firmado "$VERDE"; foto firmar-listo 1
   cmp -s /tmp/original.pdf '/tmp/docs/contrato ñandú №1.pdf' || falla 'cambió el original'
-  # Otra firma, sobre la copia.
-  tecla f; espera_aviso; raton 1180 800; tecla Return; espera_pin otra; xdotool type 123456; tecla Return
-  firmado 'contrato ñandú №1-firmado-2'; franja 'dos veces' "$VERDE"; foto firmar-dos 1
+  # Otra firma, sobre la copia, y guardada en otra carpeta.
+  mkdir -p '/tmp/mis firmados'; tecla f; espera_aviso; raton 1180 800; tecla Return; espera_pin otra; tecla Tab; tecla Return; sleep 1.5; foto firmar-guardar-en
+  tecla ctrl+a; xdotool type --delay 20 'Z:\tmp\mis firmados\dos firmas.pdf'; tecla Return; sleep 1; foto firmar-otra-carpeta
+  # El cursor vuelve solo al PIN.
+  xdotool type 123456; tecla Return; firmado 'dos firmas'; franja 'dos veces' "$VERDE"; foto firmar-dos 1
+  cp '/tmp/mis firmados/dos firmas.pdf' /salida/firmados/; ls /tmp/docs | grep firmado-2 && falla 'la guardó donde no era'
   cp /tmp/docs/*-firmado*.pdf /salida/firmados/
   ls /tmp/docs /tmp/casa/.wine/drive_c/users/*/Temp 2>/dev/null; cierra
   sleep 1; pgrep -fa pidi-firma && falla 'el complemento quedó abierto'; true
