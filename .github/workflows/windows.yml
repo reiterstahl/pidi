@@ -78,7 +78,7 @@ jobs:
           $env:PIDI_PRUEBA_GAUDI = "$a\gaudi"; $env:PIDI_GRABADOR = "$pwd\p\nueva\medidor.exe"
           $env:PIDI_PRUEBA_MODULO = "$pwd\u\Pidi-$env:VERSION\firma\tarjeta_falsa.dll"
           powershell -NoProfile -ExecutionPolicy Bypass -File u\probar-windows.ps1 -Carpeta "$pwd\u" -Version $env:VERSION -Entero
-          Get-Content u\salida\registro.txt -Encoding utf8
+          Get-Content u\salida\registro.txt -Encoding utf8; Get-Content autoridad.txt
           if (-not (Select-String -Path u\salida\registro.txt -Pattern '^Fallas: 0' -Quiet)) { exit 1 }
           python -X utf8 -W ignore tools\validar-firmados.py $a u\salida
       - name: Tiempos dentro de Pidi
