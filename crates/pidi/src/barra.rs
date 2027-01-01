@@ -726,12 +726,13 @@ pub fn letras(padre: HWND, ppp: u32) -> Letras {
     l
 }
 
-/// En negrita, que es como se escribe el que está elegido: así, al elegirlo no cambia de tamaño.
+/// El que está elegido va en negrita, y al elegirlo no cambia de tamaño: se deja lugar para eso. Medirla
+/// daría lo justo, pero cargar otra letra al abrir demora 3 ms la primera página.
 fn medir_botones(ppp: u32) -> [i32; 4] {
     unsafe {
         let dc = CreateCompatibleDC(None);
         let anchos = CON_NOMBRE.map(|id| {
-            let nombre = medir(dc, boton(id).map_or("", |b| b.1), Letra::Fuerte);
+            let nombre = medir(dc, boton(id).map_or("", |b| b.1), Letra::Normal) * 107 / 100;
             (nombre * 96 + ppp as i32 - 1) / ppp as i32 + AIRE.0 + ICONO + AIRE.1 + AIRE.2
         });
         _ = DeleteDC(dc);
