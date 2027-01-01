@@ -8,7 +8,8 @@ cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 rm -f dist/Instalar-Pidi-*.exe # solo queda la versión actual
 instalador() {
-  touch -d "@$SOURCE_DATE_EPOCH" dist/firma/*
+  # NSIS guarda la hora de lo que mete: sin esto, el mismo commit da instaladores distintos.
+  touch -d "@$SOURCE_DATE_EPOCH" dist/firma/* arte/instalador.bmp
   tools/en-docker.sh makensis -V2 -WX -DVERSION="$version" "$@" instalador/pidi.nsi
 }
 if (($#)); then

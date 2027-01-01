@@ -51,6 +51,7 @@ fn armar(m: HMENU, s: &Situacion, acciones: &mut Vec<Accion>) -> Result<()> {
     };
     let separar = || unsafe { AppendMenuW(m, MF_SEPARATOR, 0, w!("")) };
     renglon(textos::menu_abrir(), true, Accion::Abrir)?;
+    renglon(textos::menu_guardar(), hay, Accion::GuardarComo)?;
     renglon(textos::menu_imprimir(), hay, Accion::Imprimir)?;
     renglon(textos::menu_buscar(), hay, Accion::Buscar)?;
     if s.hay_indice {

@@ -87,6 +87,16 @@ Es el de Zas: 220 ms, desde el cursor, con la ventana apareciendo detrás.
 - **Los formularios se funden con la página** (`FPDFPage_Flatten`) antes de imprimir: `FPDF_RenderPage` no los dibuja y salían vacíos. Es en memoria, sobre una copia que se abre aparte.
 - **Se respeta el permiso de imprimir** que puso el autor.
 
+## Guardar como
+
+- **Está en el clic derecho y en Ctrl+S,** no en la barra: se usa de vez en cuando y ahí el lugar es para leer. Con Mayús también anda, que es como lo piden otros programas.
+- **Es una copia exacta** (`nucleo/src/copia.rs`), byte por byte: conserva las firmas, la contraseña, los permisos y la fecha, y también la marca de Windows de que vino de Internet. Por eso no mira los permisos del autor: es el mismo archivo.
+- **Se lee por el acceso con el que se abrió.** Si el correo ya borró el adjunto temporal, igual se puede guardar.
+- **Nunca reemplaza un archivo.** Se escribe con otro nombre en la carpeta elegida y recién completa toma el suyo, con una operación de Windows que falla si ya hay algo. Si el original cambió desde que se abrió, no se guarda y se dice.
+- **Se copia en otro hilo,** así un archivo enorme no frena la lectura. Al cerrar, la ventana desaparece y Pidi termina de guardar, como al imprimir.
+- **Al firmar,** la ventana del complemento dice el nombre y la carpeta de la copia, y «Guardar en…» los cambia. Antes solo decía el nombre, y el botón se llamaba «Cambiar…».
+- **Falta en Mac.**
+
 ## Sin la lista de fuentes de Windows
 
 Antes de buscar la primera fuente que un PDF no trae, PDFium enumera todas las instaladas. En la primera medición, interpretar la página tardaba unos 35 ms incluso con un escaneo sin texto; es la causa probable, y falta confirmarlo midiendo.

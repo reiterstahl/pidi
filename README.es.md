@@ -60,7 +60,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 
 **Si no ayuda a leer la página, queda afuera.**
 
-- Abrir, leer, buscar, copiar, ampliar, imprimir, cerrar. Nada más.
+- Abrir, leer, buscar, copiar, ampliar, imprimir, guardar una copia, cerrar. Nada más.
 - Sin edición, sin cuentas, sin nube. [Firmar](#firmar-documentos) es un complemento aparte: si no lo instalás, Pidi ni lo menciona.
 - Tus documentos no salen de tu computadora. Pidi solo se conecta para [confirmar una firma digital](#firmas-digitales) o, si instalás el complemento, para [firmar](#firmar-documentos). Tampoco busca versiones nuevas por su cuenta: el último renglón del menú abre una página que te lo dice, y tu versión no sale del navegador.
 - Nada puede demorar la primera página. Ni siquiera nuestro propio logo.
@@ -78,6 +78,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 - **Seguir enlaces** con un clic, también las direcciones web que solo están escritas en el texto. La esquina de la ventana dice a dónde lleva cada uno.
 - **Seleccionar y copiar** con el ratón, incluso de una página a otra. Un doble clic elige la palabra; tres, el renglón. Al pegar en Word o en un correo se conservan la letra, el tamaño, las negritas, los colores y los enlaces.
 - **Imprimir** con <kbd>P</kbd>, con el diálogo de Windows. Mientras sale, podés seguir leyendo.
+- **Guardar como** con <kbd>Ctrl</kbd>+<kbd>S</kbd>: una copia exacta, con sus firmas y su contraseña, en la carpeta que elijas. El original no se toca, y Pidi nunca reemplaza un archivo que ya existe.
 - **Documentos largos:** salta a cualquier página. El archivo se lee por partes, sin cargarlo entero.
 - **Cualquier página:** tamaños distintos en un mismo documento, páginas giradas y formularios llenos.
 - **Firmas digitales:** si el documento está firmado, una franja dice quién firmó y si cambió algo desde entonces, y un clic abre el certificado. [Qué significa cada color](#firmas-digitales).
@@ -119,6 +120,7 @@ El instalador y la versión portable están en [Releases](https://github.com/rei
 | Moverse por una página más grande que la ventana | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Arrastrar con la mano donde no hay texto, o con el botón del medio en cualquier lado |
 | Elegir cómo se ven las hojas, el movimiento suave y el efecto de apertura | <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
 | Imprimir | <kbd>P</kbd> o <kbd>Ctrl</kbd>+<kbd>P</kbd> | Clic derecho |
+| Guardar una copia en otra carpeta | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Clic derecho |
 | Firmar, si lo instalaste | <kbd>F</kbd> | Botón Firmar |
 | Abrir otro documento | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarlo sobre la ventana |
 | Recorrer la barra | <kbd>Tab</kbd> | |
