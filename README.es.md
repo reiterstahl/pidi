@@ -120,7 +120,7 @@ El instalador y la versión portable están en [Releases](https://github.com/rei
 | Moverse por una página más grande que la ventana | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Arrastrar con la mano donde no hay texto, o con el botón del medio en cualquier lado |
 | Elegir cómo se ven las hojas, el movimiento suave y el efecto de apertura | <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
 | Imprimir | <kbd>P</kbd> o <kbd>Ctrl</kbd>+<kbd>P</kbd> | Clic derecho |
-| Guardar una copia en otra carpeta | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Clic derecho |
+| Guardar una copia en otra carpeta | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Botón Guardar |
 | Firmar, si lo instalaste | <kbd>F</kbd> | Botón Firmar |
 | Abrir otro documento | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarlo sobre la ventana |
 | Recorrer la barra | <kbd>Tab</kbd> | |

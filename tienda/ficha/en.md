@@ -45,6 +45,7 @@ Source code: https://github.com/reiterstahl/pidi
 - Bookmarks next to the page
 - Copy with formatting
 - Checks digital signatures
+- Save a copy wherever you want
 - Printing
 - Light and dark themes
 - No accounts, no ads, no cloud
@@ -63,4 +64,6 @@ pdf reader, pdf viewer, open pdf, read pdf, digital signature, free pdf, fast pd
 
 ## What's new in this version
 
-Empty in the first submission: Microsoft asks for that.
+• Save as: an exact copy of any PDF, in the folder you choose, with Ctrl+S or the Save button. Pidi never replaces an existing file.
+• A new toolbar with icons. In a narrow window only the icons stay, and hovering over one shows its name and its key.
+• When you sign with a card, you see the full name and the folder of the signed copy, and you can change them.

@@ -105,10 +105,10 @@ tamanos() {
 teclado() {
   wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
   abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_magenta 'informe' 8000 14000; sleep 0.7
-  # Abrir, Buscar, (Anterior está apagado), campo, Siguiente.
-  tecla Tab; foto teclado-foco; tecla Tab; tecla Tab; tecla Tab; tecla space; espera_magenta 'botón Siguiente con la barra espaciadora' 0 0
+  # Abrir, Guardar, Buscar, (Anterior está apagado), campo, Siguiente.
+  tecla Tab; foto teclado-foco; tecla Tab; tecla Tab; tecla Tab; tecla Tab; tecla space; espera_magenta 'botón Siguiente con la barra espaciadora' 0 0
   foto teclado-oscuro
-  tecla Return; tecla Tab Tab Tab Tab Tab; tecla Home; espera_magenta 'inicio' 8000 14000
+  tecla Return; tecla Tab Tab Tab Tab Tab Tab; tecla Home; espera_magenta 'inicio' 8000 14000
   tecla ctrl+g; xdotool type 99; tecla Return; foto teclado-ultima; tecla Escape
   tecla Home; tecla 2; tecla Page_Down; foto teclado-ancho-abajo
   tecla ctrl+f; xdotool type capitulo; foto teclado-buscar-oscuro 0.8; tecla Escape
@@ -345,7 +345,7 @@ marcadores() {
   tecla Left; foto marcadores-plegado; tecla Right Right Down Return; foto marcadores-parte
   tecla Escape; foto marcadores-escape; valor 'HKCU\Software\Pidi' Marcadores 0x0
   # Con el ratón: el botón, la flechita y un título.
-  raton 640 88; xdotool click 1; foto marcadores-boton 0.8; tecla Home; espera_magenta 'el teclado sigue en la página' 8000 14000
+  raton 830 80; xdotool click 1; foto marcadores-boton 0.8; tecla Home; espera_magenta 'el teclado sigue en la página' 8000 14000
   raton 600 200; foto marcadores-encima 0.3; xdotool click 1; foto marcadores-clic; espera_magenta 'el clic lleva' 0 0
   raton 1100 600; tecla 2; tecla Home; foto marcadores-ancho; elige 9; rueda 5 30; foto marcadores-bajando 0.8
   tecla ctrl+f; xdotool type lote; foto marcadores-buscando 0.8; tecla Escape; raton 1100 600; tecla 0; elige 8; tecla Home; sleep 0.8
@@ -395,7 +395,7 @@ P
   raton 600 600; rueda 5 6; foto indice_largo-rueda; xdotool click 1; foto indice_largo-clic
   # Lo más angosta que se puede: el botón queda en su icono. Y de vuelta, más ancha.
   medidas() { eval "$(xdotool search --name 'Pidi$' getwindowgeometry --shell)"; }
-  medidas; arrastra $((X + WIDTH - 3)) $((Y + HEIGHT - 3)) 900 700; foto indice_largo-angosta 1; raton 640 88; xdotool click 1; foto indice_largo-angosta-cerrado 0.8; xdotool click 1; sleep 0.5
+  medidas; arrastra $((X + WIDTH - 3)) $((Y + HEIGHT - 3)) 900 700; foto indice_largo-angosta 1; raton 620 88; xdotool click 1; foto indice_largo-angosta-cerrado 0.8; xdotool click 1; sleep 0.5
   medidas; [ "$WIDTH" -lt 750 ] || falla "la ventana no se achicó: $WIDTH"
   arrastra $((X + WIDTH - 3)) $((Y + HEIGHT - 3)) 1700 1000; foto indice_largo-ancha 1; cierra
 }
@@ -461,6 +461,23 @@ guardar() {
   abre; espera_titulo 'Pidi'; tecla ctrl+s; foto guardar-nada 1; cierra
 }
 
+# La barra: con los nombres si entran todos, solo con los iconos si no, y el cartelito al dejar el ratón encima.
+barra() {
+  # Fuera de la barra, pero sobre la ventana: en Wine las teclas van a lo que esté bajo el ratón.
+  raton 1000 600
+  abre --idioma es 'muestras\marcadores.pdf'; espera_titulo 'marcadores.pdf - Pidi'; espera_pagina; sleep 0.7; foto barra-nombres
+  raton 590 74; foto barra-cartel 1.5; raton 1380 74; foto barra-cartel-ancho 1.5; raton 1000 600; sleep 0.5; foto barra-sin-cartel
+  cmp -s /salida/barra-cartel.png /salida/barra-sin-cartel.png && falla 'no aparece el cartel'
+  cmp -s /salida/barra-nombres.png /salida/barra-sin-cartel.png || falla 'el cartel no se fue'
+  # Guardar abre su diálogo, y Ancho y Página hacen lo suyo.
+  raton 590 74; xdotool click 1; sleep 1.5; foto barra-guardar; tecla Escape; sleep 0.5
+  raton 1380 74; xdotool click 1; foto barra-ancho 1.5; raton 1420 74; xdotool click 1; raton 1000 600; foto barra-pagina; cierra
+  wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
+  wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 144 /f >/dev/null 2>&1; wineserver -w
+  abre --idioma en 'muestras\marcadores.pdf'; espera_titulo 'marcadores.pdf - Pidi'; sleep 1.5; foto barra-oscura; raton 560 110; foto barra-oscura-cartel 1.5; raton 1000 600; cierra
+  abre --idioma es; espera_titulo 'Pidi'; foto barra-vacia 1; cierra
+}
+
 mediciones() {
   abre --tiempos 'Z:\salida\mediciones-marcas.jsonl' --salir 'muestras\factura.pdf'
   for _ in $(seq 100); do [ -s /salida/mediciones-marcas.jsonl ] && break; sleep 0.1; done
@@ -483,10 +500,10 @@ medidor() {
 # Las capturas del README. No entra en la corrida normal: ESCENAS=capturas tools/probar-wine.sh
 capturas() {
   ventana() { sleep 0.8; import -window root -crop 976x1002+472+52 +repage "/salida/capturas-$1.png"; }
-  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_pagina; sleep 0.5
+  abre --idioma es 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_pagina; sleep 0.5
   tecla Right Right; ventana claro; cierra
   wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
-  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_pagina; sleep 0.5
+  abre --idioma es 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_pagina; sleep 0.5
   tecla Right; tecla 2; ventana oscuro; cierra
 }
 

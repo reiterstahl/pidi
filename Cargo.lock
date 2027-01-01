@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "medidor"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "embed-resource",
  "pidi-nucleo",
@@ -315,7 +315,7 @@ dependencies = [
 
 [[package]]
 name = "pidi"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "embed-resource",
  "pidi-nucleo",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "pidi-mac"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "block2",
  "dispatch2",
@@ -339,7 +339,7 @@ dependencies = [
 
 [[package]]
 name = "pidi-nucleo"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "aes",
  "libloading",
