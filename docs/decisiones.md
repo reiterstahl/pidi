@@ -87,9 +87,18 @@ Es el de Zas: 220 ms, desde el cursor, con la ventana apareciendo detrás.
 - **Los formularios se funden con la página** (`FPDFPage_Flatten`) antes de imprimir: `FPDF_RenderPage` no los dibuja y salían vacíos. Es en memoria, sobre una copia que se abre aparte.
 - **Se respeta el permiso de imprimir** que puso el autor.
 
+## La barra, con iconos
+
+Desde la 1.6.0. Es la alternativa que eligió Rolo entre cuatro: solo iconos, el nombre debajo, un menú, o el icono con su nombre al lado.
+
+- **Abrir, Guardar, Buscar y Marcadores dicen su nombre** si entran los cuatro. Si no, quedan los cuatro solo con el icono: nunca uno sí y otro no. Cuánto miden se calcula una vez, con el idioma y la letra que haya, y en negrita, para que el elegido no cambie de tamaño.
+- **Ancho y Página son solo iconos,** con una raya que los separa del zoom.
+- **Los iconos son trazos propios** (`trazos` en `barra.rs`), dibujados como los de la franja. No dependen de las letras de iconos de Windows, que cambian con la versión.
+- **Al dejar el ratón encima, un cartel dice el nombre y la tecla.** Es el de Windows, con los colores de Pidi, y se carga recién la primera vez: no demora la primera página. Los lectores de pantalla siguen leyendo el nombre de cada botón.
+
 ## Guardar como
 
-- **Está en el clic derecho y en Ctrl+S,** no en la barra: se usa de vez en cuando y ahí el lugar es para leer. Con Mayús también anda, que es como lo piden otros programas.
+- **Está en la barra, en el clic derecho y en Ctrl+S.** En la 1.5.0 no estaba en la barra; con los iconos de la 1.6.0 hubo lugar. Con Mayús también anda, que es como lo piden otros programas.
 - **Es una copia exacta** (`nucleo/src/copia.rs`), byte por byte: conserva las firmas, la contraseña, los permisos y la fecha, y también la marca de Windows de que vino de Internet. Por eso no mira los permisos del autor: es el mismo archivo.
 - **Se lee por el acceso con el que se abrió.** Si el correo ya borró el adjunto temporal, igual se puede guardar.
 - **Nunca reemplaza un archivo.** Se escribe con otro nombre en la carpeta elegida y recién completa toma el suyo, con una operación de Windows que falla si ya hay algo. Si el original cambió desde que se abrió, no se guarda y se dice.

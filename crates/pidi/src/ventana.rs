@@ -1350,6 +1350,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             let accion = match wp.0 as u16 {
                 _ if (wp.0 >> 16) as u32 != BN_CLICKED || lp.0 == 0 => return LRESULT(0),
                 barra::ABRIR => Accion::Abrir,
+                barra::GUARDAR => Accion::GuardarComo,
                 barra::ANTERIOR => Accion::Anterior,
                 barra::SIGUIENTE => Accion::Siguiente,
                 barra::ALEJAR => Accion::Alejar,

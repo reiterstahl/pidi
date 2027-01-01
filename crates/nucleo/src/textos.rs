@@ -392,6 +392,7 @@ pub fn botones() -> Botones {
     segun(
         Botones {
             abrir: ("Abrir PDF", "Abrir"),
+            guardar: ("Guardar una copia", "Guardar"),
             buscar: ("Buscar en el documento", "Buscar"),
             anterior: "Página anterior",
             siguiente: "Página siguiente",
@@ -407,6 +408,7 @@ pub fn botones() -> Botones {
         },
         Botones {
             abrir: ("Open PDF", "Open"),
+            guardar: ("Save a copy", "Save"),
             buscar: ("Find in document", "Find"),
             anterior: "Previous page",
             siguiente: "Next page",
@@ -425,6 +427,7 @@ pub fn botones() -> Botones {
 
 pub struct Botones {
     pub abrir: (&'static str, &'static str),
+    pub guardar: (&'static str, &'static str),
     pub buscar: (&'static str, &'static str),
     pub anterior: &'static str,
     pub siguiente: &'static str,
