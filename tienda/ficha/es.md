@@ -45,6 +45,7 @@ Código fuente: https://github.com/reiterstahl/pidi
 - Marcadores al lado de la página
 - Copiar con formato
 - Comprueba firmas digitales
+- Guardar una copia donde quieras
 - Imprimir
 - Tema claro y oscuro
 - Sin cuentas, sin anuncios, sin nube
@@ -63,4 +64,6 @@ lector pdf, visor pdf, abrir pdf, leer pdf, firma digital, pdf gratis, pdf rápi
 
 ## Novedades de esta versión
 
-Vacías en el primer envío: Microsoft lo pide así.
+• Guardar como: una copia exacta de cualquier PDF, en la carpeta que elijas, con Ctrl+S o el botón Guardar. Pidi nunca reemplaza un archivo que ya existe.
+• Barra nueva, con iconos. En una ventana angosta quedan solo los iconos, y al dejar el ratón encima te dicen su nombre y su tecla.
+• Al firmar con tarjeta, ves el nombre completo y la carpeta donde va a quedar la copia, y podés cambiarlos.

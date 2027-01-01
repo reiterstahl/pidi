@@ -120,7 +120,7 @@ The installer and the portable version are in [Releases](https://github.com/reit
 | Move around a page larger than the window | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Drag with the hand where there is no text, or with the middle button anywhere |
 | Choose how pages are shown, smooth movement and the opening effect | <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
 | Print | <kbd>P</kbd> or <kbd>Ctrl</kbd>+<kbd>P</kbd> | Right-click |
-| Save a copy in another folder | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Right-click |
+| Save a copy in another folder | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save button |
 | Sign, if you installed it | <kbd>S</kbd> | Sign button |
 | Open another document | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
 | Move through the toolbar | <kbd>Tab</kbd> | |
