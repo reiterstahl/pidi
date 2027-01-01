@@ -18,11 +18,11 @@ A simple PDF reader for Windows with one obsession: showing your page *now*.
 
 Sibling of **[Zas](https://github.com/reiterstahl/zas)**, the image viewer, and **[Mausi](https://github.com/reiterstahl/mausi)**, which keeps the cursor at the same height between monitors.
 
-**[⬇ Download Pidi 1.4.2 for Windows (.exe, 20.7 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Instalar-Pidi-1.4.2.exe)**
+**[⬇ Download Pidi 1.6.0 for Windows (.exe, 20.7 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Instalar-Pidi-1.6.0.exe)**
 
 **[Install from the Microsoft Store](https://apps.microsoft.com/detail/9N5LNBW64Z6X)**
 
-**[pidi.centeran.com](https://pidi.centeran.com/)** · [Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Pidi-portable-1.4.2.zip)
+**[pidi.centeran.com](https://pidi.centeran.com/)** · [Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Pidi-portable-1.6.0.zip)
 
 **English** · [Español](README.es.md)
 
@@ -92,13 +92,13 @@ Scanned documents are images: there is no text to find or copy in them, and Pidi
 
 ## Status
 
-**Version 1.4.2**, for 64-bit Windows 10 or later. It has been tried on a Windows 11 PC, on Windows Server and under Wine.
+**Version 1.6.0**, for 64-bit Windows 10 or later. It has been tried on a Windows 11 PC, on Windows Server and under Wine.
 
 There are three ways to get it:
 
 - **[Microsoft Store](https://apps.microsoft.com/detail/9N5LNBW64Z6X)**: signed by Microsoft, updates itself and already includes [document signing](#signing-documents). New versions may arrive a few days later than here, because Microsoft reviews them.
-- **[Installer](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Instalar-Pidi-1.4.2.exe)**: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it: when the installer finishes, or later with a right-click. A checkbox, off by default, adds [document signing](#signing-documents).
-- **[Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.4.2/Pidi-portable-1.4.2.zip)**: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark. Signing is not included.
+- **[Installer](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Instalar-Pidi-1.6.0.exe)**: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it: when the installer finishes, or later with a right-click. A checkbox, off by default, adds [document signing](#signing-documents).
+- **[Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Pidi-portable-1.6.0.zip)**: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark. Signing is not included.
 
 The installer and the portable version are in [Releases](https://github.com/reiterstahl/pidi/releases). They are not code-signed, so SmartScreen may show a warning: "More info", then "Run anyway".
 
