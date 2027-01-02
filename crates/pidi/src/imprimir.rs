@@ -213,7 +213,7 @@ mod pruebas {
             let ruta = raiz().join(format!("muestras/{nombre}.pdf"));
             t.imprimir(Impresion {
                 edicion: Edicion::de(&ruta.metadata().unwrap()),
-                documento: Apertura { ruta, clave: clave.map(Into::into) },
+                documento: Apertura { clave: clave.map(Into::into), ..ruta.into() },
                 paginas: paginas.clone(),
                 impresora: Box::new(impresora),
             });

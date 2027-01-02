@@ -187,6 +187,11 @@ impl Documento {
         if contenido.len() as u64 != leida.largo() || edicion.is_some_and(|e| e != leida) {
             return Err(Fallo::Cambio);
         }
+        Self::nuevo(ruta, contenido, clave)
+    }
+
+    /// Uno que ya está en la memoria. Quien lo leyó responde por que sea el que se está viendo.
+    pub fn nuevo(ruta: &Path, contenido: Vec<u8>, clave: &str) -> Result<Self, Fallo> {
         let d = Self { ruta: ruta.into(), contenido, clave: Zeroizing::new(clave.into()) };
         a_salvo(|| {
             let pdf = d.pdf().map_err(|e| match Fallo::de(&*e) {

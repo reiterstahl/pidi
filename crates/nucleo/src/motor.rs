@@ -9,6 +9,7 @@ use crate::indice::{self, Marcador, Meta};
 use crate::pdfium::*;
 use crate::texto::{Caja, Destino, Enlace, Letra, Texto, signo};
 use crate::tiempos::{marcar, marcar_en};
+use crate::trabajador::Apertura;
 use crate::vista::{Pieza, Puesto, medida};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -149,6 +150,13 @@ impl Motor {
 
     pub fn abrir(&self, ruta: &Path, clave: Option<&str>) -> Result<Documento, Fallo> {
         self.abrir_archivo(std::fs::File::open(ruta).map_err(de_lectura)?, clave)
+    }
+
+    pub(crate) fn abrir_una(&self, a: &Apertura) -> Result<Documento, Fallo> {
+        match &a.archivo {
+            Some(f) => self.abrir_archivo(f.try_clone().map_err(de_lectura)?, a.clave.as_deref()),
+            None => self.abrir(&a.ruta, a.clave.as_deref()),
+        }
     }
 
     pub fn abrir_archivo(

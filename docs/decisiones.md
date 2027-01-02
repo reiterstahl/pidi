@@ -308,6 +308,40 @@ El agente es un programa del Banco Central que firma archivos. No tiene una mane
 - **La firma de la app es local.** El modo reforzado queda encendido, con una excepción (`disable-library-validation`) para poder cargar PDFium. Con una firma de Apple, esa excepción se quita. Hasta entonces macOS bloquea la primera apertura, y el LEEME del dmg dice qué hacer.
 - **Sirve desde macOS 13, en Apple Silicon y en Intel:** es lo que pide PDFium. `probar-mac` la usa con teclado y ratón en los equipos de GitHub, a partir del mismo dmg que se reparte.
 
+## Android
+
+Un prototipo que lee y firma, en `crates/android` y `android/`. El núcleo es el mismo de siempre, en Rust; las pantallas son de Android, en Kotlin y sin bibliotecas aparte.
+
+- **El único permiso es el de Internet,** y es para una sola consulta: si anularon un certificado (ver abajo). Android lo da sin preguntar. Los documentos se los entrega Android, uno por uno. La app no se incluye en las copias de seguridad del teléfono.
+- **Solo recibe documentos de otra aplicación (`content://`).** Con una ruta, alguien podría pedirle a Pidi que abra un archivo que es solo de Pidi.
+- **De lo que se lee no quedan copias.** Si el documento llega como un chorro, se copia en un archivo que pierde el nombre antes de recibir nada. Así no queda una parte guardada aunque Android cierre a Pidi a la mitad.
+- **Abre a todo el ancho,** no a tamaño legible: en un teléfono es lo que se espera. Al girarlo sigue a todo el ancho, si así estaba.
+- **Desde Android 10.** El paquete para teléfonos es de 64 bits, y las bibliotecas van alineadas a 16 KB.
+- **PDFium corre en el mismo proceso que la app.** Falta separarlo; Android tiene procesos aislados para eso. Desde que la app puede usar Internet importa más: un PDF que lograra tomar el control de PDFium tendría por dónde salir.
+- **La llave con la que se firma es de pruebas.** La definitiva, y el nombre `com.centeran.pidi`, se confirman antes de publicar: después no se pueden cambiar.
+- **Las licencias van en un solo texto,** en «Acerca de Pidi». Lo junta `tools/licencias.py`.
+- `tools/compilar-android.sh` lo arma y `tools/probar-android.sh` lo usa con dedos dentro de un Android. Con `ESCENA=GAUDI` corren solo las escenas que lo digan en el nombre.
+
+### Firmar con GAUDI Móvil
+
+Pidi no firma: pone la seña, le entrega la copia a GAUDI Móvil (`com.bccr.fvacanalmovil`) y comprueba lo que vuelve. Es el mismo recorrido de «Pidi x eSign» con el teléfono, sin el agente en el medio.
+
+- **GAUDI Móvil firma sin dejar nada a la vista.** Por eso la seña se pone antes, y la firma la cubre: si alguien la cambia, la firma deja de valer.
+- **La seña dice lo que la persona escribió, así que se comprueba al volver.** Si el nombre no es el del certificado, Pidi lo corrige y ofrece prepararla otra vez. Si la cédula es otra, no se guarda.
+- **La copia que vuelve tiene que empezar igual a la que salió.** Así se sabe que es esa y que nadie cambió lo de adentro. Al abrir cualquier PDF se comparan primero solo los últimos 4 KB de la copia: leer no espera por esto.
+- **Se entrega solo a GAUDI Móvil, para leer y una vez.** Pidi no aparece en la lista de «Compartir» con esa copia: la elige por su nombre de paquete. El `ContentProvider` está cerrado y no tiene más que esa copia y la firmada.
+- **GAUDI Móvil no avisa que terminó,** pero deja lo firmado en `Documents/GAUDIMovil Documentos Firmados`. La persona le permite esa carpeta a Pidi una sola vez, y al volver la copia se abre sola, aunque haya tocado «Finalizar».
+- **De esa carpeta se mira lo mínimo.** Solo para leer, solo mientras se espera una copia, y solo lo que apareció después de entregarla y pesa más. Lo encontrado pasa por la misma revisión que lo compartido. Si la persona elige otra carpeta, Pidi no se queda con el permiso. Quien no quiera darlo puede compartir la copia desde GAUDI, como antes.
+- **Primero se comprueba todo sin salir,** con la raíz nacional que trae el motor de eSign y lo que haya en el documento. Las autoridades intermedias de Costa Rica también van en Pidi (`complementos/firma-movil/certificados`), porque muchos documentos no las traen. No hacen confiable a nadie.
+- **Las reglas son las de Windows.** Qué cambió después de firmar lo decide el núcleo (`dictaminar`), y una tabla de pruebas usa los mismos documentos. Para lo que vuelve de GAUDI se exige más: que sea la copia que se le dio y que la firme la persona de la seña.
+- **Verde es que se comprobó todo,** también que el certificado no estaba anulado. Si eso es lo único que falta, la franja dice quién firmó y qué falta saber, sin color. Eso se le pregunta al emisor, como en Windows, y solo si la firma ya llegó a la raíz nacional: un PDF cualquiera no puede avisarle a su autor que lo abrieron. Mientras contesta se puede leer y firmar.
+- **Una firma de otro país se muestra como «Dice estar firmado por…».** Rojo es solo para un documento que cambió, o un certificado anulado.
+- **La firma va en una biblioteca aparte,** `libpidi_firma_movil.so`, que se carga al firmar o al comprobar. Pesa más que el lector, y así abrir un documento cuesta lo mismo que antes.
+- **La seña que se arrastra la dibuja Android** (`PdfRenderer`) y no PDFium, que atiende una cosa por vez. Es el mismo PDF que después se estampa.
+- **Quedan copias, por un tiempo.** El original y la que se le dio a GAUDI, hasta que vuelve o un día; la firmada, una semana, por si no se guardó. Están en el lugar privado de Pidi, fuera de las copias de seguridad.
+- **Con contraseña no se firma,** ni lo que ya trae una firma: la seña cambiaría un documento firmado.
+- `tests/con_gaudi.rs` hace la vuelta entera con una autoridad de mentira. Esas copias son las de `androidTest/assets/gaudi`. La raíz de mentira solo se acepta con `--features pruebas`, y `compilar-android.sh` revisa que lo que se entrega no la tenga.
+
 ## Las versiones se compilan en GitHub
 
 Hasta la 1.2.0, lo que se publicaba se compilaba en la computadora de desarrollo. Desde la siguiente lo hace el flujo `publicar.yml`, en equipos de GitHub, a partir de una etiqueta en `main`. Lo pide SignPath para firmar, y además cualquiera puede ver de qué código salió cada archivo.

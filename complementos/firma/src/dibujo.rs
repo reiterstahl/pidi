@@ -100,6 +100,11 @@ impl Aviso {
         })
     }
 
+    /// Una hoja del tamaño del aviso, con el aviso y nada detrás: para quien lo dibuja con otra cosa.
+    pub fn suelto(&self, diseno: usize) -> R<Vec<u8>> {
+        pagina_suelta(&disenos::cual(diseno), &self.0, true)
+    }
+
     /// Como se va a ver sobre la página, con lo que mide en puntos.
     pub fn dibujar(&self, pdfium: &Path, diseno: usize) -> R<((f32, f32), Dibujo)> {
         let (ancho, alto) = FORMATO.medidas();

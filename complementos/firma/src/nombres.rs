@@ -9,11 +9,12 @@ use lopdf::Object;
 /// Ningún certificado se acerca a esto.
 const CERTIFICADO_MAXIMO: usize = 1 << 20;
 
-/// De quién es un certificado, si es de firma y no de los que solo identifican.
-fn quien(der: &[u8]) -> Option<Persona> {
+/// De quién es un certificado y quién lo emitió, si es de firma y no de los que solo identifican.
+fn quien(der: &[u8]) -> Option<(Persona, String)> {
     let c = Cert::leer(der).ok()?;
     let firma = c.usos().is_some_and(|u| u.non_repudiation());
-    Persona::del_certificado(&c).ok().filter(|_| firma)
+    let p = Persona::del_certificado(&c).ok().filter(|_| firma)?;
+    Some((p, c.emisor().unwrap_or_default()))
 }
 
 fn mismo_numero(a: &Persona, b: &Persona) -> bool {
@@ -24,16 +25,25 @@ fn mismo_numero(a: &Persona, b: &Persona) -> bool {
     a.tipo == b.tipo && digitos(a) == digitos(b)
 }
 
+/// De quiénes son los certificados de firma que trae un PDF, y quién emitió cada uno.
+pub fn firmantes(contenido: &[u8]) -> Vec<(Persona, String)> {
+    let leer = || {
+        let pdf = Pdf::abrir(contenido.to_vec()).ok()?;
+        let dss = pdf.resolver(pdf.doc.catalog().ok()?.get(b"DSS").ok()?).ok()?.as_dict().ok()?;
+        let lista = pdf.resolver(dss.get(b"Certs").ok()?).ok()?.as_array().ok()?;
+        let uno = |o: &Object| {
+            let flujo = pdf.resolver(o).ok()?.as_stream().ok()?;
+            quien(&flujo.get_plain_content_with_limit(CERTIFICADO_MAXIMO).ok()?)
+        };
+        Some(lista.iter().filter_map(uno).collect())
+    };
+    leer().unwrap_or_default()
+}
+
 /// El nombre oficial de esa persona, según los certificados que trae un PDF firmado.
 pub fn en_el_pdf(contenido: &[u8], p: &Persona) -> Option<String> {
-    let pdf = Pdf::abrir(contenido.to_vec()).ok()?;
-    let dss = pdf.resolver(pdf.doc.catalog().ok()?.get(b"DSS").ok()?).ok()?.as_dict().ok()?;
-    let lista = pdf.resolver(dss.get(b"Certs").ok()?).ok()?.as_array().ok()?;
-    let leer = |o: &Object| {
-        let flujo = pdf.resolver(o).ok()?.as_stream().ok()?;
-        quien(&flujo.get_plain_content_with_limit(CERTIFICADO_MAXIMO).ok()?)
-    };
-    lista.iter().filter_map(leer).find(|q| mismo_numero(q, p)).map(|q| q.nombre)
+    let suyo = |(q, _): &(Persona, String)| mismo_numero(q, p);
+    firmantes(contenido).into_iter().find(suyo).map(|(q, _)| q.nombre)
 }
 
 /// El nombre que corresponde a una identificación, entre los que se conocen.
@@ -56,7 +66,9 @@ pub fn en_windows() -> Vec<Persona> {
         // SAFETY: Windows devuelve un certificado válido hasta que se pide el siguiente.
         while let Some(cert) = c.as_ref() {
             let der = std::slice::from_raw_parts(cert.pbCertEncoded, cert.cbCertEncoded as usize);
-            if let Some(p) = quien(der).filter(|p| !personas.iter().any(|q| mismo_numero(p, q))) {
+            if let Some((p, _)) =
+                quien(der).filter(|(p, _)| !personas.iter().any(|q| mismo_numero(p, q)))
+            {
                 personas.push(p);
             }
             c = CertEnumCertificatesInStore(almacen, Some(c));

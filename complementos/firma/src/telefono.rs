@@ -91,6 +91,62 @@ pub fn admite(d: &Documento) -> Result<(), Fallo> {
     })
 }
 
+/// Lo que mide cada página, en puntos, como se la ve.
+pub fn medidas(d: &Documento) -> Result<Vec<(f64, f64)>, Fallo> {
+    let medir = || -> R<_> {
+        let pdf = d.pdf()?;
+        let cuantas = pdf.doc.page_iter().count();
+        (0..cuantas).map(|n| Ok(Pagina::leer(&pdf, n)?.medidas())).collect()
+    };
+    a_salvo(|| medir().map_err(|e| Fallo::de(&*e)))
+}
+
+/// Lo que se le entrega a GAUDI: el documento con el aviso ya dibujado.
+pub fn armar(d: &Documento, persona: &Persona, diseno: &Diseno, s: Sitio) -> R<Vec<u8>> {
+    let pdf = Pdf::abrir(d.contenido.clone())?;
+    let medidas = Pagina::leer(&pdf, s.pagina)?.medidas();
+    let recuadro =
+        Recuadro::ubicar(diseno.formato, s.x.into(), s.y.into(), s.escala.into(), medidas);
+    let pedido = Pedido {
+        pagina: s.pagina,
+        recuadro,
+        diseno,
+        persona,
+        // GAUDI toca las etiquetas de accesibilidad después de firmar, y Acrobat lo toma como un
+        // cambio en el documento.
+        sin_etiquetas: pdf.doc.catalog()?.has(b"StructTreeRoot"),
+        instante: ahora(),
+    };
+    gaudi::preparar(&d.contenido, &pedido)
+}
+
+/// Comprueba lo que devolvió GAUDI. Contesta quién firmó, con el nombre que dice su certificado, y a qué
+/// hora; o `None` si todavía no está firmado.
+pub fn comprobar(
+    preparado: &[u8],
+    contenido: &[u8],
+    persona: &Persona,
+) -> Result<Option<(Persona, u64)>, Fallo> {
+    a_salvo(|| {
+        let oficial = || {
+            let nombre = nombres::en_el_pdf(contenido, persona)?;
+            Some(Persona { nombre, ..persona.clone() })
+        };
+        let raices = mundo::raices().map_err(|e| Fallo::de(&*e))?;
+        match gaudi::verificar(preparado, contenido, persona, &raices) {
+            Ok(Respuesta::Pendiente(_)) => Ok(None),
+            Ok(Respuesta::Firmada(f)) => {
+                Ok(Some((oficial().unwrap_or_else(|| persona.clone()), f.hora)))
+            }
+            Err(e) => Err(match (Fallo::de_gaudi(&*e), oficial()) {
+                // Firmó quien tenía que firmar, pero se llama de otra manera.
+                (Fallo::OtraPersona, Some(p)) => Fallo::OtroNombre(p.nombre),
+                (f, _) => f,
+            }),
+        }
+    })
+}
+
 /// Una copia que espera la aprobación.
 pub struct Solicitud {
     preparado: Vec<u8>,
@@ -108,21 +164,7 @@ pub fn preparar(
 ) -> Result<Solicitud, Fallo> {
     se_puede_guardar(destino)?;
     let preparar = || -> R<Solicitud> {
-        let pdf = Pdf::abrir(d.contenido.clone())?;
-        let medidas = Pagina::leer(&pdf, s.pagina)?.medidas();
-        let recuadro =
-            Recuadro::ubicar(diseno.formato, s.x.into(), s.y.into(), s.escala.into(), medidas);
-        let pedido = Pedido {
-            pagina: s.pagina,
-            recuadro,
-            diseno,
-            persona,
-            // GAUDI toca las etiquetas de accesibilidad después de firmar, y Acrobat lo toma como un
-            // cambio en el documento.
-            sin_etiquetas: pdf.doc.catalog()?.has(b"StructTreeRoot"),
-            instante: ahora(),
-        };
-        let preparado = gaudi::preparar(&d.contenido, &pedido)?;
+        let preparado = armar(d, persona, diseno, s)?;
         let nombre = |id: &str| format!("para-gaudi-{id}.pdf");
         let copia = Copia::crear(&mundo::carpeta_gaudi(), &preparado, Some(&d.ruta), nombre)?;
         Ok(Solicitud { preparado, copia, persona: persona.clone() })
@@ -185,29 +227,14 @@ impl Solicitud {
     }
 
     fn comprobar(&self, contenido: &[u8], destino: &Path) -> Result<Option<Persona>, Fallo> {
-        a_salvo(|| {
-            let oficial = || {
-                let nombre = nombres::en_el_pdf(contenido, &self.persona)?;
-                Some(Persona { nombre, ..self.persona.clone() })
-            };
-            let raices = mundo::raices().map_err(|e| Fallo::de(&*e))?;
-            match gaudi::verificar(&self.preparado, contenido, &self.persona, &raices) {
-                Ok(Respuesta::Pendiente(_)) => return Ok(None),
-                Ok(Respuesta::Firmada(_)) => {}
-                Err(e) => {
-                    return Err(match (Fallo::de_gaudi(&*e), oficial()) {
-                        // Firmó quien tenía que firmar, pero se llama de otra manera.
-                        (Fallo::OtraPersona, Some(p)) => Fallo::OtroNombre(p.nombre),
-                        (f, _) => f,
-                    });
-                }
-            }
-            self.copia.publicar(contenido, destino).map_err(|e| match Fallo::de(&*e) {
-                Fallo::YaExiste => Fallo::YaExiste,
-                _ => Fallo::NoSeGuarda,
-            })?;
-            Ok(Some(oficial().unwrap_or_else(|| self.persona.clone())))
-        })
+        let Some((firmo, _)) = comprobar(&self.preparado, contenido, &self.persona)? else {
+            return Ok(None);
+        };
+        self.copia.publicar(contenido, destino).map_err(|e| match Fallo::de(&*e) {
+            Fallo::YaExiste => Fallo::YaExiste,
+            _ => Fallo::NoSeGuarda,
+        })?;
+        Ok(Some(firmo))
     }
 
     /// Ya no hace falta: la firmada está guardada.

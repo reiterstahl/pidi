@@ -146,6 +146,8 @@ def estado_de(quien, malo=False):
 
 def aprobar(contenido, quien, cambiar=False):
     """Lo que hace GAUDI: una firma invisible con su sello, los datos para comprobarla y un sello del documento."""
+    vez = contenido.count(b"/ETSI.CAdES.detached") + 1
+
     def editar(antes, cambio):
         e, salida = IncrementalPdfFileWriter(BytesIO(antes)), BytesIO()
         cambio(e, salida)
@@ -161,7 +163,7 @@ def aprobar(contenido, quien, cambiar=False):
         for a in (emisora, politica):
             cadena.register(ax509.Certificate.load(a.der))
         firmante = signers.SimpleSigner(ax509.Certificate.load(quien.der), keys.PrivateKeyInfo.load(quien.clave_der()), cadena)
-        signers.PdfSigner(signers.PdfSignatureMetadata(field_name="Firma1", subfilter=SigSeedSubFilter.PADES, md_algorithm="sha256"),
+        signers.PdfSigner(signers.PdfSignatureMetadata(field_name=f"Firma{vez}", subfilter=SigSeedSubFilter.PADES, md_algorithm="sha256"),
                           signer=firmante, timestamper=sellador).sign_pdf(e, output=salida)
 
     def con_datos(e, salida):
@@ -173,7 +175,7 @@ def aprobar(contenido, quien, cambiar=False):
         e.write(salida)
 
     firmado = editar(editar(contenido, firmar), con_datos)
-    return editar(firmado, lambda e, salida: PdfTimeStamper(sellador, field_name="Sello1").timestamp_pdf(e, "sha256", output=salida))
+    return editar(firmado, lambda e, salida: PdfTimeStamper(sellador, field_name=f"Sello{vez}").timestamp_pdf(e, "sha256", output=salida))
 
 
 def agente():

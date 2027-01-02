@@ -1,7 +1,7 @@
 # Los complementos de Pidi. Van aparte del programa principal, con sus propias bibliotecas: compilar Pidi no los toca.
 [workspace]
 resolver = "2"
-members = ["firma", "tarjeta-falsa"]
+members = ["firma", "firma-movil", "tarjeta-falsa"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,18 @@
+# Entorno para compilar Pidi para Android. Aparte del otro: el SDK y el NDK pesan varios GB.
+FROM rust:1-trixie
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-21-jdk-headless unzip \
+    && rm -rf /var/lib/apt/lists/*
+RUN rustup target add aarch64-linux-android x86_64-linux-android && rustup component add clippy rustfmt
+ENV ANDROID_HOME=/opt/android
+RUN mkdir -p $ANDROID_HOME/cmdline-tools && cd /tmp \
+    && curl -sfL -o h.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \
+    && unzip -q h.zip && mv cmdline-tools $ANDROID_HOME/cmdline-tools/latest && rm h.zip
+RUN yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null \
+    && $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" >/dev/null \
+    && ln -s $ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin /opt/ndk
+# Android 10 es lo más viejo que se admite: API 29.
+ENV CARGO_HOME=/cache/cargo CARGO_TARGET_DIR=/src/target GRADLE_USER_HOME=/cache/gradle ANDROID_USER_HOME=/cache/android \
+    CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/opt/ndk/aarch64-linux-android29-clang \
+    CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/opt/ndk/x86_64-linux-android29-clang
+RUN mkdir -p /cache && chmod 777 /cache
+WORKDIR /src

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo para las pruebas: ellas hacen de GAUDI Móvil. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="com.centeran.pidi.test" />
+    </queries>
+</manifest>
