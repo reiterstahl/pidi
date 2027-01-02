@@ -41,9 +41,12 @@ firmar() {
   xdotool type 123456; tecla Return; foto firmar-avance 0.4; firmado 'contrato ñandú №1-firmado'; sin_pin firmado
   franja firmado "$VERDE"; foto firmar-listo 1
   cmp -s /tmp/original.pdf '/tmp/docs/contrato ñandú №1.pdf' || falla 'cambió el original'
-  # Otra firma, sobre la copia.
-  tecla f; espera_aviso; raton 1180 800; tecla Return; espera_pin otra; xdotool type 123456; tecla Return
-  firmado 'contrato ñandú №1-firmado-2'; franja 'dos veces' "$VERDE"; foto firmar-dos 1
+  # Otra firma, sobre la copia, y guardada en otra carpeta.
+  mkdir -p '/tmp/mis firmados'; tecla f; espera_aviso; raton 1180 800; tecla Return; espera_pin otra; tecla Tab; tecla Return; sleep 1.5; foto firmar-guardar-en
+  tecla ctrl+a; xdotool type --delay 20 'Z:\tmp\mis firmados\dos firmas.pdf'; tecla Return; sleep 1; foto firmar-otra-carpeta
+  # El cursor vuelve solo al PIN.
+  xdotool type 123456; tecla Return; firmado 'dos firmas'; franja 'dos veces' "$VERDE"; foto firmar-dos 1
+  cp '/tmp/mis firmados/dos firmas.pdf' /salida/firmados/; ls /tmp/docs | grep firmado-2 && falla 'la guardó donde no era'
   cp /tmp/docs/*-firmado*.pdf /salida/firmados/
   ls /tmp/docs /tmp/casa/.wine/drive_c/users/*/Temp 2>/dev/null; cierra
   sleep 1; pgrep -fa pidi-firma && falla 'el complemento quedó abierto'; true
@@ -182,7 +185,7 @@ firmar_franja() {
   # Los doce, con los datos de quien firma. Elegir uno no cierra el panel, y se recuerda.
   abre_disenos; foto franja-disenos 1; aprieta 1190 330; foto franja-mandelbrot 1; [ "$(recordado Diseno)" = mandelbrot ] || falla "recordó «$(recordado Diseno)»"
   # Con el teclado: se abre con la barra espaciadora, las flechas cambian y Escape cierra solo el panel.
-  raton 700 600; tecla Escape; foto franja-cerrado; for _ in $(seq 10); do tecla Tab; done; foto franja-foco 0
+  raton 700 600; tecla Escape; foto franja-cerrado; for _ in $(seq 11); do tecla Tab; done; foto franja-foco 0
   tecla space; tecla Right; foto franja-flecha 1; [ "$(recordado Diseno)" = julia ] || falla "con la flecha recordó «$(recordado Diseno)»"
   tecla Escape; tecla shift+Tab; tecla Escape; sleep 0.5; foto franja-termina
   # Se firma con el que se eligió, y la próxima vez empieza con ese.
@@ -248,7 +251,7 @@ mia_ingles() {
   wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
   wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 144 /f >/dev/null 2>&1; wineserver -w
   documento muestras/factura.pdf mine en; tecla s; espera_aviso; raton 700 700
-  for _ in $(seq 10); do tecla Tab; done; tecla space; tecla shift+Tab; foto mia_ingles-panel 1
+  for _ in $(seq 11); do tecla Tab; done; tecla space; tecla shift+Tab; foto mia_ingles-panel 1
   for _ in $(seq 14); do tecla Tab; done; foto mia_ingles-foco 0; tecla space; espera_mia ingles; foto mia_ingles-vacia
   tecla Tab Tab Tab; tecla space; foto mia_ingles-escrita 1.5; tecla Tab; tecla ctrl+a; xdotool type --delay 20 'Andrea M.'; foto mia_ingles-corta 1.5
   tecla Return; sin_mia ingles; foto mia_ingles-elegida 1.5; [ "$(recordado Diseno)" = mifirma ] || falla 'no la guardó con el teclado'; cierra

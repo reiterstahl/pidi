@@ -18,9 +18,11 @@ Un lector de PDF sencillo para Windows, con una sola obsesión: que la página a
 
 Hermano de **[Zas](https://github.com/reiterstahl/zas)**, el visor de imágenes, y **[Mausi](https://github.com/reiterstahl/mausi)**, que mantiene el cursor a la misma altura entre monitores.
 
-**[⬇ Descargar Pidi 1.4.1 para Windows (.exe, 6,2 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Instalar-Pidi-1.4.1.exe)**
+**[⬇ Descargar Pidi 1.6.0 para Windows (.exe, 20,7 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Instalar-Pidi-1.6.0.exe)**
 
-**[pidi.centeran.com](https://pidi.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Pidi-portable-1.4.1.zip)
+**[Instalar desde la Microsoft Store](https://apps.microsoft.com/detail/9N5LNBW64Z6X)**
+
+**[pidi.centeran.com](https://pidi.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Pidi-portable-1.6.0.zip)
 
 [English](README.md) · **Español**
 
@@ -58,7 +60,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 
 **Si no ayuda a leer la página, queda afuera.**
 
-- Abrir, leer, buscar, copiar, ampliar, imprimir, cerrar. Nada más.
+- Abrir, leer, buscar, copiar, ampliar, imprimir, guardar una copia, cerrar. Nada más.
 - Sin edición, sin cuentas, sin nube. [Firmar](#firmar-documentos) es un complemento aparte: si no lo instalás, Pidi ni lo menciona.
 - Tus documentos no salen de tu computadora. Pidi solo se conecta para [confirmar una firma digital](#firmas-digitales) o, si instalás el complemento, para [firmar](#firmar-documentos). Tampoco busca versiones nuevas por su cuenta: el último renglón del menú abre una página que te lo dice, y tu versión no sale del navegador.
 - Nada puede demorar la primera página. Ni siquiera nuestro propio logo.
@@ -76,6 +78,7 @@ Ryzen 9 9900X, 3840×2160 a 240 Hz, Windows 11, 27 de diciembre de 2026. Mediana
 - **Seguir enlaces** con un clic, también las direcciones web que solo están escritas en el texto. La esquina de la ventana dice a dónde lleva cada uno.
 - **Seleccionar y copiar** con el ratón, incluso de una página a otra. Un doble clic elige la palabra; tres, el renglón. Al pegar en Word o en un correo se conservan la letra, el tamaño, las negritas, los colores y los enlaces.
 - **Imprimir** con <kbd>P</kbd>, con el diálogo de Windows. Mientras sale, podés seguir leyendo.
+- **Guardar como** con <kbd>Ctrl</kbd>+<kbd>S</kbd>: una copia exacta, con sus firmas y su contraseña, en la carpeta que elijas. El original no se toca, y Pidi nunca reemplaza un archivo que ya existe.
 - **Documentos largos:** salta a cualquier página. El archivo se lee por partes, sin cargarlo entero.
 - **Cualquier página:** tamaños distintos en un mismo documento, páginas giradas y formularios llenos.
 - **Firmas digitales:** si el documento está firmado, una franja dice quién firmó y si cambió algo desde entonces, y un clic abre el certificado. [Qué significa cada color](#firmas-digitales).
@@ -89,14 +92,15 @@ Los documentos escaneados son imágenes: ahí no hay texto para buscar ni copiar
 
 ## Estado
 
-**Versión 1.4.1**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
+**Versión 1.6.0**, para Windows 10 o posterior de 64 bits. Se ha probado en una PC con Windows 11, en Windows Server y en Wine.
 
-En [Releases](https://github.com/reiterstahl/pidi/releases) hay dos descargas:
+Hay tres maneras de tenerlo:
 
-- **[Instalador](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Instalar-Pidi-1.4.1.exe)**: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que vos lo elijas: al terminar de instalar, o después con clic derecho. Una casilla, sin marcar, agrega la [firma de documentos](#firmar-documentos).
-- **[Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Pidi-portable-1.4.1.zip)**: descomprimí la carpeta completa y soltá un PDF sobre `pidi.exe`. Trae también el medidor. No incluye la firma.
+- **[Microsoft Store](https://apps.microsoft.com/detail/9N5LNBW64Z6X)**: va firmado por Microsoft, se actualiza solo y ya incluye la [firma de documentos](#firmar-documentos). Las versiones nuevas pueden llegar unos días después que acá, porque Microsoft las revisa.
+- **[Instalador](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Instalar-Pidi-1.6.0.exe)**: solo para tu usuario, sin permisos de administrador. Pidi aparece en «Abrir con», y tu lector predeterminado no cambia hasta que vos lo elijas: al terminar de instalar, o después con clic derecho. Una casilla, sin marcar, agrega la [firma de documentos](#firmar-documentos).
+- **[Versión portable](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Pidi-portable-1.6.0.zip)**: descomprimí la carpeta completa y soltá un PDF sobre `pidi.exe`. Trae también el medidor. No incluye la firma.
 
-El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia: «Más información» y luego «Ejecutar de todas formas».
+El instalador y la versión portable están en [Releases](https://github.com/reiterstahl/pidi/releases). No tienen firma digital, así que SmartScreen puede mostrar una advertencia: «Más información» y luego «Ejecutar de todas formas».
 
 ## Controles
 
@@ -116,6 +120,7 @@ El instalador no tiene firma digital, así que SmartScreen puede mostrar una adv
 | Moverse por una página más grande que la ventana | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Arrastrar con la mano donde no hay texto, o con el botón del medio en cualquier lado |
 | Elegir cómo se ven las hojas, el movimiento suave y el efecto de apertura | <kbd>Mayús</kbd>+<kbd>F10</kbd> | Clic derecho |
 | Imprimir | <kbd>P</kbd> o <kbd>Ctrl</kbd>+<kbd>P</kbd> | Clic derecho |
+| Guardar una copia en otra carpeta | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Botón Guardar |
 | Firmar, si lo instalaste | <kbd>F</kbd> | Botón Firmar |
 | Abrir otro documento | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Soltarlo sobre la ventana |
 | Recorrer la barra | <kbd>Tab</kbd> | |
@@ -144,7 +149,7 @@ Un documento sin firma no muestra nada. Si trae una, Pidi la comprueba después 
 
 ## Firmar documentos
 
-Es un complemento optativo, para quien tiene la firma digital de Costa Rica. Se elige al instalar; para agregarlo o quitarlo después, abrí el instalador otra vez. No hace falta instalar nada más de Pidi ni de [eSign](https://github.com/reiterstahl/esign): el motor de eSign ya viene adentro.
+Es un complemento optativo, para quien tiene la firma digital de Costa Rica. Se elige al instalar; para agregarlo o quitarlo después, abrí el instalador otra vez. En la versión de la Microsoft Store se prende y se apaga desde el menú. No hace falta instalar nada más de Pidi ni de [eSign](https://github.com/reiterstahl/esign): el motor de eSign ya viene adentro.
 
 1. Apretá **Firmar** en la barra.
 2. Elegí **tarjeta** o **teléfono**, el diseño del aviso (hay doce, o el tuyo), y arrastralo a su lugar.

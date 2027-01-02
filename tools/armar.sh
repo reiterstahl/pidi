@@ -8,7 +8,8 @@ cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 rm -f dist/Instalar-Pidi-*.exe # solo queda la versión actual
 instalador() {
-  touch -d "@$SOURCE_DATE_EPOCH" dist/firma/*
+  # NSIS guarda la hora de lo que mete: sin esto, el mismo commit da instaladores distintos.
+  touch -d "@$SOURCE_DATE_EPOCH" dist/firma/* arte/instalador.bmp
   tools/en-docker.sh makensis -V2 -WX -DVERSION="$version" "$@" instalador/pidi.nsi
 }
 if (($#)); then
@@ -22,4 +23,7 @@ else
   instalador -DSACAR_DESINSTALADOR=/src/dist/por-firmar/Desinstalar.exe
   cp "dist/Pidi-$version"/{pidi,medidor}.exe dist/firma/pidi-firma.exe dist/por-firmar/
 fi
+revisar=("dist/Pidi-$version"/{pidi,medidor}.exe "dist/Pidi-$version/pdfium.dll" dist/firma/pidi-firma.exe dist/Instalar-Pidi-"$version".exe)
+[[ ! -s dist/por-firmar/Desinstalar.exe ]] || revisar+=(dist/por-firmar/Desinstalar.exe)
+tools/en-docker.sh python3 tools/identidad.py "$version" "${revisar[@]}"
 ls -l dist/*.exe dist/*.zip

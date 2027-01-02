@@ -45,7 +45,7 @@ const WM_EVENTO: u32 = WM_APP;
 /// Medidas a 96 ppp.
 const ANCHO: i32 = 420;
 /// Lo que va debajo del encabezado.
-const ALTO: i32 = 306;
+const ALTO: i32 = 318;
 /// Cuando alcanza con el número.
 const ALTO_CORTO: i32 = 240;
 
@@ -68,6 +68,8 @@ const NUMERO: u16 = 16;
 /// Uno por cada tipo de documento, seguidos.
 const TIPO: u16 = 17;
 const TIPO_ULTIMO: u16 = TIPO + TIPOS.len() as u16 - 1;
+const CARPETA: u16 = TIPO_ULTIMO + 1;
+const ULTIMO: u16 = CARPETA;
 
 /// Cada cuánto se mira si GAUDI ya dejó la copia firmada.
 const CADA: u32 = 1500;
@@ -76,6 +78,8 @@ const RELOJ: usize = 1;
 // Estilos de STATIC: el paquete `windows` los tiene en un módulo enorme que no hace falta.
 const SS_NOPREFIX: i32 = 0x80;
 const SS_ENDELLIPSIS: i32 = 0x4000;
+/// Acorta una ruta por el medio, para que siempre se lea la última carpeta.
+const SS_PATHELLIPSIS: i32 = 0x8000;
 /// Ningún PIN es más largo.
 const PIN_MAXIMO: usize = 64;
 
@@ -777,6 +781,8 @@ impl Estado {
     fn mostrar_destino(&self) {
         let nombre = self.destino.file_name().unwrap_or_default().to_string_lossy();
         escribir(self.control(DESTINO), &textos::se_guarda(&nombre));
+        let carpeta = self.destino.parent().unwrap_or(Path::new(""));
+        escribir(self.control(CARPETA), &textos::en_la_carpeta(&carpeta.to_string_lossy()));
     }
 
     /// Mientras se firma no se puede hacer otra cosa.
@@ -962,6 +968,7 @@ fn crear(pidi: HWND) -> windows::core::Result<HWND> {
             (PASO, w!("STATIC"), "", SS_NOPREFIX),
             (DICHO, w!("STATIC"), "", SS_NOPREFIX),
             (DESTINO, w!("STATIC"), "", SS_NOPREFIX | SS_ENDELLIPSIS),
+            (CARPETA, w!("STATIC"), "", SS_NOPREFIX | SS_PATHELLIPSIS),
             (CAMBIAR, w!("BUTTON"), textos::cambiar(), BS_OWNERDRAW),
             (ELEGIR, w!("BUTTON"), textos::elegir_copia(), BS_OWNERDRAW),
             (CANCELAR, w!("BUTTON"), textos::cancelar(), BS_OWNERDRAW),
@@ -986,10 +993,11 @@ fn lugares(ppp: u32) -> Vec<(u16, RECT)> {
         (ROTULO, 20, 78, 380, 20),
         (PIN, 30, 108, 360, 19),
         (DICHO, 20, 144, 380, 58),
-        (DESTINO, 20, 211, 290, 20),
-        (CAMBIAR, 318, 206, 82, 29),
-        (CANCELAR, 184, 254, 104, 34),
-        (FIRMAR, 296, 254, 104, 34),
+        (DESTINO, 20, 204, 380, 20),
+        (CARPETA, 20, 230, 260, 20),
+        (CAMBIAR, 288, 226, 112, 29),
+        (CANCELAR, 184, 266, 104, 34),
+        (FIRMAR, 296, 266, 104, 34),
     ];
     let numero = [
         (PIDE_NUMERO, 20, 18, 380, 20),
@@ -1010,8 +1018,8 @@ fn lugares(ppp: u32) -> Vec<(u16, RECT)> {
         (PIDE_NOMBRE, 20, 132, 380, 20),
         (NOMBRE, 30, 162, 360, 19),
         (DICHO, 20, 200, 380, 40),
-        (CANCELAR, 184, 254, 104, 34),
-        (FIRMAR, 296, 254, 104, 34),
+        (CANCELAR, 184, 266, 104, 34),
+        (FIRMAR, 296, 266, 104, 34),
     ];
     let telefono = [
         (QUIEN, 20, 18, 276, 24),
@@ -1019,11 +1027,12 @@ fn lugares(ppp: u32) -> Vec<(u16, RECT)> {
         (MIS_DATOS, 304, 22, 96, 29),
         (PASO, 20, 84, 380, 24),
         (DICHO, 20, 113, 380, 82),
-        (DESTINO, 20, 211, 290, 20),
-        (CAMBIAR, 318, 206, 82, 29),
-        (ELEGIR, 20, 254, 128, 34),
-        (CANCELAR, 176, 254, 104, 34),
-        (FIRMAR, 288, 254, 112, 34),
+        (DESTINO, 20, 204, 380, 20),
+        (CARPETA, 20, 230, 260, 20),
+        (CAMBIAR, 288, 226, 112, 29),
+        (ELEGIR, 20, 266, 128, 34),
+        (CANCELAR, 176, 266, 104, 34),
+        (FIRMAR, 288, 266, 112, 34),
     ];
     let cuales: &[(u16, i32, i32, i32, i32)] = match MODO.get() {
         Modo::Pin => &pin,
@@ -1049,7 +1058,7 @@ fn poner_modo(hwnd: HWND, modo: Modo) {
     };
     escribir(control(hwnd, FIRMAR), aceptar);
     let van: Vec<u16> = lugares(96).into_iter().map(|l| l.0).collect();
-    for id in FIRMAR..=TIPO_ULTIMO {
+    for id in FIRMAR..=ULTIMO {
         let como = if van.contains(&id) { SW_SHOWNA } else { SW_HIDE };
         unsafe { _ = ShowWindow(control(hwnd, id), como) };
     }
@@ -1250,7 +1259,9 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             let id = unsafe { GetDlgCtrlID(HWND(lp.0 as _)) } as u16;
             let color = match id {
                 DICHO if MAL.get() => Tono::Rojo.colores().icono,
-                CEDULA | ROTULO | DICHO | DESTINO | PIDE_NOMBRE | PIDE_NUMERO => t.apagado,
+                CEDULA | ROTULO | DICHO | DESTINO | CARPETA | PIDE_NOMBRE | PIDE_NUMERO => {
+                    t.apagado
+                }
                 _ => t.texto,
             };
             unsafe {

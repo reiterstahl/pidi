@@ -18,9 +18,11 @@ A simple PDF reader for Windows with one obsession: showing your page *now*.
 
 Sibling of **[Zas](https://github.com/reiterstahl/zas)**, the image viewer, and **[Mausi](https://github.com/reiterstahl/mausi)**, which keeps the cursor at the same height between monitors.
 
-**[⬇ Download Pidi 1.4.1 for Windows (.exe, 6.2 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Instalar-Pidi-1.4.1.exe)**
+**[⬇ Download Pidi 1.6.0 for Windows (.exe, 20.7 MB)](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Instalar-Pidi-1.6.0.exe)**
 
-**[pidi.centeran.com](https://pidi.centeran.com/)** · [Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Pidi-portable-1.4.1.zip)
+**[Install from the Microsoft Store](https://apps.microsoft.com/detail/9N5LNBW64Z6X)**
+
+**[pidi.centeran.com](https://pidi.centeran.com/)** · [Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Pidi-portable-1.6.0.zip)
 
 **English** · [Español](README.es.md)
 
@@ -58,7 +60,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 
 **If it doesn't help you read the page, it stays out.**
 
-- Open, read, find, copy, zoom, print, close. That's all.
+- Open, read, find, copy, zoom, print, save a copy, close. That's all.
 - No editing, no accounts, no cloud. [Signing](#signing-documents) is a separate add-on: if you don't install it, Pidi never brings it up.
 - Your documents never leave your computer. Pidi only goes online to [confirm a digital signature](#digital-signatures) or, if you install the add-on, to [sign](#signing-documents). It doesn't look for new versions on its own either: the last line of the menu opens a page that tells you, and your version stays in the browser.
 - Nothing may delay the first page. Not even our own logo.
@@ -76,6 +78,7 @@ Ryzen 9 9900X, 3840×2160 at 240 Hz, Windows 11, December 27, 2026. Median of 15
 - **Follow links** with a click, also web addresses that are only written in the text. The corner of the window says where each one goes.
 - **Select and copy** with the mouse, even from one page to the next. Double-click picks a word; triple-click, a line. Pasting into Word or an email keeps the font, size, bold, colors and links.
 - **Print** with <kbd>P</kbd>, using the Windows dialog. You can keep reading while it prints.
+- **Save as** with <kbd>Ctrl</kbd>+<kbd>S</kbd>: an exact copy, with its signatures and its password, in the folder you choose. The original is not touched, and Pidi never replaces an existing file.
 - **Long documents:** jump to any page. The file is read in parts instead of being loaded whole.
 - **Any page:** different sizes in the same document, rotated pages and filled-in forms.
 - **Digital signatures:** if the document is signed, a strip tells you who signed it and whether anything changed since, and a click opens the certificate. [What each color means](#digital-signatures).
@@ -89,14 +92,15 @@ Scanned documents are images: there is no text to find or copy in them, and Pidi
 
 ## Status
 
-**Version 1.4.1**, for 64-bit Windows 10 or later. It has been tried on a Windows 11 PC, on Windows Server and under Wine.
+**Version 1.6.0**, for 64-bit Windows 10 or later. It has been tried on a Windows 11 PC, on Windows Server and under Wine.
 
-There are two downloads in [Releases](https://github.com/reiterstahl/pidi/releases):
+There are three ways to get it:
 
-- **[Installer](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Instalar-Pidi-1.4.1.exe)**: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it: when the installer finishes, or later with a right-click. A checkbox, off by default, adds [document signing](#signing-documents).
-- **[Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.4.1/Pidi-portable-1.4.1.zip)**: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark. Signing is not included.
+- **[Microsoft Store](https://apps.microsoft.com/detail/9N5LNBW64Z6X)**: signed by Microsoft, updates itself and already includes [document signing](#signing-documents). New versions may arrive a few days later than here, because Microsoft reviews them.
+- **[Installer](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Instalar-Pidi-1.6.0.exe)**: for your user only, with no administrator rights. Pidi shows up under "Open with", and your default reader doesn't change until you choose it: when the installer finishes, or later with a right-click. A checkbox, off by default, adds [document signing](#signing-documents).
+- **[Portable version](https://github.com/reiterstahl/pidi/releases/download/v1.6.0/Pidi-portable-1.6.0.zip)**: unzip the whole folder and drop a PDF on `pidi.exe`. It also includes the benchmark. Signing is not included.
 
-The installer is not code-signed, so SmartScreen may show a warning: "More info", then "Run anyway".
+The installer and the portable version are in [Releases](https://github.com/reiterstahl/pidi/releases). They are not code-signed, so SmartScreen may show a warning: "More info", then "Run anyway".
 
 ## Controls
 
@@ -116,6 +120,7 @@ The installer is not code-signed, so SmartScreen may show a warning: "More info"
 | Move around a page larger than the window | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Drag with the hand where there is no text, or with the middle button anywhere |
 | Choose how pages are shown, smooth movement and the opening effect | <kbd>Shift</kbd>+<kbd>F10</kbd> | Right-click |
 | Print | <kbd>P</kbd> or <kbd>Ctrl</kbd>+<kbd>P</kbd> | Right-click |
+| Save a copy in another folder | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save button |
 | Sign, if you installed it | <kbd>S</kbd> | Sign button |
 | Open another document | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Drop it on the window |
 | Move through the toolbar | <kbd>Tab</kbd> | |
@@ -145,7 +150,7 @@ A document with no signature shows nothing. If it has one, Pidi checks it after 
 
 ## Signing documents
 
-This is an optional add-on for people who have Costa Rica's digital signature. You choose it when installing; to add or remove it later, run the installer again. You don't need to install [eSign](https://github.com/reiterstahl/esign): its engine is already inside.
+This is an optional add-on for people who have Costa Rica's digital signature. You choose it when installing; to add or remove it later, run the installer again. In the Microsoft Store version, turn it on or off from the menu. You don't need to install [eSign](https://github.com/reiterstahl/esign): its engine is already inside.
 
 1. Press **Sign** in the toolbar.
 2. Choose **card** or **phone** and one of the twelve designs for the visible signature, or your own, then drag it into place.

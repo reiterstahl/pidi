@@ -118,6 +118,8 @@ pub enum Respuesta {
         imprimible: bool,
         copiable: bool,
         edicion: Edicion,
+        /// Para guardar una copia.
+        archivo: Option<File>,
     },
     /// Dónde va la página pedida, y cuánto miden las que tiene cerca.
     Lugar {
@@ -501,6 +503,7 @@ fn trabajar(mesa: &Mesa, pdfium: &Path, avisar: &impl Fn(Respuesta)) {
                         imprimible,
                         copiable,
                         edicion: d.edicion(),
+                        archivo: d.archivo(),
                     });
                     recien_abierto = true;
                     abierto = Some(d);

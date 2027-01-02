@@ -10,6 +10,7 @@ use crate::{
     menu, portapapeles, predeterminado, preferencias, tema, textos,
 };
 use pidi_nucleo::complemento::{Medio, Noticia};
+use pidi_nucleo::copia::NoSeGuardo;
 use pidi_nucleo::firmas::Dictamen;
 use pidi_nucleo::formato::Copiado;
 use pidi_nucleo::texto::Destino;
@@ -20,6 +21,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::{Dwm::*, Gdi::*};
@@ -49,7 +51,11 @@ enum Aviso {
     Firma(u64, Dictamen, bool, Vec<Firmante>),
     /// Del complemento que firma, con el número de esa vez. `None` si terminó.
     Firmador(u64, Option<Noticia>),
+    /// Terminó de guardarse una copia, o falló.
+    Guardada(Resultado),
 }
+
+type Resultado = std::result::Result<(), NoSeGuardo>;
 
 #[derive(Default)]
 struct Opciones {
@@ -71,6 +77,10 @@ thread_local! {
     static OPCIONES: RefCell<Opciones> = RefCell::default();
     /// De qué punto de la pantalla sale la página, si se quiere el efecto.
     static EFECTO: Cell<Option<POINT>> = const { Cell::new(None) };
+    /// Las copias que se están guardando.
+    static GUARDANDO: RefCell<Vec<JoinHandle<()>>> = const { RefCell::new(vec![]) };
+    /// Cómo salieron las que ya terminaron.
+    static GUARDADAS: RefCell<Vec<Resultado>> = const { RefCell::new(vec![]) };
     /// Lo que llegó para copiar.
     static COPIADO: RefCell<Option<Option<Copiado>>> = const { RefCell::new(None) };
     /// Cómo salió la última impresión, si no salió bien.
@@ -236,9 +246,9 @@ pub fn ejecutar() {
 
     atender_mensajes(hwnd);
     // Cerrar también es instantáneo: no espera a que PDFium termine una página ni a que libere
-    // memoria. Pidi solo lee, así que no hay nada por guardar; lo único que se termina es lo que se
-    // mandó a imprimir.
+    // memoria. Lo único que se termina es lo que se mandó a imprimir y las copias que se guardan.
     con_app(|a| a.esperar_impresiones());
+    esperar_copias();
     unsafe { _ = TerminateProcess(GetCurrentProcess(), 0) };
 }
 
@@ -566,6 +576,9 @@ fn recibir(hwnd: HWND) {
     if let Some(ruta) = FIRMADO.take() {
         con_app(|a| a.abrir_copia(ruta));
     }
+    for r in GUARDADAS.take() {
+        decir_de_la_copia(hwnd, r);
+    }
     match FALLO_IMPRESION.take() {
         Some(Salida::Cambio) => decir(hwnd, textos::cambio_al_imprimir()),
         Some(_) => decir(hwnd, textos::no_se_imprimio()),
@@ -576,6 +589,10 @@ fn recibir(hwnd: HWND) {
 /// Devuelve si ya hay algo que mostrar.
 fn atender(a: Aviso) -> bool {
     match a {
+        Aviso::Guardada(r) => {
+            GUARDADAS.with_borrow_mut(|g| g.push(r));
+            false
+        }
         Aviso::Firma(turno, d, falta, quienes) => {
             con_app(|a| a.firma_comprobada(turno, &d, falta, quienes));
             false
@@ -824,6 +841,8 @@ fn otro_atajo(hwnd: HWND, tecla: VIRTUAL_KEY, ctrl: bool, mayus: bool, en_campo:
         (true, VK_A) => Accion::SeleccionarTodo,
         (false, VK_ESCAPE) => Accion::Soltar,
         (_, VK_P) => Accion::Imprimir,
+        // También con Mayús.
+        (true, VK_S) => Accion::GuardarComo,
         // Ctrl+B es buscar en los programas en español, y los marcadores en los navegadores.
         (_, _) if es(letras.buscar) => Accion::Buscar,
         (_, _) if es(letras.marcadores) => Accion::Marcadores,
@@ -873,6 +892,7 @@ fn hacer(hwnd: HWND, a: Accion) {
             unsafe { _ = SetFocus(Some(hwnd)) };
         }
         Accion::Imprimir => mandar_a_imprimir(hwnd),
+        Accion::GuardarComo => guardar_como(hwnd),
         Accion::Copiar => {
             if con_app(App::copiar) == Some(false) {
                 decir(hwnd, textos::no_copiable());
@@ -1010,6 +1030,53 @@ fn firmar_de_nuevo(hwnd: HWND) {
     match firmador::Firmador::lanzar(&programa, &documento, edicion, hwnd, contar) {
         Ok(f) => _ = con_app(|a| a.empezar_firma(f, numero)),
         Err(_) => decir(hwnd, textos::sin_firmador()),
+    }
+}
+
+/// Una copia exacta, donde se elija. Lo que se está leyendo sigue siendo el original.
+fn guardar_como(hwnd: HWND) {
+    let Some(origen) = con_app(|a| a.para_guardar()).flatten() else { return };
+    let mut nombre = origen.ruta.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let destino = loop {
+        let Some(d) = dinamico::elegir_destino(hwnd, &nombre) else { return };
+        if !d.exists() {
+            break d;
+        }
+        // Con la ruta completa, el diálogo vuelve a esa carpeta.
+        nombre = d.to_string_lossy().into_owned();
+        decir(hwnd, textos::ya_existe());
+    };
+    let Some(tx) = ENVIAR.with_borrow(Clone::clone) else { return };
+    // Aparte: un archivo enorme o un disco lento no frenan la lectura.
+    let hilo = std::thread::spawn(move || {
+        mandar(&tx, Aviso::Guardada(origen.guardar(&destino)));
+    });
+    GUARDANDO.with_borrow_mut(|g| {
+        g.retain(|h| !h.is_finished());
+        g.push(hilo);
+    });
+}
+
+/// Las que salieron bien no interrumpen.
+fn decir_de_la_copia(hwnd: HWND, r: Resultado) {
+    let texto = match r {
+        Ok(()) => return,
+        Err(NoSeGuardo::Cambio) => textos::cambio_al_guardar(),
+        Err(NoSeGuardo::YaExiste) => textos::ya_existe(),
+        Err(NoSeGuardo::Disco) => textos::no_se_guardo(),
+    };
+    decir(hwnd, texto);
+}
+
+/// Con la ventana ya cerrada. Si alguna falla, igual se dice.
+fn esperar_copias() {
+    for hilo in GUARDANDO.take() {
+        _ = hilo.join();
+    }
+    while let Some(a) = otro_aviso() {
+        if let Aviso::Guardada(r) = a {
+            decir_de_la_copia(HWND::default(), r);
+        }
     }
 }
 
@@ -1283,6 +1350,7 @@ extern "system" fn procedimiento(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             let accion = match wp.0 as u16 {
                 _ if (wp.0 >> 16) as u32 != BN_CLICKED || lp.0 == 0 => return LRESULT(0),
                 barra::ABRIR => Accion::Abrir,
+                barra::GUARDAR => Accion::GuardarComo,
                 barra::ANTERIOR => Accion::Anterior,
                 barra::SIGUIENTE => Accion::Siguiente,
                 barra::ALEJAR => Accion::Alejar,

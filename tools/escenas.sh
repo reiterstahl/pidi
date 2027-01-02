@@ -105,10 +105,10 @@ tamanos() {
 teclado() {
   wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
   abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_magenta 'informe' 8000 14000; sleep 0.7
-  # Abrir, Buscar, (Anterior está apagado), campo, Siguiente.
-  tecla Tab; foto teclado-foco; tecla Tab; tecla Tab; tecla Tab; tecla space; espera_magenta 'botón Siguiente con la barra espaciadora' 0 0
+  # Abrir, Guardar, Buscar, (Anterior está apagado), campo, Siguiente.
+  tecla Tab; foto teclado-foco; tecla Tab; tecla Tab; tecla Tab; tecla Tab; tecla space; espera_magenta 'botón Siguiente con la barra espaciadora' 0 0
   foto teclado-oscuro
-  tecla Return; tecla Tab Tab Tab Tab Tab; tecla Home; espera_magenta 'inicio' 8000 14000
+  tecla Return; tecla Tab Tab Tab Tab Tab Tab; tecla Home; espera_magenta 'inicio' 8000 14000
   tecla ctrl+g; xdotool type 99; tecla Return; foto teclado-ultima; tecla Escape
   tecla Home; tecla 2; tecla Page_Down; foto teclado-ancho-abajo
   tecla ctrl+f; xdotool type capitulo; foto teclado-buscar-oscuro 0.8; tecla Escape
@@ -188,25 +188,25 @@ rueda() { xdotool click --repeat "$2" --delay 40 "$1"; sleep 0.4; }
 
 presentaciones() {
   abre 'muestras\largo.pdf'; espera_titulo 'largo.pdf - Pidi'; espera_magenta 'una hoja' 8000 14000; sleep 0.5
-  elige 7 presentaciones-menu; espera_magenta 'continuas' 8000 14000; foto presentaciones-continuas
+  elige 8 presentaciones-menu; espera_magenta 'continuas' 8000 14000; foto presentaciones-continuas
   valor 'HKCU\Software\Pidi' Presentacion 0x1
   raton 900 500; rueda 5 6; foto presentaciones-rueda; rueda 5 6; espera_magenta 'más abajo' 0 0
   tecla ctrl+g; xdotool type 400; tecla Return; foto presentaciones-400; tecla End; foto presentaciones-fin
   tecla 2; foto presentaciones-ancho; tecla Down Down Down Up; tecla 0; tecla Home; espera_magenta 'inicio' 8000 14000
   # Una ráfaga larga no deja huecos en blanco.
   rueda 5 80; foto presentaciones-rafaga; tecla Home
-  elige 9; espera_magenta 'dos continuas' 2000 14000; foto presentaciones-dos-continuas
-  elige 8; foto presentaciones-dos; tecla Right; espera_magenta 'el par siguiente' 0 0; foto presentaciones-dos-siguiente
+  elige 10; espera_magenta 'dos continuas' 2000 14000; foto presentaciones-dos-continuas
+  elige 9; foto presentaciones-dos; tecla Right; espera_magenta 'el par siguiente' 0 0; foto presentaciones-dos-siguiente
   cierra
   # La próxima vez, igual.
   abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_magenta 'recordada' 2000 14000; foto presentaciones-recordada
-  elige 6; espera_magenta 'hoja a hoja' 8000 14000; valor 'HKCU\Software\Pidi' Presentacion 0x0
-  elige 12; for _ in $(seq 30); do [ -z "$(titulo)" ] && return; sleep 0.1; done; falla 'el menú no cierra Pidi'
+  elige 7; espera_magenta 'hoja a hoja' 8000 14000; valor 'HKCU\Software\Pidi' Presentacion 0x0
+  elige 13; for _ in $(seq 30); do [ -z "$(titulo)" ] && return; sleep 0.1; done; falla 'el menú no cierra Pidi'
 }
 
 suave() {
   local y1 y2
-  abre 'muestras\largo.pdf'; espera_titulo 'largo.pdf - Pidi'; espera_magenta 'largo' 8000 14000; sleep 0.5; elige 7
+  abre 'muestras\largo.pdf'; espera_titulo 'largo.pdf - Pidi'; espera_magenta 'largo' 8000 14000; sleep 0.5; elige 8
   # A mitad de camino ya se movió, y todavía no llegó.
   xdotool key Right; sleep 0.06; import -window root /salida/suave-camino.png; sleep 1; foto suave-llegada; espera_magenta 'en la página 2' 0 0
   cmp -s /salida/suave-camino.png /salida/suave-llegada.png && falla 'no se deslizó'
@@ -214,9 +214,9 @@ suave() {
   xdotool key --delay 30 Right Right Right; foto suave-5 1.2; tecla Left Left Left Left; sleep 1; espera_magenta 'de vuelta' 8000 14000
   foto suave-inicio; raton 900 500; rueda 5 3; sleep 0.6; rueda 4 3; foto suave-rueda 0.8
   cmp -s /salida/suave-inicio.png /salida/suave-rueda.png || falla 'la rueda no vuelve al mismo lugar'
-  elige 10; valor 'HKCU\Software\Pidi' DesplazamientoSuave 0x0
+  elige 11; valor 'HKCU\Software\Pidi' DesplazamientoSuave 0x0
   xdotool key Right; sleep 0.4; foto suave-directo 0; tecla Left
-  elige 10; valor 'HKCU\Software\Pidi' DesplazamientoSuave 0x1; elige 11; valor 'HKCU\Software\Pidi' EfectoApertura 0x1; cierra
+  elige 11; valor 'HKCU\Software\Pidi' DesplazamientoSuave 0x1; elige 12; valor 'HKCU\Software\Pidi' EfectoApertura 0x1; cierra
   # Wine no tiene miniaturas: con el efecto elegido, abre como siempre.
   abre 'muestras\factura.pdf'; espera_titulo 'factura.pdf - Pidi'; espera_magenta 'con efecto' 8000 14000; foto suave-con-efecto; cierra
 }
@@ -239,7 +239,7 @@ buscar() {
   tecla Escape; hay_color 'al cerrar no queda nada' "$ACTUAL" 0 0; tecla 2; tecla ctrl+f; hay_color 'a lo ancho' "$ACTUAL" 100; foto buscar-ancho
   tecla Escape; tecla 0; tecla Home; espera_magenta 'las teclas vuelven a la página' 8000 14000
   # Continuas, con varios resultados a la vista.
-  elige 7; tecla ctrl+f; tecla ctrl+a; xdotool type 'pagina'; hay_color 'continuas' "$ACTUAL" 100; tecla Escape; elige 6; cierra
+  elige 8; tecla ctrl+f; tecla ctrl+a; xdotool type 'pagina'; hay_color 'continuas' "$ACTUAL" 100; tecla Escape; elige 7; cierra
   abre 'muestras\escaneo.pdf'; espera_titulo 'escaneo.pdf - Pidi'; espera_pagina; sleep 0.5; tecla ctrl+f; xdotool type recibo; foto buscar-escaneo 1; cierra
 }
 
@@ -345,10 +345,10 @@ marcadores() {
   tecla Left; foto marcadores-plegado; tecla Right Right Down Return; foto marcadores-parte
   tecla Escape; foto marcadores-escape; valor 'HKCU\Software\Pidi' Marcadores 0x0
   # Con el ratón: el botón, la flechita y un título.
-  raton 640 88; xdotool click 1; foto marcadores-boton 0.8; tecla Home; espera_magenta 'el teclado sigue en la página' 8000 14000
+  raton 830 80; xdotool click 1; foto marcadores-boton 0.8; tecla Home; espera_magenta 'el teclado sigue en la página' 8000 14000
   raton 600 200; foto marcadores-encima 0.3; xdotool click 1; foto marcadores-clic; espera_magenta 'el clic lleva' 0 0
-  raton 1100 600; tecla 2; tecla Home; foto marcadores-ancho; elige 8; rueda 5 30; foto marcadores-bajando 0.8
-  tecla ctrl+f; xdotool type lote; foto marcadores-buscando 0.8; tecla Escape; raton 1100 600; tecla 0; elige 7; tecla Home; sleep 0.8
+  raton 1100 600; tecla 2; tecla Home; foto marcadores-ancho; elige 9; rueda 5 30; foto marcadores-bajando 0.8
+  tecla ctrl+f; xdotool type lote; foto marcadores-buscando 0.8; tecla Escape; raton 1100 600; tecla 0; elige 8; tecla Home; sleep 0.8
   # Con el panel abierto, lo que se elige es lo que está bajo el ratón.
   raton 990 168; xdotool click --repeat 2 --delay 60 1; hay_color 'doble clic' "$ELEGIDO" 200; tecla ctrl+c; copiado 'al lado del panel' 'mejora'; tecla Escape
   # La próxima vez sigue igual, y al pasar a uno sin índice se va.
@@ -395,7 +395,7 @@ P
   raton 600 600; rueda 5 6; foto indice_largo-rueda; xdotool click 1; foto indice_largo-clic
   # Lo más angosta que se puede: el botón queda en su icono. Y de vuelta, más ancha.
   medidas() { eval "$(xdotool search --name 'Pidi$' getwindowgeometry --shell)"; }
-  medidas; arrastra $((X + WIDTH - 3)) $((Y + HEIGHT - 3)) 900 700; foto indice_largo-angosta 1; raton 640 88; xdotool click 1; foto indice_largo-angosta-cerrado 0.8; xdotool click 1; sleep 0.5
+  medidas; arrastra $((X + WIDTH - 3)) $((Y + HEIGHT - 3)) 900 700; foto indice_largo-angosta 1; raton 620 88; xdotool click 1; foto indice_largo-angosta-cerrado 0.8; xdotool click 1; sleep 0.5
   medidas; [ "$WIDTH" -lt 750 ] || falla "la ventana no se achicó: $WIDTH"
   arrastra $((X + WIDTH - 3)) $((Y + HEIGHT - 3)) 1700 1000; foto indice_largo-ancha 1; cierra
 }
@@ -436,6 +436,48 @@ imprimir() {
   tecla ctrl+p; foto imprimir-otra-vez 2; tecla Escape; sleep 0.5; cierra
 }
 
+# Una copia igual, en otra carpeta, y nunca encima de otra cosa.
+elige_destino() { tecla "$1"; sleep 1.5; xdotool type --delay 20 "$2"; foto "$3"; tecla Return; sleep 1; }
+guardar() {
+  local otra='/tmp/otra carpeta'; mkdir -p "$otra" /tmp/adjunto; echo ajeno >"$otra/ocupado.pdf"; cp muestras/factura.pdf /tmp/adjunto/factura.pdf
+  abre 'Z:\tmp\adjunto\factura.pdf'; espera_titulo 'factura.pdf - Pidi'; espera_magenta 'factura' 8000 14000; sleep 0.5
+  raton 900 500; xdotool click 3; foto guardar-menu; tecla Escape
+  # Sin escribir la extensión, y con las dos combinaciones.
+  elige_destino ctrl+s 'Z:\tmp\otra carpeta\copia' guardar-dialogo; cmp muestras/factura.pdf "$otra/copia.pdf" || falla 'la copia no es igual'
+  [ "$(titulo)" = 'factura.pdf - Pidi' ] || falla 'dejó de mostrar el original'
+  # Si ya existe, lo dice y vuelve a preguntar.
+  elige_destino ctrl+shift+s 'Z:\tmp\otra carpeta\ocupado.pdf' guardar-ocupado; foto guardar-ya-existe; tecla Return; sleep 1.5; foto guardar-otra-vez
+  [ "$(cat "$otra/ocupado.pdf")" = ajeno ] || falla 'reemplazó un archivo'
+  tecla ctrl+a; xdotool type --delay 20 'Z:\tmp\otra carpeta\segunda.pdf'; tecla Return; sleep 1
+  cmp muestras/factura.pdf "$otra/segunda.pdf" || falla 'no guardó la segunda'
+  # Con el original borrado, y cerrando enseguida.
+  rm /tmp/adjunto/factura.pdf; elige_destino ctrl+s 'Z:\tmp\otra carpeta\a salvo.pdf' guardar-borrado; cierra
+  cmp muestras/factura.pdf "$otra/a salvo.pdf" || falla 'no guardó el que se había borrado'
+  # Si cambió, no se guarda.
+  cp muestras/factura.pdf /tmp/adjunto/cambia.pdf; abre 'Z:\tmp\adjunto\cambia.pdf'; espera_titulo 'cambia.pdf - Pidi'; espera_magenta 'cambia' 8000 14000
+  echo '% otra cosa' >>/tmp/adjunto/cambia.pdf; elige_destino ctrl+s 'Z:\tmp\otra carpeta\cambiada.pdf' guardar-cambiado; foto guardar-cambio; tecla Return
+  sleep 0.5; cierra; ls -A "$otra"; [ "$(ls -A "$otra" | wc -l)" = 4 ] || falla 'quedó algo de más'
+  # Sin documento no hay nada que guardar.
+  abre; espera_titulo 'Pidi'; tecla ctrl+s; foto guardar-nada 1; cierra
+}
+
+# La barra: con los nombres si entran todos, solo con los iconos si no, y el cartelito al dejar el ratón encima.
+barra() {
+  # Fuera de la barra, pero sobre la ventana: en Wine las teclas van a lo que esté bajo el ratón.
+  raton 1000 600
+  abre --idioma es 'muestras\marcadores.pdf'; espera_titulo 'marcadores.pdf - Pidi'; espera_pagina; sleep 0.7; foto barra-nombres
+  raton 590 74; foto barra-cartel 1.5; raton 1380 74; foto barra-cartel-ancho 1.5; raton 1000 600; sleep 0.5; foto barra-sin-cartel
+  cmp -s /salida/barra-cartel.png /salida/barra-sin-cartel.png && falla 'no aparece el cartel'
+  cmp -s /salida/barra-nombres.png /salida/barra-sin-cartel.png || falla 'el cartel no se fue'
+  # Guardar abre su diálogo, y Ancho y Página hacen lo suyo.
+  raton 590 74; xdotool click 1; sleep 1.5; foto barra-guardar; tecla Escape; sleep 0.5
+  raton 1380 74; xdotool click 1; foto barra-ancho 1.5; raton 1420 74; xdotool click 1; raton 1000 600; foto barra-pagina; cierra
+  wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
+  wine reg add 'HKCU\Control Panel\Desktop' /v LogPixels /t REG_DWORD /d 144 /f >/dev/null 2>&1; wineserver -w
+  abre --idioma en 'muestras\marcadores.pdf'; espera_titulo 'marcadores.pdf - Pidi'; sleep 1.5; foto barra-oscura; raton 560 110; foto barra-oscura-cartel 1.5; raton 1000 600; cierra
+  abre --idioma es; espera_titulo 'Pidi'; foto barra-vacia 1; cierra
+}
+
 mediciones() {
   abre --tiempos 'Z:\salida\mediciones-marcas.jsonl' --salir 'muestras\factura.pdf'
   for _ in $(seq 100); do [ -s /salida/mediciones-marcas.jsonl ] && break; sleep 0.1; done
@@ -458,10 +500,10 @@ medidor() {
 # Las capturas del README. No entra en la corrida normal: ESCENAS=capturas tools/probar-wine.sh
 capturas() {
   ventana() { sleep 0.8; import -window root -crop 976x1002+472+52 +repage "/salida/capturas-$1.png"; }
-  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_pagina; sleep 0.5
+  abre --idioma es 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_pagina; sleep 0.5
   tecla Right Right; ventana claro; cierra
   wine reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' /v AppsUseLightTheme /t REG_DWORD /d 0 /f >/dev/null 2>&1
-  abre 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_pagina; sleep 0.5
+  abre --idioma es 'muestras\informe.pdf'; espera_titulo 'informe.pdf - Pidi'; espera_pagina; sleep 0.5
   tecla Right; tecla 2; ventana oscuro; cierra
 }
 

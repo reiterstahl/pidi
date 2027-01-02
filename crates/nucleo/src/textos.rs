@@ -29,6 +29,7 @@ frases! {
         "Windows could not create the Pidi window.";
 
     menu_abrir: "Abrir…\tCtrl+O", "Open…\tCtrl+O";
+    menu_guardar: "Guardar como…\tCtrl+S", "Save as…\tCtrl+S";
     menu_imprimir: "Imprimir…\tP", "Print…\tP";
     menu_buscar: "Buscar…\tB", "Find…\tF";
     menu_marcadores: "Marcadores\tM", "Bookmarks\tB";
@@ -56,6 +57,13 @@ frases! {
         "Printing failed. Check that the printer is on and try again.";
     cambio_al_imprimir: "El archivo cambió desde que lo abriste, así que no se imprimió. Volvé a abrirlo para ver cómo quedó.",
         "The file changed since you opened it, so it was not printed. Open it again to see how it looks now.";
+    guardar_como: "Guardar una copia", "Save a copy";
+    ya_existe: "Ya existe un archivo con ese nombre. Elegí otro nombre u otra carpeta.",
+        "A file with that name already exists. Choose another name or another folder.";
+    cambio_al_guardar: "El archivo cambió desde que lo abriste, así que no se guardó la copia. Volvé a abrirlo para ver cómo quedó.",
+        "The file changed since you opened it, so the copy was not saved. Open it again to see how it looks now.";
+    no_se_guardo: "No se pudo guardar la copia. Revisá que haya espacio y que la carpeta permita guardar, o elegí otra.",
+        "The copy could not be saved. Check that there is enough space and that the folder allows saving, or choose another one.";
     no_copiable: "Quien hizo este documento no permite copiar su texto.",
         "The author of this document does not allow copying its text.";
     demasiado_para_copiar: "Es demasiado texto para copiarlo de una vez. Elegí una parte.",
@@ -384,6 +392,7 @@ pub fn botones() -> Botones {
     segun(
         Botones {
             abrir: ("Abrir PDF", "Abrir"),
+            guardar: ("Guardar una copia", "Guardar"),
             buscar: ("Buscar en el documento", "Buscar"),
             anterior: "Página anterior",
             siguiente: "Página siguiente",
@@ -399,6 +408,7 @@ pub fn botones() -> Botones {
         },
         Botones {
             abrir: ("Open PDF", "Open"),
+            guardar: ("Save a copy", "Save"),
             buscar: ("Find in document", "Find"),
             anterior: "Previous page",
             siguiente: "Next page",
@@ -417,6 +427,7 @@ pub fn botones() -> Botones {
 
 pub struct Botones {
     pub abrir: (&'static str, &'static str),
+    pub guardar: (&'static str, &'static str),
     pub buscar: (&'static str, &'static str),
     pub anterior: &'static str,
     pub siguiente: &'static str,

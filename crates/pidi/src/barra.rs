@@ -8,7 +8,7 @@ use crate::firmas::Firmante;
 use crate::lienzo::Lienzo;
 use crate::tema::{self, ACENTO, Tono};
 use crate::textos;
-use crate::{firmador, panel_firma};
+use crate::{ayuda, firmador, panel_firma};
 use pidi_nucleo::complemento::DISENOS_MAXIMOS;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -76,10 +76,18 @@ pub const MARCADORES: u16 = CARGAR_FIRMA + 1;
 pub const PANEL_INDICE: u16 = MARCADORES + 1;
 pub const LISTA_INDICE: u16 = MARCADORES + 2;
 pub const CERRAR_INDICE: u16 = MARCADORES + 3;
+pub const GUARDAR: u16 = MARCADORES + 4;
 
 /// Los controles de la barra, de izquierda a derecha.
-const DE_LA_BARRA: [u16; 11] =
-    [ABRIR, BUSCAR, ANTERIOR, CAMPO, TOTAL, SIGUIENTE, ALEJAR, ZOOM, ACERCAR, ANCHO, PAGINA];
+const DE_LA_BARRA: [u16; 12] = [
+    ABRIR, GUARDAR, BUSCAR, ANTERIOR, CAMPO, TOTAL, SIGUIENTE, ALEJAR, ZOOM, ACERCAR, ANCHO, PAGINA,
+];
+/// Los que dicen su nombre al lado del icono, mientras entren todos. Si no, queda solo el icono.
+const CON_NOMBRE: [u16; 4] = [ABRIR, GUARDAR, BUSCAR, MARCADORES];
+/// Un botón con solo el icono, el dibujo, y el aire antes, entre el icono y el nombre, y después.
+const SOLO_ICONO: i32 = 36;
+const ICONO: i32 = 18;
+const AIRE: (i32, i32, i32) = (10, 7, 11);
 
 // Estilos de STATIC: el paquete `windows` los tiene en un módulo enorme que no hace falta.
 const SS_CENTER: i32 = 0x1;
@@ -91,6 +99,7 @@ fn boton(id: u16) -> Option<(&'static str, &'static str)> {
     let t = textos::botones();
     Some(match id {
         ABRIR => t.abrir,
+        GUARDAR => t.guardar,
         BUSCAR => t.buscar,
         ANTERIOR => (t.anterior, "‹"),
         SIGUIENTE => (t.siguiente, "›"),
@@ -113,12 +122,34 @@ pub fn nombre(id: u16) -> &'static str {
     boton(id).map_or("", |b| b.0)
 }
 
+/// Con qué tecla se hace lo mismo que con un botón de la barra, y `None` si es de otro lado. Las que
+/// cambian con el idioma son las del menú.
+pub fn atajo(id: u16) -> Option<&'static str> {
+    let del_menu = |t: &'static str| t.split_once('\t').map_or("", |t| t.1);
+    Some(match id {
+        ABRIR => del_menu(textos::menu_abrir()),
+        GUARDAR => del_menu(textos::menu_guardar()),
+        BUSCAR => del_menu(textos::menu_buscar()),
+        MARCADORES => del_menu(textos::menu_marcadores()),
+        FIRMAR => del_menu(textos::menu_firmar()),
+        ANTERIOR => "←",
+        SIGUIENTE => "→",
+        ALEJAR => "−",
+        ACERCAR => "+",
+        ANCHO => "2",
+        PAGINA => "0",
+        _ => return None,
+    })
+}
+
 thread_local! {
     static ORIGINAL: Cell<WNDPROC> = const { Cell::new(None) };
     static ENCIMA: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
     static ESTADO: RefCell<Estado> = RefCell::default();
     static FIRMA: RefCell<Option<Firma>> = const { RefCell::new(None) };
     static LETRAS: Cell<Letras> = const { Cell::new(Letras::NINGUNA) };
+    /// Cuánto miden los de `CON_NOMBRE` con esas letras, en píxeles a 96 ppp.
+    static ANCHOS: Cell<[i32; 4]> = const { Cell::new([0; 4]) };
     /// Se está soltando el ratón sobre un botón.
     static CON_RATON: Cell<bool> = const { Cell::new(false) };
     static SE_FIRMA: Cell<Option<bool>> = const { Cell::new(None) };
@@ -168,7 +199,7 @@ pub enum Letra {
 }
 
 impl Letra {
-    fn suya(self) -> HFONT {
+    pub fn suya(self) -> HFONT {
         let l = LETRAS.get();
         match self {
             Self::Normal => l.normal,
@@ -547,14 +578,51 @@ pub fn pintar_firma(dc: HDC, x: i32, y: i32, lado: i32, color: COLORREF, fondo: 
     });
 }
 
-/// Renglones con su punto, el segundo y el tercero más adentro.
-fn pintar_indice(dc: HDC, lugar: (i32, i32, i32), color: COLORREF, fondo: COLORREF) {
-    trazar(dc, lugar, 15, color, fondo, |m, p| unsafe {
-        for (y, x) in [(45, 25), (90, 55), (135, 55)] {
-            _ = Polyline(m, &[p(x, y), p(x + 2, y)]);
-            _ = Polyline(m, &[p(x + 32, y), p(155, y)]);
-        }
-    });
+type Trazos = fn(HDC, &dyn Fn(i32, i32) -> POINT);
+
+/// El icono de un botón, para `trazar`. `None` si lleva un signo o un texto.
+fn trazos(id: u16) -> Option<Trazos> {
+    fn linea(m: HDC, p: &dyn Fn(i32, i32) -> POINT, puntos: &[(i32, i32)]) {
+        let puntos: Vec<POINT> = puntos.iter().map(|&(x, y)| p(x, y)).collect();
+        unsafe { _ = Polyline(m, &puntos) };
+    }
+    Some(match id {
+        // Una carpeta.
+        ABRIR => |m, p| {
+            let borde = [(23, 140), (23, 41), (68, 41), (86, 63), (158, 63), (158, 140), (23, 140)];
+            linea(m, p, &borde);
+        },
+        // Un disquete.
+        GUARDAR => |m, p| {
+            linea(m, p, &[(27, 27), (126, 27), (153, 54), (153, 153), (27, 153), (27, 27)]);
+            linea(m, p, &[(59, 27), (59, 68), (113, 68), (113, 27)]);
+            linea(m, p, &[(54, 153), (54, 99), (126, 99), (126, 153)]);
+        },
+        // Una lupa.
+        BUSCAR => |m, p| {
+            let (a, b) = (p(29, 29), p(128, 128));
+            unsafe { _ = Ellipse(m, a.x, a.y, b.x, b.y) };
+            linea(m, p, &[(114, 114), (156, 156)]);
+        },
+        // La cinta de un libro.
+        MARCADORES => |m, p| {
+            linea(m, p, &[(50, 25), (131, 25), (131, 155), (90, 122), (50, 155), (50, 25)]);
+        },
+        // De borde a borde.
+        ANCHO => |m, p| {
+            linea(m, p, &[(23, 36), (23, 144)]);
+            linea(m, p, &[(158, 36), (158, 144)]);
+            linea(m, p, &[(50, 90), (131, 90)]);
+            linea(m, p, &[(72, 66), (48, 90), (72, 114)]);
+            linea(m, p, &[(109, 66), (133, 90), (109, 114)]);
+        },
+        // Una hoja.
+        PAGINA => |m, p| {
+            linea(m, p, &[(45, 25), (108, 25), (137, 54), (137, 155), (45, 155), (45, 25)]);
+            linea(m, p, &[(108, 25), (108, 54), (137, 54)]);
+        },
+        _ => return None,
+    })
 }
 
 /// GDI no suaviza las líneas: se dibuja cuatro veces más grande y se reduce. `lugar` es la esquina y el
@@ -648,13 +716,28 @@ pub fn letras(padre: HWND, ppp: u32) -> Letras {
         chica_fuerte: letra_de(13 * ppp as i32 / 96, 600),
     };
     LETRAS.set(l);
-    for id in ABRIR..=CERRAR_INDICE {
+    ANCHOS.set(medir_botones(ppp));
+    for id in ABRIR..=GUARDAR {
         poner_letra(control(padre, id), id);
     }
     for f in antes.todas() {
         unsafe { _ = DeleteObject(f.into()) };
     }
     l
+}
+
+/// El que está elegido va en negrita, y al elegirlo no cambia de tamaño: se deja lugar para eso. Medirla
+/// daría lo justo, pero cargar otra letra al abrir demora 3 ms la primera página.
+fn medir_botones(ppp: u32) -> [i32; 4] {
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        let anchos = CON_NOMBRE.map(|id| {
+            let nombre = medir(dc, boton(id).map_or("", |b| b.1), Letra::Normal) * 107 / 100;
+            (nombre * 96 + ppp as i32 - 1) / ppp as i32 + AIRE.0 + ICONO + AIRE.1 + AIRE.2
+        });
+        _ = DeleteDC(dc);
+        anchos
+    }
 }
 
 fn poner_letra(c: HWND, id: u16) {
@@ -705,27 +788,40 @@ fn lugares(ancho: i32, ppp: u32, con_indice: bool) -> Vec<(u16, RECT)> {
     // El de firmar va en la punta, y corre a los demás.
     let firmar = se_firma().then_some(if total < DESDE_ENTERO { 36 } else { 100 });
     let derecha = total - 8 - firmar.map_or(0, |w| w + 10);
-    // El del índice, si no entra con su nombre, es solo el icono.
-    let hasta = derecha - 254 - 222;
-    let indice = con_indice.then_some(if hasta < 250 { 32 } else { 96 });
-    let izquierda = 150 + indice.map_or(0, |w| w + 4);
+    let hasta = derecha - 204 - 222;
+    // Con sus nombres si entran todos, para que no quede uno sí y otro no.
+    let de_la_izquierda = |anchos: [i32; 4]| {
+        let mut x = 8;
+        let puestos: Vec<_> = CON_NOMBRE
+            .into_iter()
+            .zip(anchos)
+            .filter(|b| b.0 != MARCADORES || con_indice)
+            .map(|(id, w)| {
+                x += w + 2;
+                (id, x - w - 2, w)
+            })
+            .collect();
+        (puestos, x + 6)
+    };
+    let (mut puestos, mut izquierda) = de_la_izquierda(ANCHOS.get());
+    if izquierda > hasta {
+        (puestos, izquierda) = de_la_izquierda([SOLO_ICONO; 4]);
+    }
     // La navegación va al centro, pero sin tocar los grupos de los lados.
     let medio = (total / 2 - 106).clamp(izquierda, hasta.max(izquierda));
     [
-        (ABRIR, 8, 62),
-        (BUSCAR, 74, 66),
         (ANTERIOR, medio, 32),
         (CAMPO, medio + 40, 44),
         (TOTAL, medio + 90, 84),
         (SIGUIENTE, medio + 180, 32),
-        (ALEJAR, derecha - 254, 32),
-        (ZOOM, derecha - 220, 54),
-        (ACERCAR, derecha - 164, 32),
-        (ANCHO, derecha - 126, 62),
-        (PAGINA, derecha - 62, 62),
+        (ALEJAR, derecha - 204, 32),
+        (ZOOM, derecha - 172, 54),
+        (ACERCAR, derecha - 118, 32),
+        (ANCHO, derecha - 74, SOLO_ICONO),
+        (PAGINA, derecha - 36, SOLO_ICONO),
     ]
     .into_iter()
-    .chain(indice.map(|w| (MARCADORES, 144, w)))
+    .chain(puestos)
     .chain(firmar.map(|w| (FIRMAR, derecha + 10, w)))
     .map(|(id, x, w)| {
         // El campo de una línea escribe pegado arriba: se le da justo el alto de la letra.
@@ -860,8 +956,9 @@ pub fn numero(padre: HWND) -> Option<usize> {
 
 /// Pasa el foco al control siguiente, o de vuelta a la página.
 pub fn tabular(padre: HWND, atras: bool) {
-    const ORDEN: [u16; 25] = [
+    const ORDEN: [u16; 26] = [
         ABRIR,
+        GUARDAR,
         BUSCAR,
         MARCADORES,
         ANTERIOR,
@@ -927,6 +1024,15 @@ pub fn pintar(dc: HDC, padre: HWND, ancho: i32, ppp: u32, e: &Estado) {
         for (id, r) in lugares(ancho, ppp, e.indice.is_some()) {
             if id == CAMPO {
                 redondo(dc, marco(&r, ppp), k(6), t.barra, t.borde);
+            }
+            if id == ANCHO {
+                // Separa el zoom de las dos maneras de acomodar la página.
+                let x = r.left - k(6);
+                unsafe {
+                    SetDCBrushColor(dc, t.elegido);
+                    let raya = RECT { left: x, right: x + k(1), top: k(12), bottom: k(ALTO - 12) };
+                    FillRect(dc, &raya, HBRUSH(GetStockObject(DC_BRUSH).0));
+                }
             }
             pintar_pieza(dc, r, id, e, toque(id));
         }
@@ -1042,11 +1148,19 @@ fn pintar_pieza(dc: HDC, mut r: RECT, id: u16, e: &Estado, toque: Toque) {
             if !activo {
                 color = t.borde;
             }
-            // Sin lugar para el nombre.
-            if id == MARCADORES && r.right - r.left < a_medida(60) {
-                let lado = a_medida(18);
-                let (x, y) = ((r.left + r.right - lado) / 2, (r.top + r.bottom - lado) / 2);
-                return pintar_indice(dc, (x, y, lado), color, relleno);
+            if let Some(trazos) = trazos(id) {
+                let (lado, ancho) = (a_medida(ICONO), r.right - r.left);
+                let con_nombre = ancho > a_medida(60);
+                let antes = if con_nombre { a_medida(AIRE.0) } else { (ancho - lado) / 2 };
+                let (x, y) = (r.left + antes, (r.top + r.bottom - lado) / 2);
+                trazar(dc, (x, y, lado), 14, color, relleno, trazos);
+                if con_nombre {
+                    r.left = x + lado + a_medida(AIRE.1);
+                    let fuente = if elegido { l.fuerte } else { l.normal };
+                    let modo = DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+                    texto(dc, &dice, fuente, color, &mut r, modo);
+                }
+                return;
             }
             if dice.chars().count() == 1 {
                 fuente = l.signo;
@@ -1131,6 +1245,7 @@ extern "system" fn procedimiento_boton(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     let pintar = |h: HWND| unsafe { _ = InvalidateRect(Some(h), None, false) };
     match msg {
         WM_MOUSEMOVE if ENCIMA.get() != h => {
+            ayuda::preparar(h);
             pintar(ENCIMA.replace(h));
             pintar(h);
             let mut t = TRACKMOUSEEVENT {
@@ -1142,7 +1257,11 @@ extern "system" fn procedimiento_boton(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             unsafe { _ = TrackMouseEvent(&mut t) };
         }
         WM_MOUSELEAVE => {
-            ENCIMA.set(HWND::default());
+            // Puede llegar cuando el ratón ya está en otro botón.
+            if ENCIMA.get() == h {
+                ayuda::quitar();
+                ENCIMA.set(HWND::default());
+            }
             pintar(h);
         }
         // Se pinta entero: borrarlo antes sería un parpadeo.
@@ -1151,6 +1270,12 @@ extern "system" fn procedimiento_boton(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             SetCursor(LoadCursorW(None, IDC_HAND).ok());
             return LRESULT(1);
         },
+        _ => {}
+    }
+    match msg {
+        WM_MOUSEMOVE => ayuda::contar(h, wp, lp),
+        // Después de apretarlo ya se sabe qué hace: no vuelve hasta que el ratón salga y entre.
+        WM_LBUTTONDOWN => ayuda::quitar(),
         _ => {}
     }
     if msg == WM_LBUTTONUP {
@@ -1289,4 +1414,38 @@ pub fn colorear(dc: HDC, control: HWND) -> LRESULT {
         SetBkColor(dc, fondo);
     }
     LRESULT(pincel.0 as isize)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    /// A cualquier ancho, ningún botón pisa a otro ni se sale.
+    #[test]
+    fn todo_entra() {
+        ANCHOS.set([82, 98, 92, 126]);
+        for (ppp, con_indice, firma) in [96, 120, 144, 192]
+            .into_iter()
+            .flat_map(|p| [(p, false, false), (p, true, false), (p, false, true), (p, true, true)])
+        {
+            SE_FIRMA.set(Some(firma));
+            let (mut con, mut sin) = (0, 0);
+            for ancho in ancho_minimo()..1600 {
+                let ancho = ancho * ppp as i32 / 96;
+                let mut l = lugares(ancho, ppp, con_indice);
+                l.sort_by_key(|(_, r)| r.left);
+                assert_eq!(l.len(), 12 + con_indice as usize + firma as usize);
+                assert!(l[0].1.left >= 0 && l[l.len() - 1].1.right <= ancho, "{ancho} a {ppp}");
+                for p in l.windows(2) {
+                    let ids = (p[0].0, p[1].0);
+                    assert!(p[0].1.right <= p[1].1.left, "{ids:?} con {ancho} a {ppp}");
+                }
+                let anchos = l.iter().filter(|b| CON_NOMBRE.contains(&b.0));
+                let solos = anchos.filter(|b| b.1.right - b.1.left < 60 * ppp as i32 / 96).count();
+                assert!(solos == 0 || solos == 3 + con_indice as usize, "unos sí y otros no");
+                *(if solos == 0 { &mut con } else { &mut sin }) += 1;
+            }
+            assert!(con > 0 && (sin > 0 || !con_indice), "{ppp} {con_indice} {firma}");
+        }
+    }
 }

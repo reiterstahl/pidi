@@ -110,7 +110,12 @@ sellador = DummyTimeStamper(tsa_cert=ax509.Certificate.load(tsa.der), certs_to_e
 
 def leer_modo():
     modo = carpeta / "modo"
-    return modo.read_text().strip() if modo.exists() else ""
+    for _ in range(40):
+        try:
+            return modo.read_text().strip() if modo.exists() else ""
+        except OSError:  # la prueba lo está escribiendo, y Windows no deja leerlo mientras tanto
+            time.sleep(0.05)
+    return modo.read_text().strip()
 
 
 def responder(ruta, cuerpo):

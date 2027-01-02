@@ -30,6 +30,7 @@ TECLAS
   P                      imprimir           M   mostrar o esconder los marcadores
   Con Pidi en inglés, buscar es F y los marcadores, B. Ctrl+F y Ctrl+P valen siempre.
   Tab                    recorrer los botones
+  Ctrl+S                 guardar una copia en la carpeta que elijas
   Ctrl+O   abrir otro    Ctrl+W   cerrar
 
 QUÉ PROBAR (unos 5 minutos)

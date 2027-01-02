@@ -87,6 +87,25 @@ Es el de Zas: 220 ms, desde el cursor, con la ventana apareciendo detrás.
 - **Los formularios se funden con la página** (`FPDFPage_Flatten`) antes de imprimir: `FPDF_RenderPage` no los dibuja y salían vacíos. Es en memoria, sobre una copia que se abre aparte.
 - **Se respeta el permiso de imprimir** que puso el autor.
 
+## La barra, con iconos
+
+Desde la 1.6.0. Es la alternativa que eligió Rolo entre cuatro: solo iconos, el nombre debajo, un menú, o el icono con su nombre al lado.
+
+- **Abrir, Guardar, Buscar y Marcadores dicen su nombre** si entran los cuatro. Si no, quedan los cuatro solo con el icono: nunca uno sí y otro no. Cuánto miden se calcula una vez, con el idioma y la letra que haya, y en negrita, para que el elegido no cambie de tamaño.
+- **Ancho y Página son solo iconos,** con una raya que los separa del zoom.
+- **Los iconos son trazos propios** (`trazos` en `barra.rs`), dibujados como los de la franja. No dependen de las letras de iconos de Windows, que cambian con la versión.
+- **Al dejar el ratón encima, un cartel dice el nombre y la tecla.** Es el de Windows, con los colores de Pidi, y se carga recién la primera vez: no demora la primera página. Los lectores de pantalla siguen leyendo el nombre de cada botón.
+
+## Guardar como
+
+- **Está en la barra, en el clic derecho y en Ctrl+S.** En la 1.5.0 no estaba en la barra; con los iconos de la 1.6.0 hubo lugar. Con Mayús también anda, que es como lo piden otros programas.
+- **Es una copia exacta** (`nucleo/src/copia.rs`), byte por byte: conserva las firmas, la contraseña, los permisos y la fecha, y también la marca de Windows de que vino de Internet. Por eso no mira los permisos del autor: es el mismo archivo.
+- **Se lee por el acceso con el que se abrió.** Si el correo ya borró el adjunto temporal, igual se puede guardar.
+- **Nunca reemplaza un archivo.** Se escribe con otro nombre en la carpeta elegida y recién completa toma el suyo, con una operación de Windows que falla si ya hay algo. Si el original cambió desde que se abrió, no se guarda y se dice.
+- **Se copia en otro hilo,** así un archivo enorme no frena la lectura. Al cerrar, la ventana desaparece y Pidi termina de guardar, como al imprimir.
+- **Al firmar,** la ventana del complemento dice el nombre y la carpeta de la copia, y «Guardar en…» los cambia. Antes solo decía el nombre, y el botón se llamaba «Cambiar…».
+- **Falta en Mac.**
+
 ## Sin la lista de fuentes de Windows
 
 Antes de buscar la primera fuente que un PDF no trae, PDFium enumera todas las instaladas. En la primera medición, interpretar la página tardaba unos 35 ms incluso con un escaneo sin texto; es la causa probable, y falta confirmarlo midiendo.
@@ -333,3 +352,5 @@ Hasta la 1.2.0, lo que se publicaba se compilaba en la computadora de desarrollo
 - **La clave no está acá.** La tiene SignPath, y cada firma la aprueba una persona. En GitHub solo hay un permiso para pedirla.
 - **`pdfium.dll` va sin firma,** porque SignPath solo firma lo propio.
 - **Por qué ahora:** el 28/12/2026 Defender confundió con un virus una versión de prueba que no estaba firmada. La firma no garantiza que no vuelva a pasar, pero ayuda.
+- **Todos los programas dicen qué son, de quién y qué versión traen.** El 31/12/2026 Defender borró el `pidi-firma.exe` de la 1.4.1 (`Trojan:Win32/Wacatac.C!ml`, su modelo automático); no tenía empresa ni derechos de autor. `armar.sh` falla si falta alguno de los siete datos (`tools/identidad.py`).
+- **El instalador va sin comprimir,** para que un antivirus vea los programas sin tener que sacarlos. En Fiu, hermano de Pidi, la alarma no volvió después de ese cambio, aunque no está probado que fuera la causa. La descarga pasa de 6,2 a 20,7 MB. Ninguna de las dos cosas reemplaza la firma.

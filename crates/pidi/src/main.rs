@@ -12,6 +12,7 @@ mod apertura;
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
+mod ayuda;
 mod barra;
 #[cfg(windows)]
 mod buscador;

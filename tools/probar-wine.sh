@@ -9,7 +9,7 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 dist=$PWD/dist/Pidi-$version; [[ -d $dist ]] || { echo "Falta compilar"; exit 1; }
 salida=$PWD/.cache/humo; mkdir -p "$salida"
 openssl x509 -inform der -in muestras/firmas/raiz.cer -out .cache/raiz.pem || exit 1
-read -ra escenas <<<"${ESCENAS:-leer bienvenida zoom errores tamanos teclado firmas enlinea certificado presentaciones suave manita buscar seleccionar contrasena idiomas version enlaces marcadores indice_largo imprimir mediciones medidor instalador}"
+read -ra escenas <<<"${ESCENAS:-leer bienvenida zoom errores tamanos teclado firmas enlinea certificado presentaciones suave manita buscar seleccionar contrasena idiomas version enlaces marcadores indice_largo imprimir guardar barra mediciones medidor instalador}"
 for e in "${escenas[@]}"; do
   # La del instalador es la más pesada: va sola, o Wine no llega a tiempo a abrir y dibujar.
   [[ $e == instalador ]] && wait
@@ -22,7 +22,7 @@ for e in "${escenas[@]}"; do
       mkdir -p $HOME; cp -r /dist /tmp/pidi; cp /instalar.exe /tmp; cd /tmp/pidi
       (Xvfb :9 -screen 0 1920x1080x24 >/dev/null 2>&1 &); export DISPLAY=:9; sleep 1
       wineboot -i >/dev/null 2>&1; . /tools/escenas.sh; '"$e"'
-      grep -q "EXCEPTION_ACCESS_VIOLATION" /tmp/pidi.log 2>/dev/null && echo "FALLA: Pidi leyó memoria que no es suya"; echo LISTO' >"$salida/$e.txt" 2>&1 &
+      grep -q "EXCEPTION_ACCESS_VIOLATION" /tmp/pidi.log 2>/dev/null && { echo "FALLA: Pidi leyó memoria que no es suya"; cp /tmp/pidi.log "/salida/$ESCENA-memoria.log"; }; echo LISTO' >"$salida/$e.txt" 2>&1 &
 done
 wait
 fallo=0

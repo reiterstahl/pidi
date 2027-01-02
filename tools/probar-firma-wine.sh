@@ -25,7 +25,7 @@ una() {
       mkdir -p $HOME; cp -r /dist /tmp/pidi; mkdir /tmp/pidi/firma; cp /exes/pidi-firma.exe /tmp/pidi/firma/; cd /tmp/pidi
       (Xvfb :9 -screen 0 1920x1080x24 >/dev/null 2>&1 &); export DISPLAY=:9; sleep 1
       wineboot -i >/dev/null 2>&1; . /tools/escenas.sh; . /tools/escenas-firma.sh; '"$e"'
-      grep -q "EXCEPTION_ACCESS_VIOLATION" /tmp/pidi.log 2>/dev/null && echo "FALLA: se leyó memoria ajena"; echo LISTO' >"$salida/$e.txt" 2>&1
+      grep -q "EXCEPTION_ACCESS_VIOLATION" /tmp/pidi.log 2>/dev/null && { echo "FALLA: se leyó memoria ajena"; cp /tmp/pidi.log "/salida/$ESCENA-memoria.log"; }; echo LISTO' >"$salida/$e.txt" 2>&1
   docker run --rm --network none --user "$quien" -v "$PWD/tools:/tools:ro" -v "$mesa:/autoridad:ro" -v "$salida/$e/firmados:/firmados:ro" pidi-firmas \
     bash -c 'ls /firmados/* >/dev/null 2>&1 || exit 0; /venv/bin/python -W ignore /tools/validar-firmados.py /autoridad /firmados || echo "FALLA: pyHanko no lo acepta"' >>"$salida/$e.txt" 2>&1
   docker stop -t 1 "$aut" >/dev/null

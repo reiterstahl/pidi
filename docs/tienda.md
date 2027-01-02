@@ -1,5 +1,7 @@
 # Pidi en la Microsoft Store
 
+Publicado el 31 de diciembre de 2026: [apps.microsoft.com/detail/9N5LNBW64Z6X](https://apps.microsoft.com/detail/9N5LNBW64Z6X).
+
 El paquete lleva los mismos programas que el instalador. Pidi se da cuenta de que vino de la Store y cambia solo esto:
 
 | | Con el instalador | Con la Store |
@@ -58,6 +60,32 @@ El paquete queda en el artefacto `paquete-para-la-tienda`. Las capturas de la fi
 >
 > Pidi connects to the internet only to check certificates of signed documents and to sign, as described in the privacy policy. Source code: https://github.com/reiterstahl/pidi
 
-## Después
+## Cada versión nueva
 
-Cada versión nueva: subir el número en `Cargo.toml`, correr el trabajo y agregar el paquete a un envío nuevo. La Store no acepta dos veces el mismo número.
+La sube GitHub, con el trabajo [Subir a la tienda](../.github/workflows/subir-tienda.yml). No usa ninguna clave: Microsoft confía en el entorno `tienda` de este repositorio, que solo puede usar `main`. Es el mismo de Zas.
+
+1. Subir el número en `Cargo.toml`. La Store no acepta dos veces el mismo.
+2. Escribir las novedades en la última sección de [es.md](../tienda/ficha/es.md) y [en.md](../tienda/ficha/en.md): lo que cambió desde la versión que está **en la Store**, hasta 1.500 caracteres. Revisar también la descripción y las características, porque reemplazan a las que haya.
+3. Integrar en `main`, correr **Tienda** ahí y anotar el número de la corrida:
+
+   ```sh
+   gh workflow run tienda.yml --ref main
+   gh run list -w tienda.yml -L 3
+   ```
+
+4. Armar el borrador, y revisar el paquete y las novedades en el registro:
+
+   ```sh
+   gh workflow run subir-tienda.yml --ref main -f modo=borrador -f corrida=NUMERO
+   ```
+
+5. Con el visto bueno de Rolo para esa versión, mandarlo a certificar. Si lo aprueban, se publica:
+
+   ```sh
+   gh workflow run subir-tienda.yml --ref main -f modo=enviar -f corrida=NUMERO
+   ```
+
+`modo=comprobar`, sin corrida, muestra cómo va y qué versión está en la Store.
+
+- **Cambia** el paquete, la descripción, las características y las novedades. Las capturas, la descripción corta, los términos de búsqueda y lo demás quedan como estaban: eso se cambia en Partner Center.
+- **Un borrador que armó este trabajo no se edita en Partner Center:** después ya no se puede mandar desde acá. Si pasó, se borra ahí y se arma de nuevo.
